@@ -25,3 +25,4 @@
 
 ## Ostatnie prace
 - 2026-12-08: pierwsza wersja, 40 testów logiki + 30 kroków testu w przeglądarce.
+- 2026-12-08: import danych 2026 z arkusza (osobny plik JSON), nowy ciemny motyw (granat + neon), próg 0 = bez ostrzeżenia.

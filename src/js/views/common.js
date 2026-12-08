@@ -22,7 +22,7 @@ export function kpi(label, cents, { hint, tone, big = false, id } = {}) {
 export function accountCard(account, balance, used = true) {
   const status = !used && balance === 0 ? 'empty' : accountStatus(balance, account.threshold);
   return h('article', { class: `acc-card acc-card--${status}`, 'data-account': account.id },
-    h('span', { class: 'acc-card__dot', style: `background:${account.color}`, 'aria-hidden': 'true' }),
+    h('span', { class: 'acc-card__dot', style: `background:${account.color};color:${account.color}`, 'aria-hidden': 'true' }),
     h('h3', { class: 'acc-card__name' }, account.name),
     h('span', { class: 'acc-card__balance', 'data-cents': balance }, formatMoney(balance)),
     h('p', { class: 'acc-card__where' }, LOCATIONS[account.location]),

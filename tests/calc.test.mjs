@@ -67,7 +67,8 @@ test('account can go negative and status reflects thresholds', () => {
   assert.equal(accountStatus(0, 20000), 'low');
   assert.equal(accountStatus(20000, 20000), 'low');
   assert.equal(accountStatus(20001, 20000), 'ok');
-  assert.equal(accountStatus(0, 0), 'low');
+  assert.equal(accountStatus(0, 0), 'ok'); // threshold 0 = no low-balance warning
+  assert.equal(accountStatus(-1, 0), 'negative');
   assert.equal(accountStatus(1, 0), 'ok');
 });
 

@@ -5,7 +5,7 @@ import { yearStats, accountBalances, position, availableYears } from '../core/ca
 import { barChart, lineChart, hBarChart } from '../ui/charts.js';
 import { section, kpi } from './common.js';
 
-const C = { income: '#257de0', outflow: '#f47230', left: '#00b894', savings: '#6a4ce2', total: '#257de0', category: '#257de0' };
+const C = { income: '#22d3ee', outflow: '#f472b6', left: '#a78bfa', savings: '#f472b6', total: '#22d3ee', category: '#818cf8' };
 
 export function renderStats(ctx) {
   const { state, ui, rerender, today } = ctx;

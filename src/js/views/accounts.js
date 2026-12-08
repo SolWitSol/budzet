@@ -29,7 +29,7 @@ function accountFields(prefix, a) {
     h('div', { class: 'field' }, h('label', { for: `${prefix}-name` }, 'Nazwa'), h('input', { id: `${prefix}-name`, name: 'name', type: 'text', maxlength: 40, required: true, value: a.name })),
     h('div', { class: 'field' }, h('label', { for: `${prefix}-loc` }, 'Gdzie leżą pieniądze'), select(LOCATION_OPTS, a.location, { id: `${prefix}-loc`, name: 'location' })),
     h('div', { class: 'field' }, h('label', { for: `${prefix}-open` }, 'Saldo początkowe (zł)'), h('input', { id: `${prefix}-open`, name: 'opening', type: 'text', inputmode: 'decimal', value: centsToInput(a.opening) })),
-    h('div', { class: 'field' }, h('label', { for: `${prefix}-thr` }, 'Ostrzegaj poniżej (zł)'), h('input', { id: `${prefix}-thr`, name: 'threshold', type: 'text', inputmode: 'decimal', value: centsToInput(a.threshold) })),
+    h('div', { class: 'field' }, h('label', { for: `${prefix}-thr` }, 'Ostrzegaj poniżej (zł)'), h('input', { id: `${prefix}-thr`, name: 'threshold', type: 'text', inputmode: 'decimal', value: centsToInput(a.threshold), 'aria-describedby': `${prefix}-thr-hint` }), h('p', { class: 'field__hint', id: `${prefix}-thr-hint` }, '0 = bez ostrzeżenia (minus i tak będzie czerwony)')),
     h('div', { class: 'field field--color' }, h('label', { for: `${prefix}-color` }, 'Kolor'), h('input', { id: `${prefix}-color`, name: 'color', type: 'color', value: a.color })),
   ];
 }
@@ -39,7 +39,7 @@ function accountRow(state, a, balance) {
   const errEl = h('p', { class: 'form-error', role: 'alert' });
   const form = h('form', { class: `row-form${a.archived ? ' is-archived' : ''}`, 'data-account': a.id, novalidate: true },
     h('div', { class: 'row-form__head' },
-      h('span', { class: 'acc-card__dot', style: `background:${a.color}`, 'aria-hidden': 'true' }),
+      h('span', { class: 'acc-card__dot', style: `background:${a.color};color:${a.color}`, 'aria-hidden': 'true' }),
       h('strong', {}, a.name), a.archived ? h('span', { class: 'badge badge--info' }, 'zarchiwizowane') : null,
       h('span', { class: 'row-form__meta' }, `saldo ${formatMoney(balance)} · wpisów: ${usage}`)),
     h('div', { class: 'form-grid' }, accountFields(`acc-${a.id}`, a)),

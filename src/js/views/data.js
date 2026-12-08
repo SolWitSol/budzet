@@ -3,6 +3,7 @@ import { createDefaultState } from '../core/model.js';
 import { update, replaceState, getFileHandle, saveStatus } from '../store.js';
 import { supportsFileAccess, downloadBackup, parseFileText } from '../storage.js';
 import { section } from './common.js';
+import { refreshRates } from '../rates.js';
 
 export function renderData(ctx) {
   const { state, actions } = ctx;
@@ -18,6 +19,7 @@ export function renderData(ctx) {
       if (!(await confirmDialog(`Zastąpić wszystkie obecne dane danymi z pliku „${file.name}”? (wpisów w pliku: ${next.transactions.length})`, 'Zastąp'))) return;
       replaceState(next);
       toast('Zaimportowano dane.', 'success');
+      refreshRates({ silent: true });
     } catch (err) {
       toast(`Nie udało się wczytać pliku: ${err.message}`, 'error');
     }

@@ -104,7 +104,7 @@ export function lineChart({ title, labels, series, fmt, height = 260 }) {
       d += `${pen ? 'L' : 'M'}${x(i) + band / 2},${y(v)} `;
       pen = true;
     });
-    svg += `<path class="chart__line" d="${d}" stroke="${s.color}"/>`;
+    svg += `<path class="chart__line" d="${d}" stroke="${s.color}" style="color:${s.color}"/>`;
     s.values.forEach((v, i) => {
       if (v === null) return;
       svg += `<circle class="chart__dot" cx="${x(i) + band / 2}" cy="${y(v)}" r="4" fill="${s.color}" data-tip="${esc(`${labels[i]} · ${s.name}: ${fmt(v)}`)}"/>`;
@@ -123,7 +123,7 @@ export function hBarChart({ title, items, fmt }) {
     h('figcaption', { class: 'chart__title' }, title),
     h('ul', { class: 'hbars' }, list.map((i) => h('li', { class: 'hbars__row' },
       h('span', { class: 'hbars__label' }, i.label),
-      h('span', { class: 'hbars__track' }, h('span', { class: 'hbars__fill', style: `width:${Math.max(1, (i.value / max) * 100)}%;background:${i.color}` })),
+      h('span', { class: 'hbars__track' }, h('span', { class: 'hbars__fill', style: `width:${Math.max(1, (i.value / max) * 100)}%;background:${i.color};color:${i.color}` })),
       h('span', { class: 'hbars__value' }, `${fmt(i.value)} · ${Math.round((i.value / total) * 100)}%`)))));
 }
 

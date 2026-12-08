@@ -29,13 +29,13 @@ export function newId(prefix) {
 }
 
 const DEFAULT_ACCOUNTS = [
-  ['acc_food', 'Żarcie', 'oko', '#257de0'],
-  ['acc_health', 'Zdrowie', 'oko', '#00b894'],
-  ['acc_dates', 'Randki', 'oko', '#ee7fac'],
-  ['acc_car', 'Auto', 'oko', '#f47230'],
-  ['acc_subs', 'Subskrypcje', 'own', '#6a4ce2'],
-  ['acc_free_adam', 'Wolne środki Adam', 'own', '#008a17'],
-  ['acc_free_ada', 'Wolne środki Ada', 'own', '#f2a600'],
+  ['acc_food', 'Żarcie', 'oko', '#22d3ee'],
+  ['acc_health', 'Zdrowie', 'oko', '#2dd4bf'],
+  ['acc_dates', 'Randki', 'oko', '#f472b6'],
+  ['acc_car', 'Auto', 'oko', '#fb923c'],
+  ['acc_subs', 'Subskrypcje', 'own', '#a78bfa'],
+  ['acc_free_adam', 'Wolne środki Adam', 'own', '#60a5fa'],
+  ['acc_free_ada', 'Wolne środki Ada', 'own', '#facc15'],
 ];
 
 const DEFAULT_CATEGORIES = [
@@ -52,7 +52,7 @@ const DEFAULT_CATEGORIES = [
   ['cat_outside', 'Poza budżetem', false],
 ];
 
-export const ACCOUNT_COLORS = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'];
+export const ACCOUNT_COLORS = ['#22d3ee', '#fb923c', '#2dd4bf', '#facc15', '#f472b6', '#60a5fa', '#a78bfa', '#e879f9'];
 
 export function createDefaultState() {
   return {

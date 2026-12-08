@@ -22,10 +22,10 @@ function add(map, key, value) {
   if (map.has(key)) map.set(key, map.get(key) + value);
 }
 
-/** 'negative' below zero, 'low' at or under the warning threshold, otherwise 'ok'. */
+/** 'negative' below zero, 'low' at or under the warning threshold, otherwise 'ok'. Threshold 0 turns the low-balance warning off. */
 export function accountStatus(balance, threshold) {
   if (balance < 0) return 'negative';
-  if (balance <= threshold) return 'low';
+  if (threshold > 0 && balance <= threshold) return 'low';
   return 'ok';
 }
 
