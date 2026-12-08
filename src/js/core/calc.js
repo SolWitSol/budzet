@@ -52,11 +52,11 @@ export function monthStats(state, key) {
     month: key, income: 0, incomeByPerson: { Adam: 0, Ada: 0 }, deposits: 0, fixed: 0, loans: 0,
     accountSpend: 0, outflow: 0, left: 0, entries: 0,
     byCategory: new Map(), depositsByAccount: new Map(), spendByAccount: new Map(),
+    byCard: new Map(), // 'Adam|Ada/accountId/subId' → spent with that rotating card (a memo for the end-of-month transfer, not an extra cost)
     bySub: new Map(), // 'accountOrCategoryId/subId' (subId empty = no sub-category), spending only
   };
+  const outsideIds = new Set(state.categories.filter((c) => c.special === 'outside').map((c) => c.id));
   const loanIds = new Set(state.categories.filter((c) => c.loan).map((c) => c.id));
-  const rotatingIds = new Set(state.accounts.filter((a) => a.rotating).map((a) => a.id));
-  const outsideId = (state.categories.find((c) => c.special === 'outside') || { id: 'cat_outside' }).id;
   for (const t of state.transactions) {
     if (monthKey(t.date) !== key) continue;
     if (t.type === SET_BALANCE) continue; // corrections are not budget activity
@@ -72,18 +72,14 @@ export function monthStats(state, key) {
         break;
       case 'spend':
         stats.accountSpend += t.amount;
-        if (rotatingIds.has(t.accountId) && !t.via) {
-          // Spending straight from a rotating account has no category: it is shown as "Poza budżetem" (counted once, in accountSpend).
-          inc(stats.byCategory, outsideId, t.amount);
-          inc(stats.bySub, `${outsideId}/`, t.amount);
-          break;
-        }
+        if (t.card) inc(stats.byCard, `${t.card}/${t.accountId}/${t.subId || ''}`, t.amount); // memo only: the money is already counted above
         inc(stats.spendByAccount, t.accountId, t.amount);
         inc(stats.bySub, `${t.accountId}/${t.subId || ''}`, t.amount);
         break;
       case 'expense':
         stats.fixed += t.amount;
         if (loanIds.has(t.categoryId)) stats.loans += t.amount;
+        if (t.card && outsideIds.has(t.categoryId)) inc(stats.byCard, `${t.card}/${t.categoryId}/${t.subId || ''}`, t.amount);
         inc(stats.byCategory, t.categoryId, t.amount);
         inc(stats.bySub, `${t.categoryId}/${t.subId || ''}`, t.amount);
         break;
@@ -167,7 +163,7 @@ export function yearStats(state, year) {
   const months = monthsOfYear(year).map((k) => monthStats(state, k));
   const totals = {
     income: 0, incomeAdam: 0, incomeAda: 0, deposits: 0, fixed: 0, loans: 0, accountSpend: 0, outflow: 0, spending: 0, left: 0,
-    byCategory: new Map(), depositsByAccount: new Map(), spendByAccount: new Map(), bySub: new Map(),
+    byCategory: new Map(), depositsByAccount: new Map(), spendByAccount: new Map(), bySub: new Map(), byCard: new Map(),
   };
   for (const m of months) {
     totals.income += m.income;
@@ -184,6 +180,7 @@ export function yearStats(state, year) {
     for (const [k, v] of m.depositsByAccount) inc(totals.depositsByAccount, k, v);
     for (const [k, v] of m.bySub) inc(totals.bySub, k, v);
     for (const [k, v] of m.spendByAccount) inc(totals.spendByAccount, k, v);
+    for (const [k, v] of m.byCard) inc(totals.byCard, k, v);
   }
   return { year, months, totals };
 }

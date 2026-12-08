@@ -94,7 +94,7 @@ test('fresh start keeps accounts and categories but clears history', () => {
   clearHistory(s);
   assert.equal(s.transactions.length, 0);
   assert.equal(s.snapshots.length, 0);
-  assert.equal(s.accounts.length, 10);
+  assert.equal(s.accounts.length, 8);
   assert.ok(s.accounts.every((a) => a.opening === 0));
   assert.equal(s.categories.length, 4);
 });

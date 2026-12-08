@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pl" data-build="web" data-version="219d7165f662">
+<html lang="pl" data-build="web" data-version="c25a3de0877e">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -778,18 +778,17 @@ input[type="email"], input[type="number"] { min-height: var(--tap); }
 .dialog--paid { padding: var(--sp-4, 20px); }
 .dialog--paid #paid-cancel { min-height: var(--tap); }
 
-.refill__rows { display: grid; gap: var(--sp-2); margin: var(--sp-2) 0; }
-.refill__row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: var(--sp-2); border: 1px solid var(--c-border); border-radius: var(--radius); position: relative; }
-.refill__row .refill__amount { grid-column: 1 / 2; }
-.refill__row .btn { grid-column: 2 / 3; justify-self: end; }
-.refill__total { font-weight: 700; margin-left: auto; align-self: center; }
 
 .quick__row--sub { padding-left: var(--sp-4); border-left: 2px solid var(--c-border); margin-left: var(--sp-2); }
 .quick__row--head label { font-weight: 600; }
 
-.refill__alt { margin: var(--space-3, 12px) 0 0; text-align: center; font-size: var(--font-small, 0.85rem); color: var(--text-muted, inherit); }
-.linkbtn { background: none; border: 0; padding: 8px 4px; font: inherit; color: inherit; text-decoration: underline; opacity: 0.75; cursor: pointer; min-height: 44px; }
-.linkbtn:hover, .linkbtn:focus-visible { opacity: 1; }
+
+.cardchips { align-items: center; }
+.cardchips__label { font-size: var(--fs-small, 0.85rem); opacity: 0.8; margin-right: 4px; }
+.cardstats { display: grid; gap: var(--sp-2); }
+.cardstats__card { padding: var(--sp-2); border: 1px solid var(--c-border); border-radius: var(--radius); }
+.cardstats__head, .cardstats__list li { display: flex; justify-content: space-between; gap: 8px; }
+.cardstats__list { list-style: none; margin: 6px 0 0; padding: 0; }
 
 </style>
 </head>

@@ -68,6 +68,8 @@
 - Konta rotacyjne (schemat 3): konta fizyczne `Rotacyjne Adam` / `Rotacyjne Ada` (flaga `rotating`, ustawiana też w formularzu konta). Wpłata na nie – zwykła (z przychodów). Stuknięcie w ekranie Dodaj → Wydatek otwiera okno „Uzupełnij”: wiele pozycji (konto wirtualne · podkategoria · kwota) → zwykłe wpisy `spend` na kontach wirtualnych z `via` (konto rotacyjne) i `grp` (id uzupełnienia, do cofnięcia jednym stuknięciem). Saldo konta rotacyjnego się nie zmienia (zakupy kartą nie są wpisywane), więc nic nie liczy się podwójnie i nie powstaje sztuczny przychód (`core/refill.js`).
 - „Wiele wpisów naraz”: podkategorie mają własne pola (pod nazwą konta/kategorii + pole „bez podkategorii”). Ostatnie wpisy na ekranie Dodaj: 5.
 
-## Konto rotacyjne: opcje awaryjne
-- W oknie „Uzupełnij" są dwa dyskretne linki: „Uzupełnij zwykłą wpłatą" (zwykła wpłata z przychodów na konto rotacyjne) i „Wydatek poza budżetem z tego konta".
-- Wydatek z konta rotacyjnego to zwykły `spend` na tym koncie, bez `via`: obniża saldo karty, opis jest obowiązkowy (`entryProblem`), a w statystykach (`monthStats`) liczy się jako „Poza budżetem" (`byCategory`), bez podwójnego liczenia (jest tylko w `accountSpend`). Bez zmiany schematu danych.
+## Rotacyjne Adam / Ada (schemat 4)
+- To NIE są konta. Przy wydatku z konta wirtualnego i przy „Poza budżetem" jest opcjonalny wybór „💳 Rotacyjne: Adam / Ada" (pole `card` we wpisie `spend`/`expense`). Salda i statystyki liczą się normalnie, znacznik niczego nie dodaje (`byCard` w `monthStats` to tylko notatka).
+- Statystyki: sekcja „Konta rotacyjne – ile przelać" (wybór miesiąca): suma na kartę i podział na konto › podkategorię (`views/cardStats.js`).
+- Migracja danych v3: uzupełnienia (`via`/`grp`) → `card`; nieużywane konta Rotacyjne znikają, użyte (z wpisami) zostają jako zwykłe konta, nic nie ginie. `SCHEMA_VERSION = 4`, starsze wersje aplikacji odmawiają wczytania.
+- Usunięte: okno „Uzupełnij", linki awaryjne, flaga `rotating`.

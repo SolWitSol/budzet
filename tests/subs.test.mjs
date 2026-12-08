@@ -185,7 +185,7 @@ test('"Do zapłaty": only unpaid items that already have an amount, per month', 
 
 test('regression: sub-categories stripped by an older app version are put back once, version 1 files still load, new data is version 2', () => {
   const s = createDefaultState();
-  assert.equal(s.version, 3);
+  assert.equal(s.version, 4);
   // what an old client saves back: same categories and accounts, but no `subs`, no migration flags, no paid marks, no subId on entries
   const stripped = clone(s);
   for (const x of [...stripped.accounts, ...stripped.categories]) { delete x.subs; delete x.defaultSub; }
@@ -198,8 +198,8 @@ test('regression: sub-categories stripped by an older app version are put back o
   assert.deepEqual(fixed.accounts.find((a) => a.id === 'acc_car').subs.map((x) => x.name), ['Paliwo', 'Naprawy', 'Części', 'Ubezpieczenie']);
   assert.deepEqual(fixed.accounts.find((a) => a.id === 'acc_jdg').subs.map((x) => x.name), ['ZUS', 'Księgowość']);
   assert.equal(fixed.transactions.length, 1); // entries are kept
-  assert.equal(fixed.version, 3);
-  assert.throws(() => normalizeState({ ...clone(s), version: 4 }), /Nieobsługiwana wersja/);
+  assert.equal(fixed.version, 4);
+  assert.throws(() => normalizeState({ ...clone(s), version: 5 }), /Nieobsługiwana wersja/);
   // a user who removed all sub-categories AFTER the repair is not overruled again
   fixed.categories.find((c) => c.id === 'cat_media').subs = [];
   assert.deepEqual(normalizeState(clone(fixed)).categories.find((c) => c.id === 'cat_media').subs, []);
@@ -229,72 +229,46 @@ test('scenario: a recurring cost answered "paid" counts only for that month; nex
   assert.deepEqual(dueItems(s, '2027-01'), []);
 });
 
-test('rotating accounts: new physical accounts, added once to old data, own balance never changes by a refill', async () => {
-  const { buildRefill, undoRefill, isRotating } = await import('../src/js/core/refill.js');
-  const { accountBalances } = await import('../src/js/core/calc.js');
-  const d = createDefaultState();
-  assert.deepEqual(d.accounts.filter((a) => a.rotating).map((a) => [a.name, a.location]), [['Rotacyjne Adam', 'own'], ['Rotacyjne Ada', 'own']]);
-  // old file: the two accounts are added once, an existing account with that name is left alone
-  const old = oldFile();
-  old.accounts.push({ id: 'mine', name: 'rotacyjne ada', location: 'own', color: '#22d3ee', opening: 0, threshold: 0, archived: false });
-  const migrated = normalizeState(clone(old));
-  assert.ok(migrated.accounts.some((a) => a.id === 'acc_rot_adam' && a.rotating));
-  assert.ok(!migrated.accounts.some((a) => a.id === 'acc_rot_ada'));
-  assert.equal(migrated.accounts.filter((a) => a.id === 'acc_rot_adam').length, 1);
-  assert.deepEqual(normalizeState(clone(migrated)), migrated); // not added again, nothing else changes
-
-  // the scenario: 2000 deposited from income, fuel 200 + supplements 100 refilled from virtual accounts
+test('rotating cards: tag on virtual spends and outside expenses, no extra cost, stats by card, v3 data converted', () => {
   const s = createDefaultState();
-  s.transactions.push(tx('income', '2026-12-01', 1000000, { person: 'Adam' }), tx('deposit', '2026-12-02', 200000, { accountId: 'acc_rot_adam' }),
-    tx('deposit', '2026-12-02', 50000, { accountId: 'acc_car' }), tx('deposit', '2026-12-02', 30000, { accountId: 'acc_health' }));
-  const before = { bal: accountBalances(s, '2026-12-31'), m: monthStats(s, '2026-12') };
-  const r = buildRefill(s, 'acc_rot_adam', [{ accountId: 'acc_car', subId: 'sub_car_fuel', text: '200' }, { accountId: 'acc_health', subId: '', text: '100,00' }, { accountId: 'acc_dates', subId: '', text: '' }], { date: '2026-12-28', by: 'Adam', now: 1 });
-  assert.equal(r.error, undefined);
-  assert.equal(r.txs.length, 2); // empty row skipped
-  assert.equal(r.total, 30000);
-  s.transactions.push(...r.txs);
-  assert.ok(r.txs.every((t) => t.type === 'spend' && t.via === 'acc_rot_adam' && t.grp === r.grp));
-  const after = accountBalances(s, '2026-12-31');
-  assert.equal(after.get('acc_rot_adam'), 200000); // the card is "full" again: 2000 zł
-  assert.equal(after.get('acc_car'), before.bal.get('acc_car') - 20000);
-  assert.equal(after.get('acc_health'), before.bal.get('acc_health') - 10000);
+  assert.ok(!s.accounts.some((a) => a.name.startsWith('Rotacyjne')));
+  s.transactions.push(tx('income', '2026-12-01', 1000000, { person: 'Adam' }), tx('deposit', '2026-12-02', 50000, { accountId: 'acc_car' }));
+  const before = monthStats(s, '2026-12');
+  s.transactions.push(tx('spend', '2026-12-05', 20000, { accountId: 'acc_car', subId: 'sub_car_fuel', card: 'Adam' }),
+    tx('spend', '2026-12-06', 3000, { accountId: 'acc_car', card: 'Ada' }),
+    tx('spend', '2026-12-07', 1000, { accountId: 'acc_car' }),
+    tx('expense', '2026-12-08', 7000, { categoryId: 'cat_outside', note: 'prezent', card: 'Adam' }),
+    tx('expense', '2026-12-08', 9000, { categoryId: 'cat_media', card: 'Adam' })); // fixed expenses are not tagged
   const m = monthStats(s, '2026-12');
-  assert.equal(m.toDistribute, before.m.toDistribute); // no invented income, nothing taken from "do rozdysponowania"
-  assert.equal(m.accountSpend, 30000); // counted once, as spending of the virtual accounts
-  assert.equal(m.bySub.get('acc_car/sub_car_fuel'), 20000);
-  assert.equal(m.spending, 30000);
-  assert.equal(position(s, { month: '2026-12' }).virtualOwn, 200000); // the card itself still counts 2000 in the total
-  assert.deepEqual(normalizeState(clone(s)).transactions.filter((t) => t.grp).map((t) => t.via), ['acc_rot_adam', 'acc_rot_adam']); // saved and loaded
-  // errors
-  assert.match(buildRefill(s, 'acc_car', [{ accountId: 'acc_health', text: '1' }], { date: '2026-12-28' }).error, /rotacyjne/);
-  assert.match(buildRefill(s, 'acc_rot_adam', [{ accountId: 'acc_food', text: '1' }], { date: '2026-12-28' }).error, /wirtualne/);
-  assert.match(buildRefill(s, 'acc_rot_adam', [{ accountId: 'acc_car', text: 'abc' }], { date: '2026-12-28' }).error, /Pozycja 1/);
-  assert.match(buildRefill(s, 'acc_rot_adam', [{ accountId: 'acc_car', text: '' }], { date: '2026-12-28' }).error, /co najmniej jedną/);
-  assert.ok(isRotating(s.accounts.find((a) => a.id === 'acc_rot_ada')));
-  // undo removes the whole refill, nothing else
-  assert.equal(undoRefill(s, r.grp), 2);
-  assert.equal(accountBalances(s, '2026-12-31').get('acc_car'), before.bal.get('acc_car'));
-  assert.equal(s.transactions.length, 4);
+  assert.equal(m.byCard.get('Adam/acc_car/sub_car_fuel'), 20000);
+  assert.equal(m.byCard.get('Ada/acc_car/'), 3000);
+  assert.equal(m.byCard.get('Adam/cat_outside/'), 7000);
+  assert.ok(![...m.byCard.keys()].some((k) => k.includes('cat_media')));
+  assert.equal(m.accountSpend, 24000); // the tag adds nothing: 200 + 30 + 10
+  assert.equal(m.spending, 24000 + 16000);
+  assert.equal(m.toDistribute, before.toDistribute - 16000);
+  const loaded = normalizeState(JSON.parse(JSON.stringify(s)));
+  assert.equal(loaded.transactions.find((t) => t.card === 'Ada')?.amount, 3000);
+  assert.equal(cleanTransaction({ ...tx('spend', '2026-12-05', 1, { accountId: 'acc_car' }), card: 'Ktoś' }).card, undefined);
 });
 
-test('rotating account: a plain spend without category needs a note, lowers the balance and counts as "Poza budżetem" once', async () => {
-  const { accountBalances } = await import('../src/js/core/calc.js');
-  const s = createDefaultState();
-  s.transactions.push(tx('income', '2026-12-01', 1000000, { person: 'Adam' }), tx('deposit', '2026-12-02', 200000, { accountId: 'acc_rot_adam' }));
-  const toDistribute = monthStats(s, '2026-12').toDistribute;
-  const noNote = tx('spend', '2026-12-10', 15000, { accountId: 'acc_rot_adam' });
-  assert.match(entryProblem(noNote, s), /opisu/);
-  assert.equal(entryProblem({ ...noNote, note: 'lekarz' }, s), null);
-  assert.equal(entryProblem(tx('spend', '2026-12-10', 100, { accountId: 'acc_car' }), s), null); // other accounts: note optional
-  s.transactions.push({ ...noNote, note: 'lekarz' });
-  assert.equal(accountBalances(s, '2026-12-31').get('acc_rot_adam'), 185000);
-  const m = monthStats(s, '2026-12');
-  assert.equal(m.byCategory.get('cat_outside'), 15000);
-  assert.equal(m.spending, 15000); // counted once
-  assert.equal(m.toDistribute, toDistribute);
-  assert.ok(!m.spendByAccount.has('acc_rot_adam'));
-  // a refill (via) is not "outside"
-  s.transactions.push(tx('spend', '2026-12-11', 5000, { accountId: 'acc_car', via: 'acc_rot_adam', grp: 'g1' }));
-  assert.equal(monthStats(s, '2026-12').byCategory.get('cat_outside'), 15000);
-  assert.deepEqual(normalizeState(JSON.parse(JSON.stringify(s))).transactions.length, s.transactions.length);
+test('version 3 data with rotating accounts: refills become tagged spends, unused accounts vanish, used ones stay as plain accounts', () => {
+  const v3 = (extra = []) => {
+    const d = JSON.parse(JSON.stringify(createDefaultState()));
+    d.version = 3;
+    d.accounts.push({ id: 'acc_rot_adam', name: 'Rotacyjne Adam', location: 'own', color: '#fb7185', opening: 0, threshold: 0, archived: false, deleted: false, rotating: true, subs: [], defaultSub: null },
+      { id: 'acc_rot_ada', name: 'Rotacyjne Ada', location: 'own', color: '#c084fc', opening: 0, threshold: 0, archived: false, deleted: false, rotating: true, subs: [], defaultSub: null });
+    d.settings.migrations.rotatingRemoved = undefined;
+    d.transactions.push(tx('spend', '2026-12-05', 20000, { accountId: 'acc_car', via: 'acc_rot_adam', grp: 'g1' }), tx('spend', '2026-12-05', 1000, { accountId: 'acc_car', via: 'acc_rot_ada', grp: 'g2' }), ...extra);
+    return d;
+  };
+  const a = normalizeState(v3());
+  assert.ok(!a.accounts.some((x) => x.id.startsWith('acc_rot')));
+  assert.deepEqual(a.transactions.map((t) => t.card), ['Adam', 'Ada']);
+  assert.ok(a.transactions.every((t) => t.via === undefined && t.grp === undefined));
+  assert.equal(monthStats(a, '2026-12').accountSpend, 21000);
+  assert.deepEqual(normalizeState(JSON.parse(JSON.stringify(a))), a); // idempotent
+  const b = normalizeState(v3([tx('deposit', '2026-12-02', 5000, { accountId: 'acc_rot_adam' })]));
+  assert.ok(b.accounts.some((x) => x.id === 'acc_rot_adam' && x.rotating === undefined)); // had entries: kept, nothing lost
+  assert.ok(!b.accounts.some((x) => x.id === 'acc_rot_ada'));
 });

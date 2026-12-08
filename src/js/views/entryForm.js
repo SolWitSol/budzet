@@ -2,7 +2,7 @@ import { h, field, toast } from '../ui/dom.js';
 import { parseAmount, centsToInput, formatMoney } from '../core/money.js';
 import { todayISO, isValidDate, monthKey, monthLabel } from '../core/dates.js';
 import { monthStats } from '../core/calc.js';
-import { TX_TYPES, PEOPLE, entryProblem, cleanTransaction, newId, SPECIAL_TARGETS, targetInfo } from '../core/model.js';
+import { TX_TYPES, PEOPLE, entryProblem, cleanTransaction, newId, SPECIAL_TARGETS, targetInfo, CARDS } from '../core/model.js';
 import { update, getState } from '../store.js';
 import { getPref } from '../prefs.js';
 import { activeAccounts, activeCategories, chipGroup } from './common.js';
@@ -20,7 +20,7 @@ export function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultTyp
   const state = getState();
   const values = tx
     ? { ...tx, amountText: centsToInput(tx.amount) }
-    : { type: lastAdd.type || defaultType, date: lastAdd.date || todayISO(), amountText: '', person: 'Adam', accountId: '', toAccountId: '', categoryId: '', subId: '', note: '' };
+    : { type: lastAdd.type || defaultType, date: lastAdd.date || todayISO(), amountText: '', person: 'Adam', accountId: '', toAccountId: '', categoryId: '', subId: '', card: '', note: '' };
   const errors = {};
   const root = h('form', { class: 'entry-form', novalidate: true, 'aria-label': tx ? 'Edycja wpisu' : 'Nowy wpis' });
 
@@ -43,6 +43,7 @@ export function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultTyp
           h('input', { type: 'radio', name: `${idPrefix}-type`, value: type, checked: values.type === type, onchange: () => { values.type = type; clearErrors(); render(); root.querySelector(`input[name="${idPrefix}-type"][value="${type}"]`)?.focus(); } }),
           TYPE_SHORT[type]))),
       ...typeFields(),
+      ...cardGroup(`${idPrefix}`),
       h('div', { class: 'form-grid' },
         field({ label: 'Data', id: `${idPrefix}-date`, error: errors.date, input: h('input', { type: 'date', value: values.date, required: true, oninput: (e) => { values.date = e.target.value; updateAvail(); } }) }),
         field({ label: 'Kwota (zł)', id: `${idPrefix}-amount`, error: errors.amount, input: h('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', placeholder: 'np. 250,00', value: values.amountText, required: true, oninput: (e) => { values.amountText = e.target.value; updateAvail(); } }) }),
@@ -61,6 +62,13 @@ export function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultTyp
     const parent = parentOf(values.type === 'spend' ? values.accountId : values.categoryId);
     if (!parent || !parent.subs.length) return [];
     return [chipGroup({ legend: 'Podkategoria (opcjonalnie)', id: `${p}-sub`, name: `${p}-sub`, options: [['', 'brak'], ...parent.subs.map((x) => [x.id, x.name])], value: values.subId || '', onchange: (x) => { values.subId = x; render(); } })];
+  };
+
+  const cardGroup = (p) => {
+    const acc = values.type === 'spend' ? state.accounts.find((a) => a.id === values.accountId) : null;
+    const outside = values.type === 'expense' && state.categories.find((c) => c.id === values.categoryId)?.special === 'outside';
+    if (!outside && (!acc || acc.location === 'own')) return [];
+    return [chipGroup({ legend: 'Zapłacono z konta rotacyjnego (opcjonalnie)', id: `${p}-card`, name: `${p}-card`, options: [['', 'brak'], ...CARDS.map((c) => [c, c])], value: values.card || '', onchange: (x) => { values.card = x; render(); } })];
   };
 
   // Re-render after picking a chip and keep keyboard focus on the chosen option.
@@ -127,7 +135,7 @@ export function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultTyp
     else if (amount.value === null || amount.value === 0) errors.amount = 'Podaj kwotę większą od zera.';
     const candidate = cleanTransaction({
       id: tx ? tx.id : newId('tx'), type: values.type, date: values.date, amount: amount.value,
-      person: values.person, accountId: values.accountId, toAccountId: values.toAccountId, categoryId: values.categoryId, subId: values.subId, note: values.note,
+      person: values.person, accountId: values.accountId, toAccountId: values.toAccountId, categoryId: values.categoryId, subId: values.subId, card: cardGroup('x').length ? values.card : '', note: values.note,
       by: tx ? tx.by : getPref('me'), at: tx ? tx.at : Date.now(), // keep who added it and when when editing
     });
     if (!errors.amount) {

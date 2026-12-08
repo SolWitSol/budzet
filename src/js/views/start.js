@@ -12,7 +12,6 @@ import { cloud, cloudActions, cloudEnabled } from '../cloud/cloud.js';
 import { virtualAccounts, physicalAccounts, activeCategories, miniBar, paidDot } from './common.js';
 import { openEntrySheet } from './entrySheet.js';
 import { editEntryDialog } from './itemDialogs.js';
-import { refillDialog } from './refill.js';
 import { describeTarget } from './entries.js';
 
 // Start screen: the first thing you see is "add an expense" – tiles of accounts and categories, each in its own color.
@@ -44,8 +43,8 @@ function accountTiles(state, today, kind, list) {
     const status = untouched ? 'ok' : accountStatus(bal, a.threshold);
     const fill = accountFill(state, a, today);
     return tile({
-      kind, target: a.id, name: a.name, color: a.color, id: `tile-${kind}-${a.id}`, onPick: kind === 'spend' && a.rotating ? () => refillDialog(a.id) : null,
-      sub: a.rotating && kind === 'spend' ? `${formatShort(bal)} · uzupełnij` : formatShort(bal), subTone: status === 'negative' ? 'bad' : status === 'low' ? 'warn' : '',
+      kind, target: a.id, name: a.name, color: a.color, id: `tile-${kind}-${a.id}`,
+      sub: formatShort(bal), subTone: status === 'negative' ? 'bad' : status === 'low' ? 'warn' : '',
       bar: miniBar(fill.fraction, a.color, status === 'negative' ? 'bad' : status === 'low' ? 'warn' : 'ok'),
     });
   });

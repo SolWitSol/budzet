@@ -5,6 +5,7 @@ import { monthKey, monthsOfYear, lastDayOfMonth, MONTH_SHORT } from '../core/dat
 import { yearStats, accountBalances, position, availableYears } from '../core/calc.js';
 import { barChart, lineChart, hBarChart } from '../ui/charts.js';
 import { section, kpi } from './common.js';
+import { cardStatsSection } from './cardStats.js';
 
 // Same meaning colors as the --k-* tokens in tokens.css.
 const C = { income: '#38bdf8', outflow: '#f472b6', left: '#22d3ee', savings: '#a78bfa', total: '#e2e8f0', category: '#f472b6', spend: '#fb923c' };
@@ -61,6 +62,7 @@ export function renderStats(ctx) {
         kpi('Kredyty ogółem', totals.loans, { hint: 'suma rat z kategorii oznaczonych jako kredyt' }),
         kpi('Wpłaty na konta wirtualne', totals.deposits),
         kpi('Wydane z kont wirtualnych', totals.accountSpend))),
+    cardStatsSection({ state, ui, rerender, keys, defaultKey: keys.includes(nowKey) ? nowKey : keys[11], statsOf: (k) => months[keys.indexOf(k)] }),
     section('Oszczędności',
       h('div', { class: 'kpi-grid', id: 'stats-savings' },
         kpi('Odłożone z przychodów', savedTotal, { id: 'stats-saved', kind: 'deposit', hint: 'wpłaty na oszczędności, ING i ŻR – wliczone w „wpłaty na konta”, nie w „faktycznie wydane”' }),

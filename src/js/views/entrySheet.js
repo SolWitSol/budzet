@@ -1,7 +1,7 @@
 import { h, openDialog, toast } from '../ui/dom.js';
 import { formatMoney } from '../core/money.js';
 import { todayISO, isValidDate, formatDate, monthKey } from '../core/dates.js';
-import { cleanTransaction, entryProblem, newId, SPECIAL_TARGETS, isSpecialTarget } from '../core/model.js';
+import { cleanTransaction, entryProblem, newId, SPECIAL_TARGETS, isSpecialTarget, CARDS } from '../core/model.js';
 import { accountBalances, accountStatus, monthStats, limitStatus } from '../core/calc.js';
 import { makeRecurring } from '../core/recurring.js';
 import { keypadPress, displayAmount, keypadCents } from '../core/keypad.js';
@@ -49,7 +49,7 @@ function describe(state, kind, target, date) {
     };
   }
   return {
-    title: acc.rotating ? `${acc.name} · poza budżetem` : acc.name, color: acc.color,
+    title: acc.name, color: acc.color,
     info: () => `Saldo konta: ${formatMoney(balance())}`,
     after: (cents) => {
       if (!cents) return null;
@@ -90,8 +90,8 @@ export function openEntrySheet({ kind, target }) {
   const state = getState();
   const parent = kind === 'spend' ? state.accounts.find((a) => a.id === target) : kind === 'expense' ? state.categories.find((c) => c.id === target) : null;
   const subs = parent?.subs || [];
-  const needsNote = (kind === 'expense' && parent?.special === 'outside') || (kind === 'spend' && parent?.rotating === true); // a rotating account has no categories: the description says what it was
-  const v = { amount: '', date: todayISO(), note: '', subId: parent?.defaultSub || '', repeat: false, showDate: false, showNote: false };
+  const needsNote = (kind === 'expense' && parent?.special === 'outside');
+  const v = { amount: '', date: todayISO(), note: '', subId: parent?.defaultSub || '', card: '', repeat: false, showDate: false, showNote: false };
   const info = describe(state, kind, target, () => (isValidDate(v.date) ? v.date : todayISO()));
 
   openDialog({
@@ -122,6 +122,14 @@ export function openEntrySheet({ kind, target }) {
       }, x.name)));
       drawSubs();
 
+      // Only for purchases from virtual accounts and "Poza budżetem": which rotating card it was paid with (optional, one tap; tap again to clear).
+      const cardRow = (kind === 'spend' && parent && parent.location !== 'own') || (kind === 'expense' && parent?.special === 'outside') ? h('div', { class: 'subchips cardchips', role: 'group', 'aria-label': 'Zapłacono z konta rotacyjnego', id: 'sheet-cards' }) : null;
+      const drawCards = () => cardRow?.replaceChildren(h('span', { class: 'cardchips__label' }, '💳 Rotacyjne:'), ...CARDS.map((c) => h('button', {
+        type: 'button', class: 'subchip', 'data-card': c, 'aria-pressed': v.card === c ? 'true' : 'false',
+        onclick: () => { v.card = v.card === c ? '' : c; drawCards(); },
+      }, c)));
+      drawCards();
+
       function refresh() {
         const cents = keypadCents(v.amount);
         amountEl.textContent = displayAmount(v.amount);
@@ -141,7 +149,7 @@ export function openEntrySheet({ kind, target }) {
         h('div', { class: 'sheet__head' },
           h('span', { class: 'sheet__dot', 'aria-hidden': 'true' }),
           h('div', { class: 'sheet__titles' }, h('strong', { class: 'sheet__title' }, info.title), infoEl)),
-        subRow,
+        subRow, cardRow,
         amountEl, warnEl,
         h('div', { class: 'keypad', role: 'group', 'aria-label': 'Klawiatura kwoty' },
           KEYS.map((k) => h('button', { type: 'button', class: `key${k === 'back' ? ' key--back' : ''}`, 'data-key': k, 'aria-label': k === 'back' ? 'Usuń cyfrę' : k === ',' ? 'Przecinek' : k, onclick: () => press(k) }, KEY_LABEL[k] || k))),
@@ -158,6 +166,7 @@ export function openEntrySheet({ kind, target }) {
           accountId: kind === 'spend' || kind === 'deposit' ? target : undefined,
           categoryId: kind === 'expense' ? target : undefined,
           subId: v.subId || undefined,
+          card: v.card || undefined,
           by: getPref('me'), at: Date.now(),
         });
         const problem = entryProblem(tx, getState());
