@@ -441,6 +441,39 @@ await step('Szybki wpis: wszystkie pola widoczne naraz, puste pomijane, błąd b
   assert.equal(await page.locator('#entries-table tbody tr', { hasText: '06.12.2026' }).count(), 0);
 });
 
+await step('Ustawienie salda kont: zmienia saldo i sumy, nie zmienia przychodów ani wydatków', async () => {
+  await tab('Pulpit');
+  const before = { income: await cents('#kpi-month-income .kpi__value'), outflow: await cents('#kpi-month-outflow .kpi__value'), spending: await cents('#kpi-month-spending .kpi__value'), free: await cents('#kpi-month-free .kpi__value'), total: await cents('#total-now'), savings: await kpiCents('Oszczędności'), car: await accBalance('acc_car') };
+  await page.click('#go-set-balances');
+  await page.getByRole('button', { name: /^1 stycznia 2027$/ }).click();
+  assert.equal(await page.inputValue('#sb-date'), '2027-01-01');
+  await page.getByRole('button', { name: 'Dziś' }).click();
+  assert.equal(await page.inputValue('#sb-date'), '2026-12-08');
+  await page.fill('#sb-acc_car', '5000');
+  await page.fill('#sb-acc_subs', 'xx');
+  await page.getByRole('button', { name: 'Ustaw salda' }).click();
+  assert.match(await page.locator('#sb-acc_subs-err').textContent(), /Wpisz liczbę/);
+  await page.fill('#sb-acc_subs', '');
+  await page.getByRole('button', { name: 'Ustaw salda' }).click();
+  await tab('Pulpit');
+  assert.equal(await accBalance('acc_car'), 500000);
+  assert.equal(await cents('#kpi-month-income .kpi__value'), before.income);
+  assert.equal(await cents('#kpi-month-outflow .kpi__value'), before.outflow);
+  assert.equal(await cents('#kpi-month-spending .kpi__value'), before.spending);
+  assert.equal(await cents('#kpi-month-free .kpi__value'), before.free);
+  assert.equal(await kpiCents('Oszczędności'), before.savings - (500000 - before.car)); // Auto lives on OKO
+  assert.equal(await cents('#total-now'), before.total); // money on OKO did not change, only its split
+  // the setting is listed in entries and can be removed
+  await tab('Wpisy');
+  const row = page.locator('#entries-table tbody tr', { hasText: 'Ustawienie salda' });
+  assert.equal(await row.count(), 1);
+  assert.equal(await row.getByRole('button', { name: /Edytuj/ }).count(), 0);
+  await row.getByRole('button', { name: /Usuń/ }).click();
+  await page.locator('dialog').getByRole('button', { name: 'Usuń' }).click();
+  await tab('Pulpit');
+  assert.equal(await accBalance('acc_car'), before.car);
+});
+
 await step('Statystyki: wykresy SVG i tabele danych', async () => {
   await tab('Statystyki');
   assert.ok((await page.locator('.chart svg').count()) >= 3);
@@ -483,6 +516,18 @@ await step('Eksport i import kopii JSON', async () => {
   await tab('Plik i kopie');
   await page.setInputFiles('#import-file', bad);
   await page.waitForFunction(() => /Nie udało się wczytać pliku/.test(document.getElementById('toast').textContent));
+});
+
+await step('Zacznij od zera: wpisy i salda znikają, konta i kategorie zostają', async () => {
+  await tab('Plik i kopie');
+  await page.click('#fresh-start');
+  await page.locator('dialog').getByRole('button', { name: 'Zacznij od zera' }).click();
+  await tab('Pulpit');
+  assert.equal(await cents('#total-now'), 0);
+  assert.equal(await page.locator('.acc-card').count(), 7);
+  await tab('Wpisy');
+  await page.selectOption('#flt-month', 'all');
+  assert.ok(await page.getByText('Brak wpisów dla wybranych filtrów').isVisible());
 });
 
 await step('Bezpieczeństwo: nazwa konta z HTML nie wykonuje kodu', async () => {

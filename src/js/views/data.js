@@ -1,6 +1,7 @@
 import { h, confirmDialog, toast } from '../ui/dom.js';
 import { createDefaultState } from '../core/model.js';
-import { replaceState, getFileHandle, saveStatus } from '../store.js';
+import { clearHistory } from '../core/bulk.js';
+import { update, replaceState, getFileHandle, saveStatus } from '../store.js';
 import { supportsFileAccess, downloadBackup, parseFileText } from '../storage.js';
 import { section } from './common.js';
 import { refreshRates } from '../rates.js';
@@ -42,9 +43,16 @@ export function renderData(ctx) {
         h('button', { type: 'button', class: 'btn', onclick: () => downloadBackup(state) }, 'Pobierz kopię (JSON)'),
         h('label', { class: 'btn', for: 'import-file' }, 'Wczytaj kopię…'), importInput)),
     section('Strefa niebezpieczna',
+      h('p', { class: 'muted' }, 'Zacznij od zera (np. od 2027 roku): usuwa wszystkie wpisy i salda, zostawia konta, kategorie i kursy. Potem ustaw aktualne salda w „Konta i kategorie”. Najpierw pobierz kopię zapasową.'),
+      h('div', { class: 'form-actions' },
+      h('button', { type: 'button', class: 'btn btn--danger-ghost', id: 'fresh-start', onclick: async () => {
+        if (!(await confirmDialog('Usunąć wszystkie wpisy i salda, zostawiając konta i kategorie? Najpierw zrób kopię zapasową.', 'Zacznij od zera'))) return;
+        update((s) => clearHistory(s));
+        toast('Wyczyszczono historię. Ustaw teraz aktualne salda kont.');
+      } }, 'Zacznij od zera (zachowaj konta)'),
       h('button', { type: 'button', class: 'btn btn--danger', onclick: async () => {
         if (!(await confirmDialog('Usunąć WSZYSTKIE dane (wpisy, salda, konta) i zacząć od zera? Najpierw zrób kopię zapasową.', 'Usuń wszystko'))) return;
         replaceState(createDefaultState());
         toast('Wyczyszczono dane.');
-      } }, 'Wyczyść wszystkie dane')));
+      } }, 'Wyczyść wszystkie dane'))));
 }

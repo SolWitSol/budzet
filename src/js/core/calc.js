@@ -1,14 +1,16 @@
 import { convertCents } from './money.js';
 import { lastDayOfMonth, monthKey, monthsOfYear } from './dates.js';
-import { SNAPSHOT_FIELDS } from './model.js';
+import { SNAPSHOT_FIELDS, SET_BALANCE } from './model.js';
 import { effectiveRate } from './fx.js';
 
 /** Balance of every virtual account after all transactions dated on or before `uptoDate` (null = all). */
 export function accountBalances(state, uptoDate = null) {
   const balances = new Map(state.accounts.map((a) => [a.id, a.opening]));
-  for (const t of state.transactions) {
+  for (const t of chronological(state.transactions)) {
     if (uptoDate && t.date > uptoDate) continue;
-    if (t.type === 'deposit') add(balances, t.accountId, t.amount);
+    if (t.type === SET_BALANCE) {
+      if (balances.has(t.accountId)) balances.set(t.accountId, t.amount);
+    } else if (t.type === 'deposit') add(balances, t.accountId, t.amount);
     else if (t.type === 'spend') add(balances, t.accountId, -t.amount);
     else if (t.type === 'transfer') {
       add(balances, t.accountId, -t.amount);
@@ -16,6 +18,21 @@ export function accountBalances(state, uptoDate = null) {
     }
   }
   return balances;
+}
+
+/**
+ * Date order; a balance setting applies at the START of its day (before other entries that day),
+ * so "saldo na 1.01.2027" is the opening state and January entries change it.
+ */
+function chronological(transactions) {
+  return [...transactions].sort((a, b) => (a.date === b.date
+    ? Number(b.type === SET_BALANCE) - Number(a.type === SET_BALANCE)
+    : a.date.localeCompare(b.date)));
+}
+
+/** Latest balance setting for an account on exactly `date`, if any. */
+export function balanceSettingOn(state, accountId, date) {
+  return state.transactions.find((t) => t.type === SET_BALANCE && t.accountId === accountId && t.date === date) || null;
 }
 
 function add(map, key, value) {
@@ -39,6 +56,7 @@ export function monthStats(state, key) {
   const loanIds = new Set(state.categories.filter((c) => c.loan).map((c) => c.id));
   for (const t of state.transactions) {
     if (monthKey(t.date) !== key) continue;
+    if (t.type === SET_BALANCE) continue; // corrections are not budget activity
     stats.entries += 1;
     switch (t.type) {
       case 'income':

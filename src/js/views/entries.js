@@ -1,13 +1,15 @@
 import { h, select, confirmDialog, toast } from '../ui/dom.js';
 import { formatMoney } from '../core/money.js';
 import { monthKey, monthLabel, formatDate, addMonths } from '../core/dates.js';
-import { TX_TYPES } from '../core/model.js';
+import { TX_TYPES, SET_BALANCE, SET_BALANCE_LABEL } from '../core/model.js';
+
+const TYPE_LABELS = { ...TX_TYPES, [SET_BALANCE]: SET_BALANCE_LABEL };
 import { update } from '../store.js';
 import { section, emptyState } from './common.js';
 import { entryForm } from './entryForm.js';
 
-const TYPE_SHORT = { income: 'Przychód', deposit: 'Wpłata na konto', spend: 'Wydatek z konta', expense: 'Wydatek stały', transfer: 'Przeniesienie' };
-const SIGN = { income: 1, deposit: -1, expense: -1, spend: -1, transfer: 0 };
+const TYPE_SHORT = { income: 'Przychód', deposit: 'Wpłata na konto', spend: 'Wydatek z konta', expense: 'Wydatek stały', transfer: 'Przeniesienie', [SET_BALANCE]: 'Ustawienie salda' };
+const SIGN = { income: 1, deposit: -1, expense: -1, spend: -1, transfer: 0, [SET_BALANCE]: 0 };
 
 export function describeTarget(state, t) {
   const acc = (id) => state.accounts.find((a) => a.id === id)?.name ?? '?';
@@ -17,6 +19,7 @@ export function describeTarget(state, t) {
     case 'spend': return `${acc(t.accountId)} →`;
     case 'expense': return state.categories.find((c) => c.id === t.categoryId)?.name ?? '?';
     case 'transfer': return `${acc(t.accountId)} → ${acc(t.toAccountId)}`;
+    case SET_BALANCE: return `${acc(t.accountId)} = saldo`;
     default: return '';
   }
 }
@@ -43,7 +46,7 @@ export function renderEntries(ctx) {
     select(monthOpts, f.month, { id: 'flt-month', onchange: (e) => { f.month = e.target.value; rerender(); } }),
     h('button', { class: 'btn btn--icon', type: 'button', 'aria-label': 'Następny miesiąc', disabled: f.month === 'all', onclick: () => { f.month = addMonths(f.month, 1); rerender(); } }, '›')),
     h('label', { class: 'sr-only', for: 'flt-type' }, 'Rodzaj'),
-    select([['all', 'Wszystkie rodzaje'], ...Object.entries(TX_TYPES)], f.type, { id: 'flt-type', onchange: (e) => { f.type = e.target.value; rerender(); } }),
+    select([['all', 'Wszystkie rodzaje'], ...Object.entries(TYPE_LABELS)], f.type, { id: 'flt-type', onchange: (e) => { f.type = e.target.value; rerender(); } }),
     h('label', { class: 'sr-only', for: 'flt-target' }, 'Konto lub kategoria'),
     select(targetOpts, f.target, { id: 'flt-target', onchange: (e) => { f.target = e.target.value; rerender(); } }));
 
@@ -54,11 +57,11 @@ export function renderEntries(ctx) {
     h('td', {}, TYPE_SHORT[t.type]),
     h('td', {}, describeTarget(state, t)),
     h('td', { class: 'note' }, t.note),
-    h('td', { class: `num amount amount--${SIGN[t.type] > 0 ? 'in' : SIGN[t.type] < 0 ? 'out' : 'neutral'}` }, `${SIGN[t.type] > 0 ? '+' : SIGN[t.type] < 0 ? '−' : ''}${formatMoney(t.amount)}`),
+    h('td', { class: `num amount amount--${SIGN[t.type] > 0 ? 'in' : SIGN[t.type] < 0 ? 'out' : 'neutral'}` }, `${t.type === SET_BALANCE ? '= ' : SIGN[t.type] > 0 ? '+' : SIGN[t.type] < 0 ? '−' : ''}${formatMoney(t.amount)}`),
     h('td', { class: 'actions' },
-      h('button', { class: 'btn btn--small', type: 'button', 'aria-label': `Edytuj wpis z ${formatDate(t.date)}`, onclick: () => { ui.entries.editingId = t.id; rerender(); document.getElementById('edit-form')?.scrollIntoView({ block: 'center' }); } }, 'Edytuj'),
+      t.type === SET_BALANCE ? null : h('button', { class: 'btn btn--small', type: 'button', 'aria-label': `Edytuj wpis z ${formatDate(t.date)}`, onclick: () => { ui.entries.editingId = t.id; rerender(); document.getElementById('edit-form')?.scrollIntoView({ block: 'center' }); } }, 'Edytuj'),
       h('button', { class: 'btn btn--small btn--danger-ghost', type: 'button', 'aria-label': `Usuń wpis z ${formatDate(t.date)}`, onclick: async () => {
-        if (!(await confirmDialog(`Usunąć wpis „${TX_TYPES[t.type]}” na ${formatMoney(t.amount)} z dnia ${formatDate(t.date)}?`))) return;
+        if (!(await confirmDialog(`Usunąć wpis „${TYPE_LABELS[t.type]}” na ${formatMoney(t.amount)} z dnia ${formatDate(t.date)}?`))) return;
         update((s) => { s.transactions = s.transactions.filter((x) => x.id !== t.id); });
         toast('Usunięto wpis.');
       } }, 'Usuń'))));

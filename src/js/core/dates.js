@@ -50,6 +50,12 @@ export function addMonths(key, delta) {
   return `${Math.floor(total / 12)}-${pad2((total % 12) + 1)}`;
 }
 
+export function addDays(iso, days) {
+  const [y, m, d] = iso.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + days));
+  return dt.toISOString().slice(0, 10);
+}
+
 export function formatDate(iso) {
   if (!isValidDate(iso)) return iso;
   const [y, m, d] = iso.split('-');

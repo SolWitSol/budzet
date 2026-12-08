@@ -31,6 +31,7 @@ const ui = {
   balances: { month: null, year: null, base: null },
   stats: { year: null },
   sheet: { year: null },
+  setBalances: { date: null },
   summary: { year: null },
   reconnect: null, // remembered file handle waiting for permission
 };

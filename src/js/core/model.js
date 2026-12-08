@@ -17,6 +17,10 @@ export const TX_TYPES = {
   transfer: 'Przeniesienie między kontami',
 };
 
+/** Balance correction: sets an account's balance at the start of a day. Not income, not spending. */
+export const SET_BALANCE = 'setbalance';
+export const SET_BALANCE_LABEL = 'Ustawienie salda';
+
 export const PEOPLE = ['Adam', 'Ada'];
 export const CURRENCIES = ['USD', 'EUR'];
 export const SNAPSHOT_FIELDS = ['ing', 'oko', 'zr', 'usd', 'eur'];
@@ -86,11 +90,15 @@ function fail(msg) {
 /** Validates a single transaction against the state's accounts/categories. Returns an error message or null. */
 export function validateTransaction(tx, state) {
   if (!tx || typeof tx !== 'object') return 'Nieprawidłowy wpis.';
-  if (!Object.hasOwn(TX_TYPES, tx.type)) return 'Wybierz rodzaj wpisu.';
+  if (!Object.hasOwn(TX_TYPES, tx.type) && tx.type !== SET_BALANCE) return 'Wybierz rodzaj wpisu.';
   if (!isValidDate(tx.date)) return 'Podaj prawidłową datę.';
-  if (!isInt(tx.amount) || tx.amount <= 0) return 'Kwota musi być większa od zera.';
   if (typeof tx.note !== 'string' || tx.note.length > 200) return 'Opis może mieć maks. 200 znaków.';
   const accountIds = new Set(state.accounts.map((a) => a.id));
+  if (tx.type === SET_BALANCE) {
+    if (!isInt(tx.amount) || Math.abs(tx.amount) > 1e13) return 'Saldo jest nieprawidłowe.';
+    return accountIds.has(tx.accountId) ? null : 'Wybierz konto wirtualne.';
+  }
+  if (!isInt(tx.amount) || tx.amount <= 0) return 'Kwota musi być większa od zera.';
   const categoryIds = new Set(state.categories.map((c) => c.id));
   switch (tx.type) {
     case 'income':
@@ -118,7 +126,7 @@ export function validateTransaction(tx, state) {
 export function cleanTransaction(tx) {
   const base = { id: tx.id, type: tx.type, date: tx.date, amount: tx.amount, note: (tx.note || '').trim() };
   if (tx.type === 'income') return { ...base, person: tx.person };
-  if (tx.type === 'deposit' || tx.type === 'spend') return { ...base, accountId: tx.accountId };
+  if (tx.type === 'deposit' || tx.type === 'spend' || tx.type === SET_BALANCE) return { ...base, accountId: tx.accountId };
   if (tx.type === 'expense') return { ...base, categoryId: tx.categoryId };
   return { ...base, accountId: tx.accountId, toAccountId: tx.toAccountId };
 }

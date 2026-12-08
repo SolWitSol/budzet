@@ -4,6 +4,7 @@ import { LOCATIONS, DEFAULT_THRESHOLD, validateAccountInput, validateCategoryInp
 import { accountBalances } from '../core/calc.js';
 import { update } from '../store.js';
 import { section } from './common.js';
+import { setBalancesSection } from './setBalances.js';
 
 const LOCATION_OPTS = Object.entries(LOCATIONS);
 
@@ -136,9 +137,10 @@ function newCategoryForm(state) {
 }
 
 export function renderAccounts(ctx) {
-  const { state, today } = ctx;
+  const { state, today, ui, rerender } = ctx;
   const balances = accountBalances(state, today);
   return h('div', { class: 'stack' },
+    setBalancesSection(ui, rerender),
     section('Konta wirtualne',
       h('p', { class: 'muted' }, 'Konta „na OKO” to podział pieniędzy leżących na koncie OKO Adam – odejmują się od oszczędności. Konta „osobne” leżą na innych kontach i dodają się do sumy „Razem do dyspozycji”. Konta „na ING” są już wliczone w saldo Adam ING.'),
       state.accounts.map((a) => accountRow(state, a, balances.get(a.id)))),

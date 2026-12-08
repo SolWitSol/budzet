@@ -27,6 +27,7 @@
 
 ## Ostatnie prace
 - 2026-12-08: pierwsza wersja, 40 testów logiki + 30 kroków testu w przeglądarce.
+- 2026-12-08: ustawianie salda kont (typ wpisu `setbalance`, działa od początku dnia, nie wpływa na statystyki), „Zacznij od zera”.
 - 2026-12-08: czytelność – większy tekst, stałe kolory znaczeń (--k-* w tokens.css), szeroki Arkusz.
 - 2026-12-08: Szybki wpis na pulpicie = wszystkie pola naraz (`views/bulkForm.js`, `core/bulk.js`).
 - 2026-12-08: Arkusz, do rozdysponowania, faktyczne wydatki na rzeczy; usunięto przełącznik wliczania zakupów z kont.

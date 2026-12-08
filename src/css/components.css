@@ -283,3 +283,6 @@ input:disabled, select:disabled { background: var(--c-surface-2); cursor: not-al
 .quick__row .field__error { grid-column: 1 / -1; }
 .quick__row input.quick__input { min-width: 0; width: 100%; text-align: right; font-variant-numeric: tabular-nums; }
 .quick__actions { position: sticky; bottom: var(--sp-2); padding: var(--sp-2); margin: 0 calc(var(--sp-2) * -1); background: var(--c-topbar); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-radius: var(--radius-md); }
+.quick__group[data-kind="balance"] { --g-c: var(--k-balance); }
+.quick__hint { grid-column: 1 / -1; margin-top: -2px; }
+.field__label { font-size: var(--fs-sm); font-weight: var(--fw-medium); }

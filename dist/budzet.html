@@ -441,6 +441,9 @@ input:disabled, select:disabled { background: var(--c-surface-2); cursor: not-al
 .quick__row .field__error { grid-column: 1 / -1; }
 .quick__row input.quick__input { min-width: 0; width: 100%; text-align: right; font-variant-numeric: tabular-nums; }
 .quick__actions { position: sticky; bottom: var(--sp-2); padding: var(--sp-2); margin: 0 calc(var(--sp-2) * -1); background: var(--c-topbar); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-radius: var(--radius-md); }
+.quick__group[data-kind="balance"] { --g-c: var(--k-balance); }
+.quick__hint { grid-column: 1 / -1; margin-top: -2px; }
+.field__label { font-size: var(--fs-sm); font-weight: var(--fw-medium); }
 
 </style>
 </head>
@@ -752,13 +755,19 @@ function addMonths(key, delta) {
   return `${Math.floor(total / 12)}-${pad2((total % 12) + 1)}`;
 }
 
+function addDays(iso, days) {
+  const [y, m, d] = iso.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + days));
+  return dt.toISOString().slice(0, 10);
+}
+
 function formatDate(iso) {
   if (!isValidDate(iso)) return iso;
   const [y, m, d] = iso.split('-');
   return `${d}.${m}.${y}`;
 }
 
-return { MONTH_NAMES, MONTH_SHORT, pad2, todayISO, isValidDate, isValidMonth, monthKey, monthIndex, monthLabel, monthsOfYear, lastDayOfMonth, addMonths, formatDate };
+return { MONTH_NAMES, MONTH_SHORT, pad2, todayISO, isValidDate, isValidMonth, monthKey, monthIndex, monthLabel, monthsOfYear, lastDayOfMonth, addMonths, addDays, formatDate };
 })();
 
 // ---- core/model.js ----
@@ -780,6 +789,10 @@ const TX_TYPES = {
   expense: 'Wydatek stały / poza kontami',
   transfer: 'Przeniesienie między kontami',
 };
+
+/** Balance correction: sets an account's balance at the start of a day. Not income, not spending. */
+const SET_BALANCE = 'setbalance';
+const SET_BALANCE_LABEL = 'Ustawienie salda';
 
 const PEOPLE = ['Adam', 'Ada'];
 const CURRENCIES = ['USD', 'EUR'];
@@ -850,11 +863,15 @@ function fail(msg) {
 /** Validates a single transaction against the state's accounts/categories. Returns an error message or null. */
 function validateTransaction(tx, state) {
   if (!tx || typeof tx !== 'object') return 'Nieprawidłowy wpis.';
-  if (!Object.hasOwn(TX_TYPES, tx.type)) return 'Wybierz rodzaj wpisu.';
+  if (!Object.hasOwn(TX_TYPES, tx.type) && tx.type !== SET_BALANCE) return 'Wybierz rodzaj wpisu.';
   if (!isValidDate(tx.date)) return 'Podaj prawidłową datę.';
-  if (!isInt(tx.amount) || tx.amount <= 0) return 'Kwota musi być większa od zera.';
   if (typeof tx.note !== 'string' || tx.note.length > 200) return 'Opis może mieć maks. 200 znaków.';
   const accountIds = new Set(state.accounts.map((a) => a.id));
+  if (tx.type === SET_BALANCE) {
+    if (!isInt(tx.amount) || Math.abs(tx.amount) > 1e13) return 'Saldo jest nieprawidłowe.';
+    return accountIds.has(tx.accountId) ? null : 'Wybierz konto wirtualne.';
+  }
+  if (!isInt(tx.amount) || tx.amount <= 0) return 'Kwota musi być większa od zera.';
   const categoryIds = new Set(state.categories.map((c) => c.id));
   switch (tx.type) {
     case 'income':
@@ -882,7 +899,7 @@ function validateTransaction(tx, state) {
 function cleanTransaction(tx) {
   const base = { id: tx.id, type: tx.type, date: tx.date, amount: tx.amount, note: (tx.note || '').trim() };
   if (tx.type === 'income') return { ...base, person: tx.person };
-  if (tx.type === 'deposit' || tx.type === 'spend') return { ...base, accountId: tx.accountId };
+  if (tx.type === 'deposit' || tx.type === 'spend' || tx.type === SET_BALANCE) return { ...base, accountId: tx.accountId };
   if (tx.type === 'expense') return { ...base, categoryId: tx.categoryId };
   return { ...base, accountId: tx.accountId, toAccountId: tx.toAccountId };
 }
@@ -1002,7 +1019,7 @@ function nextAccountColor(state) {
   return ACCOUNT_COLORS.find((c) => !used.has(c)) || ACCOUNT_COLORS[state.accounts.length % ACCOUNT_COLORS.length];
 }
 
-return { SCHEMA_VERSION, LOCATIONS, TX_TYPES, PEOPLE, CURRENCIES, SNAPSHOT_FIELDS, DEFAULT_THRESHOLD, newId, ACCOUNT_COLORS, createDefaultState, validateTransaction, cleanTransaction, normalizeState, validateAccountInput, validateCategoryInput, accountUsage, categoryUsage, canDeleteAccount, canDeleteCategory, nextAccountColor };
+return { SCHEMA_VERSION, LOCATIONS, TX_TYPES, SET_BALANCE, SET_BALANCE_LABEL, PEOPLE, CURRENCIES, SNAPSHOT_FIELDS, DEFAULT_THRESHOLD, newId, ACCOUNT_COLORS, createDefaultState, validateTransaction, cleanTransaction, normalizeState, validateAccountInput, validateCategoryInput, accountUsage, categoryUsage, canDeleteAccount, canDeleteCategory, nextAccountColor };
 })();
 
 // ---- storage.js ----
@@ -1390,14 +1407,16 @@ return { parseAmount, parseRate, convertCents, sumCents, formatMoney, centsToInp
 __modules['core/calc.js'] = (() => {
 const { convertCents } = __modules['core/money.js'];
 const { lastDayOfMonth, monthKey, monthsOfYear } = __modules['core/dates.js'];
-const { SNAPSHOT_FIELDS } = __modules['core/model.js'];
+const { SNAPSHOT_FIELDS, SET_BALANCE } = __modules['core/model.js'];
 const { effectiveRate } = __modules['core/fx.js'];
 /** Balance of every virtual account after all transactions dated on or before `uptoDate` (null = all). */
 function accountBalances(state, uptoDate = null) {
   const balances = new Map(state.accounts.map((a) => [a.id, a.opening]));
-  for (const t of state.transactions) {
+  for (const t of chronological(state.transactions)) {
     if (uptoDate && t.date > uptoDate) continue;
-    if (t.type === 'deposit') add(balances, t.accountId, t.amount);
+    if (t.type === SET_BALANCE) {
+      if (balances.has(t.accountId)) balances.set(t.accountId, t.amount);
+    } else if (t.type === 'deposit') add(balances, t.accountId, t.amount);
     else if (t.type === 'spend') add(balances, t.accountId, -t.amount);
     else if (t.type === 'transfer') {
       add(balances, t.accountId, -t.amount);
@@ -1405,6 +1424,21 @@ function accountBalances(state, uptoDate = null) {
     }
   }
   return balances;
+}
+
+/**
+ * Date order; a balance setting applies at the START of its day (before other entries that day),
+ * so "saldo na 1.01.2027" is the opening state and January entries change it.
+ */
+function chronological(transactions) {
+  return [...transactions].sort((a, b) => (a.date === b.date
+    ? Number(b.type === SET_BALANCE) - Number(a.type === SET_BALANCE)
+    : a.date.localeCompare(b.date)));
+}
+
+/** Latest balance setting for an account on exactly `date`, if any. */
+function balanceSettingOn(state, accountId, date) {
+  return state.transactions.find((t) => t.type === SET_BALANCE && t.accountId === accountId && t.date === date) || null;
 }
 
 function add(map, key, value) {
@@ -1428,6 +1462,7 @@ function monthStats(state, key) {
   const loanIds = new Set(state.categories.filter((c) => c.loan).map((c) => c.id));
   for (const t of state.transactions) {
     if (monthKey(t.date) !== key) continue;
+    if (t.type === SET_BALANCE) continue; // corrections are not budget activity
     stats.entries += 1;
     switch (t.type) {
       case 'income':
@@ -1554,7 +1589,7 @@ function availableYears(state, currentYear) {
   return [...years].sort((a, b) => b - a);
 }
 
-return { accountBalances, accountStatus, monthStats, resolveSnapshot, position, yearStats, availableYears };
+return { accountBalances, balanceSettingOn, accountStatus, monthStats, resolveSnapshot, position, yearStats, availableYears };
 })();
 
 // ---- views/common.js ----
@@ -1624,7 +1659,7 @@ return { STATUS_LABEL, STATUS_ICON, section, kpi, accountCard, activeAccounts, a
 __modules['core/bulk.js'] = (() => {
 const { parseAmount } = __modules['core/money.js'];
 const { isValidDate } = __modules['core/dates.js'];
-const { newId, cleanTransaction, validateTransaction } = __modules['core/model.js'];
+const { newId, cleanTransaction, validateTransaction, SET_BALANCE } = __modules['core/model.js'];
 /**
  * Turns the quick-entry form (one amount field per income source, category and account) into transactions.
  * rows: [{ key, kind: 'income'|'expense'|'deposit'|'spend', target, text }]. Empty fields are skipped.
@@ -1665,7 +1700,38 @@ function pendingDelta(rows) {
   return delta;
 }
 
-return { buildBulkTransactions, pendingDelta };
+/**
+ * Balance settings for many accounts at once. Empty fields leave the account alone;
+ * an existing setting on the same day for that account is replaced (not duplicated).
+ * Mutates `state` only when there are no errors. Returns { count, errors }.
+ */
+function applyBalanceSettings(state, { date, rows }) {
+  const errors = {};
+  if (!isValidDate(date)) errors.date = 'Podaj prawidłową datę.';
+  const changes = [];
+  for (const row of rows) {
+    const parsed = parseAmount(row.text, { allowNegative: true });
+    if (!parsed.ok) { errors[row.accountId] = parsed.error; continue; }
+    if (parsed.value === null) continue;
+    if (!state.accounts.some((a) => a.id === row.accountId)) { errors[row.accountId] = 'Nieznane konto.'; continue; }
+    changes.push({ accountId: row.accountId, amount: parsed.value });
+  }
+  if (Object.keys(errors).length) return { count: 0, errors };
+  for (const c of changes) {
+    state.transactions = state.transactions.filter((t) => !(t.type === SET_BALANCE && t.accountId === c.accountId && t.date === date));
+    state.transactions.push({ id: newId('bal'), type: SET_BALANCE, date, amount: c.amount, note: '', accountId: c.accountId });
+  }
+  return { count: changes.length, errors };
+}
+
+/** Fresh start: removes all entries and bank balances, keeps accounts (opening 0), categories and rates. */
+function clearHistory(state) {
+  state.transactions = [];
+  state.snapshots = [];
+  for (const a of state.accounts) a.opening = 0;
+}
+
+return { buildBulkTransactions, pendingDelta, applyBalanceSettings, clearHistory };
 })();
 
 // ---- views/bulkForm.js ----
@@ -1825,6 +1891,7 @@ function renderDashboard(ctx) {
         kpi('Do rozdysponowania', m.toDistribute, { id: 'kpi-month-free', hint: 'wspólne przychody − wydatki stałe − wpłaty na konta' }),
         kpi('Faktycznie wydane', m.spending, { id: 'kpi-month-spending', hint: `stałe ${formatMoney(m.fixed)} + z kont wirtualnych ${formatMoney(m.accountSpend)}` }))),
     section('Konta wirtualne',
+      h('div', { class: 'form-actions' }, h('button', { type: 'button', class: 'btn btn--small', id: 'go-set-balances', onclick: () => go('accounts') }, 'Ustaw aktualne salda kont')),
       alerts.length ? h('p', { class: 'banner banner--danger', role: 'status' }, `Uwaga: ${alerts.map((a) => a.name).join(', ')} – kończą się pieniądze lub saldo jest ujemne.`) : null,
       h('div', { class: 'acc-grid' }, visible.map((a) => accountCard(a, p.balances.get(a.id), used(a))))),
     section('Szybki wpis', bulkForm()));
@@ -1993,12 +2060,13 @@ __modules['views/entries.js'] = (() => {
 const { h, select, confirmDialog, toast } = __modules['ui/dom.js'];
 const { formatMoney } = __modules['core/money.js'];
 const { monthKey, monthLabel, formatDate, addMonths } = __modules['core/dates.js'];
-const { TX_TYPES } = __modules['core/model.js'];
+const { TX_TYPES, SET_BALANCE, SET_BALANCE_LABEL } = __modules['core/model.js'];
+const TYPE_LABELS = { ...TX_TYPES, [SET_BALANCE]: SET_BALANCE_LABEL };
 const { update } = __modules['store.js'];
 const { section, emptyState } = __modules['views/common.js'];
 const { entryForm } = __modules['views/entryForm.js'];
-const TYPE_SHORT = { income: 'Przychód', deposit: 'Wpłata na konto', spend: 'Wydatek z konta', expense: 'Wydatek stały', transfer: 'Przeniesienie' };
-const SIGN = { income: 1, deposit: -1, expense: -1, spend: -1, transfer: 0 };
+const TYPE_SHORT = { income: 'Przychód', deposit: 'Wpłata na konto', spend: 'Wydatek z konta', expense: 'Wydatek stały', transfer: 'Przeniesienie', [SET_BALANCE]: 'Ustawienie salda' };
+const SIGN = { income: 1, deposit: -1, expense: -1, spend: -1, transfer: 0, [SET_BALANCE]: 0 };
 
 function describeTarget(state, t) {
   const acc = (id) => state.accounts.find((a) => a.id === id)?.name ?? '?';
@@ -2008,6 +2076,7 @@ function describeTarget(state, t) {
     case 'spend': return `${acc(t.accountId)} →`;
     case 'expense': return state.categories.find((c) => c.id === t.categoryId)?.name ?? '?';
     case 'transfer': return `${acc(t.accountId)} → ${acc(t.toAccountId)}`;
+    case SET_BALANCE: return `${acc(t.accountId)} = saldo`;
     default: return '';
   }
 }
@@ -2034,7 +2103,7 @@ function renderEntries(ctx) {
     select(monthOpts, f.month, { id: 'flt-month', onchange: (e) => { f.month = e.target.value; rerender(); } }),
     h('button', { class: 'btn btn--icon', type: 'button', 'aria-label': 'Następny miesiąc', disabled: f.month === 'all', onclick: () => { f.month = addMonths(f.month, 1); rerender(); } }, '›')),
     h('label', { class: 'sr-only', for: 'flt-type' }, 'Rodzaj'),
-    select([['all', 'Wszystkie rodzaje'], ...Object.entries(TX_TYPES)], f.type, { id: 'flt-type', onchange: (e) => { f.type = e.target.value; rerender(); } }),
+    select([['all', 'Wszystkie rodzaje'], ...Object.entries(TYPE_LABELS)], f.type, { id: 'flt-type', onchange: (e) => { f.type = e.target.value; rerender(); } }),
     h('label', { class: 'sr-only', for: 'flt-target' }, 'Konto lub kategoria'),
     select(targetOpts, f.target, { id: 'flt-target', onchange: (e) => { f.target = e.target.value; rerender(); } }));
 
@@ -2045,11 +2114,11 @@ function renderEntries(ctx) {
     h('td', {}, TYPE_SHORT[t.type]),
     h('td', {}, describeTarget(state, t)),
     h('td', { class: 'note' }, t.note),
-    h('td', { class: `num amount amount--${SIGN[t.type] > 0 ? 'in' : SIGN[t.type] < 0 ? 'out' : 'neutral'}` }, `${SIGN[t.type] > 0 ? '+' : SIGN[t.type] < 0 ? '−' : ''}${formatMoney(t.amount)}`),
+    h('td', { class: `num amount amount--${SIGN[t.type] > 0 ? 'in' : SIGN[t.type] < 0 ? 'out' : 'neutral'}` }, `${t.type === SET_BALANCE ? '= ' : SIGN[t.type] > 0 ? '+' : SIGN[t.type] < 0 ? '−' : ''}${formatMoney(t.amount)}`),
     h('td', { class: 'actions' },
-      h('button', { class: 'btn btn--small', type: 'button', 'aria-label': `Edytuj wpis z ${formatDate(t.date)}`, onclick: () => { ui.entries.editingId = t.id; rerender(); document.getElementById('edit-form')?.scrollIntoView({ block: 'center' }); } }, 'Edytuj'),
+      t.type === SET_BALANCE ? null : h('button', { class: 'btn btn--small', type: 'button', 'aria-label': `Edytuj wpis z ${formatDate(t.date)}`, onclick: () => { ui.entries.editingId = t.id; rerender(); document.getElementById('edit-form')?.scrollIntoView({ block: 'center' }); } }, 'Edytuj'),
       h('button', { class: 'btn btn--small btn--danger-ghost', type: 'button', 'aria-label': `Usuń wpis z ${formatDate(t.date)}`, onclick: async () => {
-        if (!(await confirmDialog(`Usunąć wpis „${TX_TYPES[t.type]}” na ${formatMoney(t.amount)} z dnia ${formatDate(t.date)}?`))) return;
+        if (!(await confirmDialog(`Usunąć wpis „${TYPE_LABELS[t.type]}” na ${formatMoney(t.amount)} z dnia ${formatDate(t.date)}?`))) return;
         update((s) => { s.transactions = s.transactions.filter((x) => x.id !== t.id); });
         toast('Usunięto wpis.');
       } }, 'Usuń'))));
@@ -2227,6 +2296,79 @@ function renderSheet(ctx) {
 return { renderSheet };
 })();
 
+// ---- views/setBalances.js ----
+__modules['views/setBalances.js'] = (() => {
+const { h, toast } = __modules['ui/dom.js'];
+const { formatMoney } = __modules['core/money.js'];
+const { todayISO, formatDate, isValidDate, addDays } = __modules['core/dates.js'];
+const { accountBalances, balanceSettingOn } = __modules['core/calc.js'];
+const { applyBalanceSettings } = __modules['core/bulk.js'];
+const { update, getState } = __modules['store.js'];
+const { section } = __modules['views/common.js'];
+// "Set current balances": corrects every virtual account at once without fake income or expenses.
+
+function setBalancesSection(ui, rerender) {
+  const state = getState();
+  if (!ui.setBalances.date) ui.setBalances.date = todayISO();
+  const date = ui.setBalances.date;
+  const nextYear = Number(todayISO().slice(0, 4)) + 1;
+  const accounts = state.accounts.filter((a) => !a.archived);
+  // Balance just before the setting of that day, so the user sees what is being corrected.
+  const dayBefore = isValidDate(date) ? addDays(date, -1) : null;
+  const before = dayBefore ? accountBalances(state, dayBefore) : new Map();
+  const after = isValidDate(date) ? accountBalances(state, date) : new Map();
+
+  const rows = [];
+  const dateErr = h('p', { class: 'field__error', id: 'sb-date-err' });
+  const form = h('form', { class: 'quick', id: 'set-balances', novalidate: true, 'aria-label': 'Ustaw salda kont' },
+    h('div', { class: 'quick__meta' },
+      h('div', { class: 'field' }, h('label', { for: 'sb-date' }, 'Saldo na dzień (początek dnia)'),
+        h('input', { type: 'date', id: 'sb-date', value: date, 'aria-describedby': 'sb-date-err', onchange: (e) => { ui.setBalances.date = e.target.value; rerender(); } }), dateErr),
+      h('div', { class: 'field' }, h('span', { class: 'field__label' }, 'Szybki wybór'),
+        h('div', { class: 'form-actions' },
+          h('button', { type: 'button', class: 'btn btn--small', onclick: () => { ui.setBalances.date = `${nextYear}-01-01`; rerender(); } }, `1 stycznia ${nextYear}`),
+          h('button', { type: 'button', class: 'btn btn--small', onclick: () => { ui.setBalances.date = todayISO(); rerender(); } }, 'Dziś')))),
+    h('fieldset', { class: 'quick__group', 'data-kind': 'balance' },
+      h('legend', {}, 'Konta wirtualne'),
+      accounts.map((a) => {
+        const id = `sb-${a.id}`;
+        const existing = isValidDate(date) ? balanceSettingOn(state, a.id, date) : null;
+        const input = h('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', id, class: 'quick__input', placeholder: formatMoney(before.get(a.id) ?? 0).replace(' zł', ''), 'aria-describedby': `${id}-hint ${id}-err` });
+        const err = h('p', { class: 'field__error', id: `${id}-err` });
+        rows.push({ accountId: a.id, input, err });
+        return h('div', { class: 'quick__row' },
+          h('label', { for: id }, h('span', { class: 'acc-card__dot', style: `background:${a.color};color:${a.color}`, 'aria-hidden': 'true' }), a.name),
+          input,
+          h('p', { class: 'field__hint quick__hint', id: `${id}-hint` },
+            existing ? `ustawione na ${formatDate(date)}: ${formatMoney(existing.amount)} · ` : '',
+            `stan dzień wcześniej: ${formatMoney(before.get(a.id) ?? 0)} · na koniec tego dnia: ${formatMoney(after.get(a.id) ?? 0)}`),
+          err);
+      })),
+    h('div', { class: 'form-actions quick__actions' }, h('button', { type: 'submit', class: 'btn btn--primary' }, 'Ustaw salda')),
+    h('p', { class: 'muted' }, 'Wpisz aktualny stan tylko tych kont, które chcesz zmienić – puste pola zostają bez zmian. To nie jest przychód ani wydatek: nie zmienia statystyk, wydatków ani kwoty do rozdysponowania, zmienia tylko saldo (a przez nie oszczędności i „Razem do dyspozycji”). Wpisy z tego dnia i późniejsze liczą się od nowego salda. Ustawienie można usunąć w zakładce „Wpisy”. Salda ING, OKO, ŻR i walut ustawiasz w „Salda i waluty”.'));
+
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    // Validate on a copy first so a typo never saves half of the balances.
+    const draft = structuredClone(getState());
+    const result = applyBalanceSettings(draft, { date: form.querySelector('#sb-date').value, rows: rows.map((r) => ({ accountId: r.accountId, text: r.input.value })) });
+    dateErr.textContent = result.errors.date || '';
+    for (const r of rows) {
+      r.err.textContent = result.errors[r.accountId] || '';
+      if (result.errors[r.accountId]) r.input.setAttribute('aria-invalid', 'true'); else r.input.removeAttribute('aria-invalid');
+    }
+    if (Object.keys(result.errors).length) { toast('Popraw zaznaczone pola – nic nie zostało zapisane.', 'error'); return; }
+    if (!result.count) { toast('Wpisz saldo przynajmniej jednego konta.', 'error'); return; }
+    update((s) => { s.transactions = draft.transactions; });
+    toast(`Ustawiono saldo ${result.count} ${result.count === 1 ? 'konta' : 'kont'} na ${formatDate(form.querySelector('#sb-date').value)}.`, 'success');
+  });
+
+  return section('Ustaw salda kont wirtualnych', form);
+}
+
+return { setBalancesSection };
+})();
+
 // ---- views/accounts.js ----
 __modules['views/accounts.js'] = (() => {
 const { h, select, confirmDialog, toast } = __modules['ui/dom.js'];
@@ -2235,6 +2377,7 @@ const { LOCATIONS, DEFAULT_THRESHOLD, validateAccountInput, validateCategoryInpu
 const { accountBalances } = __modules['core/calc.js'];
 const { update } = __modules['store.js'];
 const { section } = __modules['views/common.js'];
+const { setBalancesSection } = __modules['views/setBalances.js'];
 const LOCATION_OPTS = Object.entries(LOCATIONS);
 
 function readAccountForm(form) {
@@ -2366,9 +2509,10 @@ function newCategoryForm(state) {
 }
 
 function renderAccounts(ctx) {
-  const { state, today } = ctx;
+  const { state, today, ui, rerender } = ctx;
   const balances = accountBalances(state, today);
   return h('div', { class: 'stack' },
+    setBalancesSection(ui, rerender),
     section('Konta wirtualne',
       h('p', { class: 'muted' }, 'Konta „na OKO” to podział pieniędzy leżących na koncie OKO Adam – odejmują się od oszczędności. Konta „osobne” leżą na innych kontach i dodają się do sumy „Razem do dyspozycji”. Konta „na ING” są już wliczone w saldo Adam ING.'),
       state.accounts.map((a) => accountRow(state, a, balances.get(a.id)))),
@@ -2828,7 +2972,8 @@ return { renderSummary };
 __modules['views/data.js'] = (() => {
 const { h, confirmDialog, toast } = __modules['ui/dom.js'];
 const { createDefaultState } = __modules['core/model.js'];
-const { replaceState, getFileHandle, saveStatus } = __modules['store.js'];
+const { clearHistory } = __modules['core/bulk.js'];
+const { update, replaceState, getFileHandle, saveStatus } = __modules['store.js'];
 const { supportsFileAccess, downloadBackup, parseFileText } = __modules['storage.js'];
 const { section } = __modules['views/common.js'];
 const { refreshRates } = __modules['rates.js'];
@@ -2869,11 +3014,18 @@ function renderData(ctx) {
         h('button', { type: 'button', class: 'btn', onclick: () => downloadBackup(state) }, 'Pobierz kopię (JSON)'),
         h('label', { class: 'btn', for: 'import-file' }, 'Wczytaj kopię…'), importInput)),
     section('Strefa niebezpieczna',
+      h('p', { class: 'muted' }, 'Zacznij od zera (np. od 2027 roku): usuwa wszystkie wpisy i salda, zostawia konta, kategorie i kursy. Potem ustaw aktualne salda w „Konta i kategorie”. Najpierw pobierz kopię zapasową.'),
+      h('div', { class: 'form-actions' },
+      h('button', { type: 'button', class: 'btn btn--danger-ghost', id: 'fresh-start', onclick: async () => {
+        if (!(await confirmDialog('Usunąć wszystkie wpisy i salda, zostawiając konta i kategorie? Najpierw zrób kopię zapasową.', 'Zacznij od zera'))) return;
+        update((s) => clearHistory(s));
+        toast('Wyczyszczono historię. Ustaw teraz aktualne salda kont.');
+      } }, 'Zacznij od zera (zachowaj konta)'),
       h('button', { type: 'button', class: 'btn btn--danger', onclick: async () => {
         if (!(await confirmDialog('Usunąć WSZYSTKIE dane (wpisy, salda, konta) i zacząć od zera? Najpierw zrób kopię zapasową.', 'Usuń wszystko'))) return;
         replaceState(createDefaultState());
         toast('Wyczyszczono dane.');
-      } }, 'Wyczyść wszystkie dane')));
+      } }, 'Wyczyść wszystkie dane'))));
 }
 
 return { renderData };
@@ -2913,6 +3065,7 @@ const ui = {
   balances: { month: null, year: null, base: null },
   stats: { year: null },
   sheet: { year: null },
+  setBalances: { date: null },
   summary: { year: null },
   reconnect: null, // remembered file handle waiting for permission
 };

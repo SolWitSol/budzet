@@ -52,6 +52,7 @@ export function renderDashboard(ctx) {
         kpi('Do rozdysponowania', m.toDistribute, { id: 'kpi-month-free', hint: 'wspólne przychody − wydatki stałe − wpłaty na konta' }),
         kpi('Faktycznie wydane', m.spending, { id: 'kpi-month-spending', hint: `stałe ${formatMoney(m.fixed)} + z kont wirtualnych ${formatMoney(m.accountSpend)}` }))),
     section('Konta wirtualne',
+      h('div', { class: 'form-actions' }, h('button', { type: 'button', class: 'btn btn--small', id: 'go-set-balances', onclick: () => go('accounts') }, 'Ustaw aktualne salda kont')),
       alerts.length ? h('p', { class: 'banner banner--danger', role: 'status' }, `Uwaga: ${alerts.map((a) => a.name).join(', ')} – kończą się pieniądze lub saldo jest ujemne.`) : null,
       h('div', { class: 'acc-grid' }, visible.map((a) => accountCard(a, p.balances.get(a.id), used(a))))),
     section('Szybki wpis', bulkForm()));

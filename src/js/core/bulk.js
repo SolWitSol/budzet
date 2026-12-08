@@ -1,6 +1,6 @@
 import { parseAmount } from './money.js';
 import { isValidDate } from './dates.js';
-import { newId, cleanTransaction, validateTransaction } from './model.js';
+import { newId, cleanTransaction, validateTransaction, SET_BALANCE } from './model.js';
 
 /**
  * Turns the quick-entry form (one amount field per income source, category and account) into transactions.
@@ -40,4 +40,35 @@ export function pendingDelta(rows) {
     else if (row.kind === 'expense' || row.kind === 'deposit') delta -= p.value;
   }
   return delta;
+}
+
+/**
+ * Balance settings for many accounts at once. Empty fields leave the account alone;
+ * an existing setting on the same day for that account is replaced (not duplicated).
+ * Mutates `state` only when there are no errors. Returns { count, errors }.
+ */
+export function applyBalanceSettings(state, { date, rows }) {
+  const errors = {};
+  if (!isValidDate(date)) errors.date = 'Podaj prawidłową datę.';
+  const changes = [];
+  for (const row of rows) {
+    const parsed = parseAmount(row.text, { allowNegative: true });
+    if (!parsed.ok) { errors[row.accountId] = parsed.error; continue; }
+    if (parsed.value === null) continue;
+    if (!state.accounts.some((a) => a.id === row.accountId)) { errors[row.accountId] = 'Nieznane konto.'; continue; }
+    changes.push({ accountId: row.accountId, amount: parsed.value });
+  }
+  if (Object.keys(errors).length) return { count: 0, errors };
+  for (const c of changes) {
+    state.transactions = state.transactions.filter((t) => !(t.type === SET_BALANCE && t.accountId === c.accountId && t.date === date));
+    state.transactions.push({ id: newId('bal'), type: SET_BALANCE, date, amount: c.amount, note: '', accountId: c.accountId });
+  }
+  return { count: changes.length, errors };
+}
+
+/** Fresh start: removes all entries and bank balances, keeps accounts (opening 0), categories and rates. */
+export function clearHistory(state) {
+  state.transactions = [];
+  state.snapshots = [];
+  for (const a of state.accounts) a.opening = 0;
 }

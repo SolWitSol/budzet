@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseAmount, parseRate, convertCents, formatMoney, centsToInput, formatRate, formatPercent, sumCents } from '../src/js/core/money.js';
-import { isValidDate, isValidMonth, lastDayOfMonth, addMonths, monthsOfYear, todayISO, formatDate, monthLabel } from '../src/js/core/dates.js';
+import { isValidDate, isValidMonth, lastDayOfMonth, addMonths, addDays, monthsOfYear, todayISO, formatDate, monthLabel } from '../src/js/core/dates.js';
 
 test('parseAmount: accepted formats', () => {
   const cases = [
@@ -89,6 +89,8 @@ test('dates', () => {
   assert.equal(lastDayOfMonth('2024-02'), '2024-02-29');
   assert.equal(lastDayOfMonth('2026-12'), '2026-12-31');
   assert.equal(addMonths('2026-12', 1), '2027-01');
+  assert.equal(addDays('2027-01-01', -1), '2026-12-31');
+  assert.equal(addDays('2024-02-28', 1), '2024-02-29');
   assert.equal(addMonths('2026-01', -1), '2025-12');
   assert.equal(monthsOfYear(2026).length, 12);
   assert.equal(todayISO(new Date(2026, 11, 8, 23, 59)), '2026-12-08');
