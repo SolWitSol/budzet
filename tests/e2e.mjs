@@ -69,10 +69,10 @@ async function addEntry({ type, amount, date = '2026-12-05', account, to, catego
 await page.goto(`${FILE}#accounts`);
 await page.waitForSelector('#total-now');
 
-await step('Pusty start: 0 zł, 8 kont, brak AGD/Rotacyjne, baner o saldach', async () => {
+await step('Pusty start: 0 zł, 10 kont, brak AGD/Rotacyjne, baner o saldach', async () => {
   assert.equal(await cents('#total-now'), 0);
   const names = await page.locator('.acc-card__name').allTextContents();
-  assert.deepEqual(names, ['Zdrowie', 'Randki', 'Auto', 'JDG', 'Jedzenie', 'Subskrypcje', 'Wolne środki Adam', 'Wolne środki Ada']);
+  assert.deepEqual(names, ['Zdrowie', 'Randki', 'Auto', 'JDG', 'Jedzenie', 'Subskrypcje', 'Wolne środki Adam', 'Wolne środki Ada', 'Rotacyjne Adam', 'Rotacyjne Ada']);
   assert.ok(await page.getByText('Nie wpisano jeszcze sald').isVisible());
   assert.equal(await page.locator('.badge--negative').count(), 0);
 });
@@ -437,13 +437,14 @@ await step('Wiele wpisów naraz: wszystkie pola widoczne, puste pomijane, błąd
   await tab('Wiele wpisów');
   const form = page.locator('#quick-form');
   const nInputs = await form.locator('.quick__input').count();
-  assert.equal(nInputs, 2 + 3 + 8 + 3 + 8); // Adam/Ada + 3 categories (without „Poza budżetem”) + deposits (8 accounts + 3 savings targets) + purchases for 8 accounts
+  assert.equal(nInputs, 2 + 10 + 13 + 16); // Adam/Ada + categories (Kredyty 4+1, Media 3+1, Nadpłata) + deposits (10 accounts + 3 savings targets) + purchases (Auto 4+1, JDG 2+1, 8 plain)
   assert.equal(Number(await page.locator('#q-avail-total strong').first().getAttribute('data-cents')), before.free);
   await page.fill('#q-date', '2026-12-06');
   await page.fill('#q-income_Adam', '100');
   await page.fill('#q-expense_cat_media', '50');
   await page.fill('#q-deposit_acc_health', '20');
   await page.fill('#q-spend_acc_car', '10');
+  await page.fill('#q-spend_acc_car_sub_car_fuel', '5'); // a sub-category has its own field
   await page.fill('#q-spend_acc_dates', 'abc');
   assert.equal(Number(await page.locator('#q-avail-total .avail__after').getAttribute('data-cents')), before.free + 10000 - 5000 - 2000);
   await form.getByRole('button', { name: 'Zapisz wszystko' }).click();
@@ -453,7 +454,7 @@ await step('Wiele wpisów naraz: wszystkie pola widoczne, puste pomijane, błąd
   await tab('Konta');
   await page.waitForFunction((v) => Number(document.querySelector('#kpi-month-income .kpi__value').dataset.cents) === v, before.income + 10000);
   assert.equal(await cents('#kpi-month-outflow .kpi__value'), before.outflow + 5000 + 2000);
-  assert.equal(await cents('#kpi-month-spending .kpi__value'), before.spending + 5000 + 1000);
+  assert.equal(await cents('#kpi-month-spending .kpi__value'), before.spending + 5000 + 1000 + 500);
   assert.equal(await cents('#kpi-month-free .kpi__value'), before.free + 10000 - 5000 - 2000);
   await tab('Wiele wpisów');
   assert.equal(await page.inputValue('#q-income_Adam'), ''); // form cleared after save
@@ -462,9 +463,10 @@ await step('Wiele wpisów naraz: wszystkie pola widoczne, puste pomijane, błąd
   assert.ok(await page.locator('#q-avail-deposit.avail--over').isVisible());
   assert.doesNotMatch(await page.locator('#q-avail-deposit').textContent(), /null|undefined|NaN/);
   await page.fill('#q-deposit_acc_car', '');
-  // remove the 4 test entries again
+  // remove the 5 test entries again
   await tab('Wpisy');
-  for (let i = 0; i < 4; i++) {
+  assert.match(await page.locator('#entries-table').textContent(), /Auto › Paliwo →/);
+  for (let i = 0; i < 5; i++) {
     await page.locator('#entries-table tbody tr', { hasText: '06.12.2026' }).first().getByRole('button', { name: /Usuń/ }).click();
     await page.locator('dialog').getByRole('button', { name: 'Usuń' }).click();
   }
@@ -528,7 +530,7 @@ await step('Eksport i import kopii JSON', async () => {
   const path = resolve(SHOTS, 'kopia.json');
   await download.saveAs(path);
   const data = JSON.parse(readFileSync(path, 'utf8'));
-  assert.equal(data.version, 2);
+  assert.equal(data.version, 3);
   const count = data.transactions.length;
   await page.getByRole('button', { name: 'Wyczyść wszystkie dane' }).click();
   await page.locator('dialog').getByRole('button', { name: 'Usuń wszystko' }).click();
@@ -554,7 +556,7 @@ await step('Zacznij od zera: wpisy i salda znikają, konta i kategorie zostają'
   await page.locator('dialog').getByRole('button', { name: 'Zacznij od zera' }).click();
   await tab('Pulpit');
   assert.equal(await cents('#total-now'), 0);
-  assert.equal(await page.locator('.acc-card').count(), 8);
+  assert.equal(await page.locator('.acc-card').count(), 10);
   await tab('Wpisy');
   await page.selectOption('#flt-month', 'all');
   assert.ok(await page.getByText('Brak wpisów dla wybranych filtrów').isVisible());

@@ -24,6 +24,7 @@ function readAccountForm(form) {
       opening: opening.value ?? 0,
       threshold: threshold.value ?? 0,
       color: String(data.get('color') || '#22d3ee'),
+      rotating: data.get('rotating') === 'on',
     },
   };
 }
@@ -34,6 +35,7 @@ function accountFields(prefix, a) {
     h('div', { class: 'field' }, h('label', { for: `${prefix}-loc` }, 'Gdzie leżą pieniądze'), select(LOCATION_OPTS, a.location, { id: `${prefix}-loc`, name: 'location' })),
     h('div', { class: 'field' }, h('label', { for: `${prefix}-open` }, 'Saldo początkowe (zł)'), h('input', { id: `${prefix}-open`, name: 'opening', type: 'text', inputmode: 'decimal', value: centsToInput(a.opening) })),
     h('div', { class: 'field' }, h('label', { for: `${prefix}-thr` }, 'Ostrzegaj poniżej (zł)'), h('input', { id: `${prefix}-thr`, name: 'threshold', type: 'text', inputmode: 'decimal', value: centsToInput(a.threshold), 'aria-describedby': `${prefix}-thr-hint` }), h('p', { class: 'field__hint', id: `${prefix}-thr-hint` }, '0 = bez ostrzeżenia (minus i tak będzie czerwony)')),
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'rotating', checked: a.rotating === true }), 'konto rotacyjne – uzupełniane z kont wirtualnych po stuknięciu'),
     colorPicker({ value: a.color, id: `${prefix}-color` }),
   ];
 }

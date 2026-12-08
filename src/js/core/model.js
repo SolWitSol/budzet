@@ -1,7 +1,8 @@
 import { isValidDate, isValidMonth } from './dates.js';
 
-// 2 = sub-categories. Version 1 files still load; older app versions refuse version 2 data instead of stripping the new fields.
-export const SCHEMA_VERSION = 2;
+// 2 = sub-categories, 3 = rotating accounts (`rotating`, refill entries). Older files still load; older app versions refuse newer
+// data instead of stripping the new fields.
+export const SCHEMA_VERSION = 3;
 
 /** Where the money of a virtual account physically sits. */
 export const LOCATIONS = {
@@ -64,7 +65,10 @@ const DEFAULT_ACCOUNTS = [
   ['acc_subs', 'Subskrypcje', 'own', '#a78bfa'],
   ['acc_free_adam', 'Wolne środki Adam', 'own', '#60a5fa'],
   ['acc_free_ada', 'Wolne środki Ada', 'own', '#facc15'],
+  ['acc_rot_adam', 'Rotacyjne Adam', 'own', '#fb7185'], // revolving card: refilled from virtual accounts
+  ['acc_rot_ada', 'Rotacyjne Ada', 'own', '#c084fc'],
 ];
+const ROTATING_IDS = ['acc_rot_adam', 'acc_rot_ada'];
 
 // Sub-categories (podkategorie) of accounts and categories: [id, name]
 const DEFAULT_SUBS = {
@@ -101,7 +105,7 @@ export function createDefaultState() {
     savedAt: null,
     accounts: DEFAULT_ACCOUNTS.map(([id, name, location, color]) => ({
       id, name, location, color, opening: 0, threshold: DEFAULT_THRESHOLD, archived: false, deleted: false,
-      subs: makeSubs(id), defaultSub: DEFAULT_SUB_CHOICE[id] || null,
+      subs: makeSubs(id), defaultSub: DEFAULT_SUB_CHOICE[id] || null, rotating: ROTATING_IDS.includes(id),
     })),
     categories: DEFAULT_CATEGORIES.map(makeCategory),
     paid: {},
@@ -112,7 +116,7 @@ export function createDefaultState() {
       USD: { mode: 'auto', manual: null, fetched: null, fetchedDate: null },
       EUR: { mode: 'auto', manual: null, fetched: null, fetchedDate: null },
     },
-    settings: { migrations: { ownAccounts: true, subcategories: true, subsRepair: true } },
+    settings: { migrations: { ownAccounts: true, subcategories: true, subsRepair: true, rotating: true } },
   };
 }
 
@@ -184,7 +188,10 @@ export function cleanTransaction(tx) {
   if (isInt(tx.at) && tx.at > 0) base.at = tx.at; // when (ms since 1970), for the "latest entries" list
   if (tx.type === 'income') return { ...base, person: tx.person };
   const subId = typeof tx.subId === 'string' && tx.subId ? { subId: tx.subId } : {};
-  if (tx.type === 'spend') return { ...base, accountId: tx.accountId, ...subId };
+  // A refill of a rotating account is stored as ordinary spend entries on the virtual accounts, tagged with the rotating
+  // account (`via`) and the refill (`grp`), so the whole refill can be undone together.
+  const refill = tx.type === 'spend' && typeof tx.via === 'string' && tx.via && typeof tx.grp === 'string' && tx.grp ? { via: tx.via, grp: tx.grp } : {};
+  if (tx.type === 'spend') return { ...base, accountId: tx.accountId, ...subId, ...refill };
   if (tx.type === 'deposit' || tx.type === SET_BALANCE) return { ...base, accountId: tx.accountId };
   if (tx.type === 'expense') return { ...base, categoryId: tx.categoryId, ...subId };
   return { ...base, accountId: tx.accountId, toAccountId: tx.toAccountId };
@@ -196,7 +203,7 @@ export function cleanTransaction(tx) {
  */
 export function normalizeState(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) fail('Plik nie zawiera danych budżetu.');
-  if (input.version !== SCHEMA_VERSION && input.version !== 1) fail(`Nieobsługiwana wersja danych (${String(input.version)}).`);
+  if (![1, 2, SCHEMA_VERSION].includes(input.version)) fail(`Nieobsługiwana wersja danych (${String(input.version)}).`);
   const s = createDefaultState();
 
   if (!Array.isArray(input.accounts)) fail('Brak listy kont.');
@@ -208,6 +215,7 @@ export function normalizeState(input) {
       id: a.id, name: a.name.trim(), location: a.location,
       color: typeof a.color === 'string' && /^#[0-9a-f]{6}$/i.test(a.color) ? a.color : ACCOUNT_COLORS[i % ACCOUNT_COLORS.length],
       opening: a.opening, threshold: a.threshold, archived: a.archived === true, deleted: a.deleted === true,
+      rotating: a.rotating === true,
       ...normalizeSubs(a),
       ...(isInt(a.order) ? { order: a.order } : {}),
     };
@@ -315,6 +323,14 @@ function migrate(state, settings) {
     migrateSubcategories(state);
     done.subcategories = true;
   }
+  if (!done.rotating) {
+    // The two rotating accounts are new: add them once (a user's own account with the same name is left alone).
+    for (const [id, name, location, color] of DEFAULT_ACCOUNTS.filter(([i]) => ROTATING_IDS.includes(i))) {
+      if (state.accounts.some((a) => a.id === id || a.name.trim().toLowerCase() === name.toLowerCase())) continue;
+      state.accounts.push({ id, name, location, color, opening: 0, threshold: DEFAULT_THRESHOLD, archived: false, deleted: false, rotating: true, subs: [], defaultSub: null });
+    }
+    done.rotating = true;
+  }
   if (!done.subsRepair) {
     // An older app version that did not know sub-categories may have saved the data without them: put the defaults back once.
     for (const id of Object.keys(DEFAULT_SUBS)) {
@@ -341,7 +357,7 @@ function migrateSubcategories(state) {
   const jdgNeeded = state.categories.some((c) => ['cat_zus', 'cat_accounting'].includes(c.id));
   if (!jdg && (jdgNeeded || !state.accounts.some((a) => !a.deleted && a.name.toLowerCase() === 'jdg'))) {
     const clash = state.accounts.some((a) => a.name.toLowerCase() === 'jdg');
-    jdg = { id: 'acc_jdg', name: clash ? 'JDG (firma)' : 'JDG', location: 'oko', color: '#4ade80', opening: 0, threshold: DEFAULT_THRESHOLD, archived: false, deleted: false, subs: makeSubs('acc_jdg'), defaultSub: null };
+    jdg = { id: 'acc_jdg', name: clash ? 'JDG (firma)' : 'JDG', location: 'oko', color: '#4ade80', opening: 0, threshold: DEFAULT_THRESHOLD, archived: false, deleted: false, rotating: false, subs: makeSubs('acc_jdg'), defaultSub: null };
     const at = state.accounts.findIndex((a) => a.id === 'acc_car');
     state.accounts.splice(at >= 0 ? at + 1 : state.accounts.length, 0, jdg);
   }

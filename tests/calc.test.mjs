@@ -32,10 +32,10 @@ test('empty state: everything is zero, nothing crashes', () => {
 test('default accounts and categories follow agreed setup', () => {
   const s = createDefaultState();
   const names = s.accounts.map((a) => a.name);
-  assert.deepEqual(names, ['Jedzenie', 'Zdrowie', 'Randki', 'Auto', 'JDG', 'Subskrypcje', 'Wolne środki Adam', 'Wolne środki Ada']);
+  assert.deepEqual(names, ['Jedzenie', 'Zdrowie', 'Randki', 'Auto', 'JDG', 'Subskrypcje', 'Wolne środki Adam', 'Wolne środki Ada', 'Rotacyjne Adam', 'Rotacyjne Ada']);
   assert.ok(!names.includes('AGD') && !names.includes('Rotacyjne'));
   const own = s.accounts.filter((a) => a.location === 'own').map((a) => a.name);
-  assert.deepEqual(own, ['Jedzenie', 'Subskrypcje', 'Wolne środki Adam', 'Wolne środki Ada']); // separate physical accounts
+  assert.deepEqual(own, ['Jedzenie', 'Subskrypcje', 'Wolne środki Adam', 'Wolne środki Ada', 'Rotacyjne Adam', 'Rotacyjne Ada']); // separate physical accounts
   assert.deepEqual(s.accounts.filter((a) => a.location === 'oko').map((a) => a.name), ['Zdrowie', 'Randki', 'Auto', 'JDG']);
   assert.deepEqual(s.categories.filter((c) => c.loan).map((c) => c.name), ['Kredyty']);
   assert.deepEqual(s.categories.find((c) => c.id === 'cat_loans').subs.map((x) => x.name), ['Rata Adam', 'Rata Ada', 'Rata Medlinker', 'Rata Dacia']);
@@ -305,7 +305,7 @@ test('normalizeState: round trip and rejection of broken data', () => {
   const n = normalizeState(JSON.parse(JSON.stringify(s)));
   assert.equal(n.transactions.length, 1);
   assert.deepEqual(n.snapshots.map((x) => x.month), ['2026-01', '2026-02']); // sorted
-  assert.equal(n.accounts.length, 8);
+  assert.equal(n.accounts.length, 10);
 
   const broken = [
     null, [], { version: 2 }, { ...s, accounts: 'x' },

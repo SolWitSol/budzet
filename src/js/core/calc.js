@@ -216,7 +216,7 @@ export function limitStatus(spent, limit) {
 }
 
 /** The `count` most recently added entries (not balance settings), newest first; `by` limits them to one person's. */
-export function recentEntries(state, { count = 3, by = null } = {}) {
+export function recentEntries(state, { count = 5, by = null } = {}) {
   return state.transactions
     .filter((t) => t.type !== SET_BALANCE && (!by || t.by === by))
     .sort((a, b) => (b.at || 0) - (a.at || 0) || b.date.localeCompare(a.date) || b.id.localeCompare(a.id))

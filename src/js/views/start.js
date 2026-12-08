@@ -12,6 +12,7 @@ import { cloud, cloudActions, cloudEnabled } from '../cloud/cloud.js';
 import { virtualAccounts, physicalAccounts, activeCategories, miniBar, paidDot } from './common.js';
 import { openEntrySheet } from './entrySheet.js';
 import { editEntryDialog } from './itemDialogs.js';
+import { refillDialog } from './refill.js';
 import { describeTarget } from './entries.js';
 
 // Start screen: the first thing you see is "add an expense" – tiles of accounts and categories, each in its own color.
@@ -19,8 +20,8 @@ import { describeTarget } from './entries.js';
 const TYPES = [['spend', 'Wydatek'], ['deposit', 'Wpłata'], ['income', 'Przychód']];
 const PERSON_COLOR = { Adam: '#38bdf8', Ada: '#f472b6' };
 
-function tile({ kind, target, name, color, sub, subTone = '', bar = null, id, paid = null }) {
-  return h('button', { type: 'button', class: `tile${subTone ? ` tile--${subTone}` : ''}`, id, 'data-kind': kind, 'data-target': target, style: `--tc:${color}`, onclick: () => openEntrySheet({ kind, target }) },
+function tile({ kind, target, name, color, sub, subTone = '', bar = null, id, paid = null, onPick = null }) {
+  return h('button', { type: 'button', class: `tile${subTone ? ` tile--${subTone}` : ''}`, id, 'data-kind': kind, 'data-target': target, style: `--tc:${color}`, onclick: onPick || (() => openEntrySheet({ kind, target })) },
     paid === null ? null : h('span', { class: 'tile__paid', title: paid ? 'Zapłacone' : 'Niezapłacone' }, paidDot(paid)),
     h('span', { class: 'tile__name' }, name),
     h('span', { class: 'tile__sub' }, sub),
@@ -43,8 +44,8 @@ function accountTiles(state, today, kind, list) {
     const status = untouched ? 'ok' : accountStatus(bal, a.threshold);
     const fill = accountFill(state, a, today);
     return tile({
-      kind, target: a.id, name: a.name, color: a.color, id: `tile-${kind}-${a.id}`,
-      sub: formatShort(bal), subTone: status === 'negative' ? 'bad' : status === 'low' ? 'warn' : '',
+      kind, target: a.id, name: a.name, color: a.color, id: `tile-${kind}-${a.id}`, onPick: kind === 'spend' && a.rotating ? () => refillDialog(a.id) : null,
+      sub: a.rotating && kind === 'spend' ? `${formatShort(bal)} · uzupełnij` : formatShort(bal), subTone: status === 'negative' ? 'bad' : status === 'low' ? 'warn' : '',
       bar: miniBar(fill.fraction, a.color, status === 'negative' ? 'bad' : status === 'low' ? 'warn' : 'ok'),
     });
   });
@@ -68,7 +69,7 @@ function categoryTiles(state, month) {
 function recentSection(state, ui, rerender) {
   const me = getPref('me');
   const onlyMine = Boolean(me) && ui.onlyMine;
-  const list = recentEntries(state, { count: 3, by: onlyMine ? me : null });
+  const list = recentEntries(state, { count: 5, by: onlyMine ? me : null });
   const colorOf = (t) => (t.type === 'income' ? PERSON_COLOR[t.person] : SPECIAL_TARGETS[t.accountId]?.color || (state.accounts.find((a) => a.id === t.accountId) || state.categories.find((c) => c.id === t.categoryId))?.color) || '#94a3b8';
   const sign = { income: '+', deposit: '−', spend: '−', expense: '−', transfer: '' };
   return h('section', { class: 'recent', 'aria-labelledby': 'recent-title' },
@@ -88,7 +89,7 @@ function recentSection(state, ui, rerender) {
           update((s) => { s.transactions = s.transactions.filter((x) => x.id !== t.id); });
           toast('Usunięto wpis.', 'info', { label: 'Cofnij', onclick: () => update((s) => { s.transactions.push(t); }) });
         } }, '✕'))))
-      : h('p', { class: 'muted', id: 'recent-empty' }, onlyMine ? 'Nie dodałeś(-aś) jeszcze żadnych wpisów.' : 'Tu pojawią się trzy ostatnie wpisy.'));
+      : h('p', { class: 'muted', id: 'recent-empty' }, onlyMine ? 'Nie dodałeś(-aś) jeszcze żadnych wpisów.' : 'Tu pojawi się pięć ostatnich wpisów.'));
 }
 
 /** At most one slim notice at a time, so the tiles always stay on the first screen. Most important first. */

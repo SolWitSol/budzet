@@ -16,9 +16,9 @@ export function bulkForm() {
   const state = getState();
   const groups = [
     { title: 'Przychody', kind: 'income', items: PEOPLE.map((p) => ({ target: p, label: p })) },
-    { title: 'Wydatki stałe', kind: 'expense', items: activeCategories(state).filter((c) => !c.special).map((c) => ({ target: c.id, label: c.name })) },
+    { title: 'Wydatki stałe', kind: 'expense', items: activeCategories(state).filter((c) => !c.special).map((c) => ({ target: c.id, label: c.name, subs: c.subs })) },
     { title: 'Wpłaty na konta wirtualne', kind: 'deposit', items: [...activeAccounts(state).map((a) => ({ target: a.id, label: a.name, color: a.color })), ...Object.entries(SPECIAL_TARGETS).map(([id, t]) => ({ target: id, label: t.name, color: t.color }))] },
-    { title: 'Wydatki z kont wirtualnych', kind: 'spend', items: activeAccounts(state).map((a) => ({ target: a.id, label: a.name, color: a.color })) },
+    { title: 'Wydatki z kont wirtualnych', kind: 'spend', items: activeAccounts(state).map((a) => ({ target: a.id, label: a.name, color: a.color, subs: a.subs })) },
   ].filter((g) => g.items.length);
 
   const rows = [];
@@ -47,15 +47,22 @@ export function bulkForm() {
   const sections = groups.map((g) => h('fieldset', { class: 'quick__group', 'data-kind': g.kind },
     h('legend', {}, g.title),
     g.kind === 'deposit' ? makeAvail('q-avail-deposit') : null,
-    g.items.map((item) => {
-      const key = `${g.kind}:${item.target}`;
-      const id = safeId(key);
-      const input = h('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', id, class: 'quick__input', placeholder: '0,00', 'aria-describedby': `${id}-err`, oninput: refreshAvail });
-      const err = h('p', { class: 'field__error', id: `${id}-err` });
-      rows.push({ key, kind: g.kind, target: item.target, input, err });
-      return h('div', { class: 'quick__row' },
-        h('label', { for: id }, item.color ? h('span', { class: 'acc-card__dot', style: `background:${item.color};color:${item.color}`, 'aria-hidden': 'true' }) : null, item.label),
-        input, err);
+    g.items.flatMap((item) => {
+      // An item with sub-categories gets one field per sub-category (grouped under its name) plus one for "no sub-category".
+      const fields = item.subs?.length
+        ? [{ subId: '', label: `${item.label} – bez podkategorii`, head: item }, ...item.subs.map((s) => ({ subId: s.id, label: s.name, sub: true }))]
+        : [{ subId: '', label: item.label, color: item.color }];
+      return fields.map((field) => {
+        const key = `${g.kind}:${item.target}${field.subId ? `:${field.subId}` : ''}`;
+        const id = safeId(key);
+        const input = h('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', id, class: 'quick__input', placeholder: '0,00', 'aria-describedby': `${id}-err`, oninput: refreshAvail });
+        const err = h('p', { class: 'field__error', id: `${id}-err` });
+        rows.push({ key, kind: g.kind, target: item.target, subId: field.subId, input, err });
+        const dotColor = field.color || (field.head ? item.color : null);
+        return h('div', { class: `quick__row${field.sub ? ' quick__row--sub' : ''}${field.head ? ' quick__row--head' : ''}`, 'data-parent': item.subs?.length ? item.target : null },
+          h('label', { for: id }, dotColor ? h('span', { class: 'acc-card__dot', style: `background:${dotColor};color:${dotColor}`, 'aria-hidden': 'true' }) : null, field.label),
+          input, err);
+      });
     })));
 
   dateInput.addEventListener('input', refreshAvail);
@@ -75,7 +82,7 @@ export function bulkForm() {
     e.preventDefault();
     const { txs, errors } = buildBulkTransactions(getState(), {
       date: dateInput.value, note: noteInput.value.trim(), by: getPref('me'),
-      rows: rows.map((r) => ({ key: r.key, kind: r.kind, target: r.target, text: r.input.value })),
+      rows: rows.map((r) => ({ key: r.key, kind: r.kind, target: r.target, subId: r.subId, text: r.input.value })),
     });
     dateErr.textContent = errors.date || '';
     if (errors.date) dateInput.setAttribute('aria-invalid', 'true'); else dateInput.removeAttribute('aria-invalid');

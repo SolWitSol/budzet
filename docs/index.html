@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pl" data-build="web" data-version="b13755d14b24">
+<html lang="pl" data-build="web" data-version="0f6cf6200a57">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -777,6 +777,15 @@ input[type="email"], input[type="number"] { min-height: var(--tap); }
 :root[data-theme="light"] .paid-q__buttons .paidask__opt--no { color: #b45309; }
 .dialog--paid { padding: var(--sp-4, 20px); }
 .dialog--paid #paid-cancel { min-height: var(--tap); }
+
+.refill__rows { display: grid; gap: var(--sp-2); margin: var(--sp-2) 0; }
+.refill__row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: var(--sp-2); border: 1px solid var(--c-border); border-radius: var(--radius); position: relative; }
+.refill__row .refill__amount { grid-column: 1 / 2; }
+.refill__row .btn { grid-column: 2 / 3; justify-self: end; }
+.refill__total { font-weight: 700; margin-left: auto; align-self: center; }
+
+.quick__row--sub { padding-left: var(--sp-4); border-left: 2px solid var(--c-border); margin-left: var(--sp-2); }
+.quick__row--head label { font-weight: 600; }
 
 </style>
 </head>

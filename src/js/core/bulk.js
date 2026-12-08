@@ -4,7 +4,7 @@ import { newId, cleanTransaction, validateTransaction, SET_BALANCE } from './mod
 
 /**
  * Turns the quick-entry form (one amount field per income source, category and account) into transactions.
- * rows: [{ key, kind: 'income'|'expense'|'deposit'|'spend', target, text }]. Empty fields are skipped.
+ * rows: [{ key, kind: 'income'|'expense'|'deposit'|'spend', target, subId?, text }]. Empty fields are skipped.
  * Returns { txs, errors } where errors maps row key (or 'date') to a Polish message. Nothing is valid if errors exist.
  */
 export function buildBulkTransactions(state, { date, note = '', rows, by = null, now = Date.now() }) {
@@ -20,6 +20,7 @@ export function buildBulkTransactions(state, { date, note = '', rows, by = null,
       person: row.kind === 'income' ? row.target : undefined,
       accountId: row.kind === 'deposit' || row.kind === 'spend' ? row.target : undefined,
       categoryId: row.kind === 'expense' ? row.target : undefined,
+      subId: row.subId || undefined,
     });
     if (!errors.date) {
       const err = validateTransaction(tx, state);

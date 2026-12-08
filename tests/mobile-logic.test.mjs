@@ -65,10 +65,10 @@ test('account fill: share of what was available this month', () => {
   assert.equal(accountFill(s, s.accounts[0], '2027-03-10').fraction, 0, 'empty account');
 });
 
-test('latest entries: newest by time, only 3, optional filter by person, no balance settings', () => {
+test('latest entries: newest by time, only 5, optional filter by person, no balance settings', () => {
   const s = createDefaultState();
   s.transactions.push(tx('1', { at: 1, by: 'Adam' }), tx('2', { at: 4, by: 'Ada' }), tx('3', { at: 3, by: 'Adam' }), tx('4', { at: 2, by: 'Adam' }), { id: 'b', type: 'setbalance', date: '2027-03-01', amount: 5, note: '', accountId: 'acc_car', at: 99 });
-  assert.deepEqual(recentEntries(s).map((t) => t.id), ['2', '3', '4']);
+  assert.deepEqual(recentEntries(s).map((t) => t.id), ['2', '3', '4', '1']);
   assert.deepEqual(recentEntries(s, { by: 'Adam' }).map((t) => t.id), ['3', '4', '1']);
   assert.deepEqual(recentEntries(s, { count: 1, by: 'Ada' }).map((t) => t.id), ['2']);
 });

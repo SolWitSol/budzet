@@ -72,9 +72,9 @@ await step('Każde konto i kategoria ma własny kolor kafelka', async () => {
   const colors = await page.locator('.tile[data-target]:not(.tile--add)').evaluateAll((els) => els.map((e) => `${e.dataset.kind}:${e.dataset.target}:${e.style.getPropertyValue('--tc')}`));
   const accountColors = colors.filter((c) => c.startsWith('spend:')).map((c) => c.split(':')[2]);
   const categoryColors = colors.filter((c) => c.startsWith('expense:')).map((c) => c.split(':')[2]);
-  assert.equal(accountColors.length, 8);
+  assert.equal(accountColors.length, 10);
   assert.equal(categoryColors.length, 4); // Kredyty, Media, Nadpłata + the separate „Poza budżetem” tile
-  assert.equal(new Set([...accountColors, ...categoryColors]).size, 12, 'wszystkie kolory różne');
+  assert.equal(new Set([...accountColors, ...categoryColors]).size, 14, 'wszystkie kolory różne');
 });
 
 await step('Kto korzysta z telefonu: wybór podpisuje kolejne wpisy', async () => {
@@ -186,9 +186,9 @@ await step('Przelew między kontami z okna na liście kont (bez osobnego ekranu)
   await page.keyboard.press('Escape');
 });
 
-await step('Ostatnie wpisy: tylko 3, edycja i usuwanie, filtr „tylko moje”', async () => {
+await step('Ostatnie wpisy: tylko 5, edycja i usuwanie, filtr „tylko moje”', async () => {
   await go(page, 'add');
-  assert.equal(await page.locator('#recent-list .recent__row').count(), 3);
+  assert.equal(await page.locator('#recent-list .recent__row').count(), 5);
   await page.locator('#recent-list .recent__row').first().getByRole('button', { name: /Edytuj/ }).click();
   await page.waitForSelector('dialog[aria-label="Edytuj wpis"]');
   await page.fill('dialog #edit-amount', '77');
@@ -197,7 +197,7 @@ await step('Ostatnie wpisy: tylko 3, edycja i usuwanie, filtr „tylko moje”',
   assert.match(await page.locator('#recent-list .recent__row').first().textContent(), /77,00 zł/);
   await page.locator('#recent-list .recent__row').first().getByRole('button', { name: /Usuń/ }).click();
   await page.locator('dialog').getByRole('button', { name: 'Usuń' }).click();
-  assert.equal(await page.locator('#recent-list .recent__row').count(), 3);
+  assert.equal(await page.locator('#recent-list .recent__row').count(), 5);
   await page.check('#only-mine');
   assert.ok((await page.locator('#recent-list .recent__row').count()) >= 1);
   assert.ok((await page.locator('#recent-list .recent__meta').allTextContents()).every((t) => /Ada/.test(t)));
@@ -324,10 +324,63 @@ await step('Konto Jedzenie i inne osobne są w grupie „kont fizycznych”, nie
   const phys = sections.find((x) => x.title === 'Z konta fizycznego').tiles;
   assert.deepEqual(virt.slice(0, 3), ['acc_health', 'acc_dates', 'acc_car']); // plus any account added in earlier steps
   assert.ok(!virt.includes('acc_food') && !virt.includes('acc_subs'));
-  assert.deepEqual(phys, ['acc_food', 'acc_subs', 'acc_free_adam', 'acc_free_ada']);
+  assert.deepEqual(phys, ['acc_food', 'acc_subs', 'acc_free_adam', 'acc_free_ada', 'acc_rot_adam', 'acc_rot_ada']);
   await go(page, 'accounts');
-  assert.equal(await page.locator('#physical-list .acc-card').count(), 4);
+  assert.equal(await page.locator('#physical-list .acc-card').count(), 6);
   assert.ok(await page.locator('#account-list .acc-card').count() >= 3);
+});
+
+await step('Konto rotacyjne: wpłata 2000, uzupełnienie z kilku kont wirtualnych przenosi kwoty jako wydatki, saldo karty zostaje, cofnięcie', async () => {
+  await goAdd(page, 'deposit');
+  await enter(page, '#tile-deposit-acc_rot_adam', '2000');
+  const rot0 = await bal(page, 'acc_rot_adam');
+  const car0 = await bal(page, 'acc_car');
+  const health0 = await bal(page, 'acc_health');
+  await go(page, 'accounts');
+  const total0 = await cents(page, '#total-now');
+  await goAdd(page, 'spend');
+  const free0 = await cents(page, '#glance-free');
+  assert.match(await page.locator('#tile-spend-acc_rot_adam').textContent(), /uzupełnij/);
+  await page.click('#tile-spend-acc_rot_adam'); // not a keypad: the refill window
+  await page.waitForSelector('#refill-dialog[open]');
+  assert.equal(await page.locator('#entry-sheet').count(), 0);
+  // nothing typed -> error
+  await page.click('#refill-save');
+  assert.match(await page.locator('#refill-error').textContent(), /co najmniej jedną/);
+  const rows = page.locator('.refill__row');
+  await rows.nth(0).locator('select.refill__account').selectOption('acc_car');
+  assert.equal(await rows.nth(0).locator('select.refill__sub').inputValue(), 'sub_car_fuel'); // the default sub-category is suggested
+  await rows.nth(0).locator('input').fill('200');
+  await page.click('#refill-add');
+  await rows.nth(1).locator('select.refill__account').selectOption('acc_health');
+  await rows.nth(1).locator('input').fill('100');
+  assert.match(await page.locator('#refill-total').textContent(), /300,00/);
+  await page.click('#refill-save');
+  await page.waitForSelector('#refill-dialog', { state: 'detached' });
+  assert.equal(await bal(page, 'acc_rot_adam'), rot0); // the card is full: unchanged
+  assert.equal(await bal(page, 'acc_car'), car0 - 20000);
+  assert.equal(await bal(page, 'acc_health'), health0 - 10000);
+  await go(page, 'accounts');
+  assert.equal(await cents(page, '#total-now'), total0); // virtual spending does not move the total by itself
+  await goAdd(page, 'spend');
+  assert.equal(await cents(page, '#glance-free'), free0); // no income, nothing from "do rozdysponowania"
+  await go(page, 'entries');
+  const table = await page.locator('#entries-table').textContent();
+  assert.match(table, /Auto › Paliwo → Rotacyjne Adam/);
+  assert.match(table, /Zdrowie → Rotacyjne Adam/);
+  // undo the whole refill with one tap
+  await go(page, 'add');
+  await page.click('#add-type-spend');
+  await page.click('#tile-spend-acc_rot_adam');
+  await page.waitForSelector('#refill-dialog[open]');
+  await page.locator('.refill__row').first().locator('select.refill__account').selectOption('acc_car');
+  await page.locator('.refill__row').first().locator('input').fill('5');
+  await page.click('#refill-save');
+  await page.waitForSelector('#refill-dialog', { state: 'detached' });
+  assert.equal(await bal(page, 'acc_car'), car0 - 20000 - 500);
+  await goAdd(page, 'spend');
+  await page.locator('#toast .toast__action').click();
+  assert.equal(await bal(page, 'acc_car'), car0 - 20000); // only the last refill was undone
 });
 
 await step('Usuwanie konta: wybór co z saldem, saldo przenosi się, historia zostaje, przywracanie', async () => {
