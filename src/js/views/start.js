@@ -3,12 +3,13 @@ import { formatMoney, formatShort } from '../core/money.js';
 import { monthKey, monthLabel, formatDate } from '../core/dates.js';
 import { PEOPLE, SPECIAL_TARGETS, accountUsage } from '../core/model.js';
 import { position, monthStats, accountBalances, accountFill, limitStatus, accountStatus, recentEntries } from '../core/calc.js';
+import { paidSummary, unpaidCount } from '../core/subs.js';
 import { reminderDue } from '../core/reminder.js';
 import { update, getFileHandle } from '../store.js';
 import { supportsFileAccess } from '../storage.js';
 import { getPref, setPref } from '../prefs.js';
 import { cloud, cloudActions, cloudEnabled } from '../cloud/cloud.js';
-import { virtualAccounts, physicalAccounts, activeCategories, miniBar } from './common.js';
+import { virtualAccounts, physicalAccounts, activeCategories, miniBar, paidDot } from './common.js';
 import { openEntrySheet } from './entrySheet.js';
 import { newAccountDialog, newCategoryDialog, editEntryDialog } from './itemDialogs.js';
 import { describeTarget } from './entries.js';
@@ -18,8 +19,9 @@ import { describeTarget } from './entries.js';
 const TYPES = [['spend', 'Wydatek'], ['deposit', 'Wpłata'], ['income', 'Przychód']];
 const PERSON_COLOR = { Adam: '#38bdf8', Ada: '#f472b6' };
 
-function tile({ kind, target, name, color, sub, subTone = '', bar = null, id }) {
+function tile({ kind, target, name, color, sub, subTone = '', bar = null, id, paid = null }) {
   return h('button', { type: 'button', class: `tile${subTone ? ` tile--${subTone}` : ''}`, id, 'data-kind': kind, 'data-target': target, style: `--tc:${color}`, onclick: () => openEntrySheet({ kind, target }) },
+    paid === null ? null : h('span', { class: 'tile__paid', title: paid ? 'Zapłacone' : 'Niezapłacone' }, paidDot(paid)),
     h('span', { class: 'tile__name' }, name),
     h('span', { class: 'tile__sub' }, sub),
     bar);
@@ -52,11 +54,12 @@ function accountTiles(state, today, kind, list) {
 
 function categoryTiles(state, month) {
   const spent = monthStats(state, month).byCategory;
-  return activeCategories(state).map((c) => {
+  return activeCategories(state).filter((c) => !c.special).map((c) => {
     const s = spent.get(c.id) || 0;
+    const ps = c.track === false ? null : paidSummary(state, month, c.id);
     const l = limitStatus(s, c.limit);
     return tile({
-      kind: 'expense', target: c.id, name: c.name, color: c.color, id: `tile-expense-${c.id}`,
+      kind: 'expense', target: c.id, name: c.name, color: c.color, id: `tile-expense-${c.id}`, paid: ps && ps.total ? ps.unpaid === 0 : null,
       sub: c.limit ? `zostało ${formatShort(l.left)}` : s ? formatShort(s) : '–',
       subTone: l.level === 'over' ? 'bad' : l.level === 'warn' ? 'warn' : '',
       bar: c.limit ? miniBar(l.fraction, c.color, l.level === 'over' ? 'bad' : l.level === 'warn' ? 'warn' : 'ok') : null,
@@ -135,9 +138,18 @@ export function renderStart(ctx) {
         h('h2', { class: 'section-title' }, 'Z konta fizycznego'),
         h('div', { class: 'tiles' }, accountTiles(state, today, 'spend', physicalAccounts(state)))));
     }
+    const unpaid = unpaidCount(state, month);
     groups.push(h('section', { class: 'tiles-group', 'aria-label': 'Kategorie' },
-      h('h2', { class: 'section-title' }, 'Stałe wydatki i kategorie'),
+      h('h2', { class: 'section-title' }, 'Stałe wydatki',
+        h('button', { type: 'button', class: `section-title__flag ${unpaid ? 'is-unpaid' : 'is-paid'}`, id: 'unpaid-flag', onclick: () => go('fixed'), 'aria-label': unpaid ? `Niezapłacone stałe wydatki: ${unpaid}. Otwórz listę` : 'Wszystkie stałe wydatki zapłacone. Otwórz listę' },
+          paidDot(unpaid === 0), unpaid ? `niezapłacone: ${unpaid}` : 'wszystko zapłacone')),
       h('div', { class: 'tiles' }, categoryTiles(state, month), addTile('Nowa kategoria', 'add-category-tile', () => newCategoryDialog()))));
+    const outside = state.categories.find((c) => c.special === 'outside' && !c.archived);
+    if (outside) {
+      groups.push(h('section', { class: 'tiles-group', 'aria-label': 'Poza budżetem' },
+        h('h2', { class: 'section-title' }, 'Dodatkowo'),
+        h('div', { class: 'tiles' }, tile({ kind: 'expense', target: outside.id, name: outside.name, color: outside.color, id: 'tile-expense-outside', sub: (monthStats(state, month).byCategory.get(outside.id) || 0) ? formatShort(monthStats(state, month).byCategory.get(outside.id)) : 'opis wymagany' }))));
+    }
   } else if (type === 'deposit') {
     groups.push(h('section', { class: 'tiles-group', 'aria-label': 'Wpłata na konto' },
       h('h2', { class: 'section-title' }, 'Wpłata na konto wirtualne'),

@@ -66,9 +66,9 @@ await step('Każde konto i kategoria ma własny kolor kafelka', async () => {
   const colors = await page.locator('.tile[data-target]:not(.tile--add)').evaluateAll((els) => els.map((e) => `${e.dataset.kind}:${e.dataset.target}:${e.style.getPropertyValue('--tc')}`));
   const accountColors = colors.filter((c) => c.startsWith('spend:')).map((c) => c.split(':')[2]);
   const categoryColors = colors.filter((c) => c.startsWith('expense:')).map((c) => c.split(':')[2]);
-  assert.equal(accountColors.length, 7);
-  assert.equal(categoryColors.length, 11);
-  assert.equal(new Set([...accountColors, ...categoryColors]).size, 18, 'wszystkie kolory różne');
+  assert.equal(accountColors.length, 8);
+  assert.equal(categoryColors.length, 4); // Kredyty, Media, Nadpłata + the separate „Poza budżetem” tile
+  assert.equal(new Set([...accountColors, ...categoryColors]).size, 12, 'wszystkie kolory różne');
 });
 
 await step('Kto korzysta z telefonu: wybór podpisuje kolejne wpisy', async () => {
@@ -167,7 +167,7 @@ await step('Przelew między kontami z okna na liście kont (bez osobnego ekranu)
   await go(page, 'accounts');
   const before = { food: await bal(page, 'acc_food'), car: await bal(page, 'acc_car') };
   await page.click('#transfer-btn');
-  await page.locator('#tr-from .chip', { hasText: 'Żarcie' }).click();
+  await page.locator('#tr-from .chip', { hasText: 'Jedzenie' }).click();
   await page.locator('#tr-to .chip', { hasText: 'Auto' }).click();
   await page.fill('#tr-amount', '50');
   await page.click('#tr-save');
@@ -210,7 +210,8 @@ await step('Filtr „Kto dodał” na liście wpisów', async () => {
 
 await step('Powtarzanie co miesiąc: wpis z października pojawia się w listopadzie, nie podwaja się; można wstrzymać i usunąć', async () => {
   await goAdd(page);
-  await enter(page, '#tile-expense-cat_rent', '1200', { opts: async () => {
+  await enter(page, '#tile-expense-cat_media', '1200', { opts: async () => {
+    await page.click('#sheet-subs .subchip[data-sub="sub_rent"]');
     await page.click('#sheet-date-btn');
     await page.fill('#sheet-date', '2026-10-15');
     await page.check('#sheet-repeat');
@@ -228,7 +229,7 @@ await step('Powtarzanie co miesiąc: wpis z października pojawia się w listopa
   await page.selectOption('#flt-month', '2026-11');
   assert.equal(await page.locator('#entries-table tbody tr', { hasText: 'Czynsz' }).count(), 1);
   await go(page, 'settings');
-  assert.match(await page.locator('#recurring-list').textContent(), /Czynsz.*1 200,00 zł.*15\. dnia miesiąca/);
+  assert.match(await page.locator('#recurring-list').textContent(), /Media › Czynsz.*1 200,00 zł.*15\. dnia miesiąca/);
   await page.getByRole('button', { name: 'Wstrzymaj' }).click();
   assert.match(await page.locator('#recurring-list').textContent(), /wstrzymane/);
   await page.getByRole('button', { name: 'Usuń' }).first().click();
@@ -278,7 +279,7 @@ await step('Kopia JSON ze starego formatu (bez kolorów kategorii, limitów, aut
   await page.evaluate((json) => { localStorage.setItem('budzet-domowy:v1', json); }, old);
   await page.reload();
   await page.waitForSelector('.tile');
-  assert.ok((await page.locator('.tile[data-kind="expense"]').count()) >= 11);
+  assert.ok((await page.locator('.tile[data-kind="expense"]').count()) >= 4);
 });
 
 await step('Wpłata z przychodów na oszczędności, ING i ŻR: zmniejsza „do rozdysponowania”, nie zmienia sum', async () => {
@@ -302,7 +303,7 @@ await step('Wpłata z przychodów na oszczędności, ING i ŻR: zmniejsza „do 
   assert.match(list, /Żelazna rezerwa/);
 });
 
-await step('Konto Żarcie i inne osobne są w grupie „kont fizycznych”, nie wśród wirtualnych', async () => {
+await step('Konto Jedzenie i inne osobne są w grupie „kont fizycznych”, nie wśród wirtualnych', async () => {
   await goAdd(page, 'spend');
   const sections = await page.locator('.tiles-group').evaluateAll((els) => els.map((e) => ({ title: e.querySelector('h2').textContent, tiles: [...e.querySelectorAll('.tile[data-target]')].map((t) => t.dataset.target) })));
   const virt = sections.find((x) => x.title === 'Z konta wirtualnego').tiles;
@@ -341,6 +342,134 @@ await step('Usuwanie konta: wybór co z saldem, saldo przenosi się, historia zo
   assert.equal(await page.locator('.acc-card:has-text("Basen")').count(), 1);
   await go(page, 'entries');
   assert.ok((await page.locator('#entries-table, .entries').first().textContent()).includes('Basen'));
+});
+
+await step('Podkategorie na koncie: domyślna Paliwo jest podpowiedzią, można ją zmienić lub odznaczyć; widać je we wpisach i statystykach', async () => {
+  await goAdd(page, 'spend');
+  await page.click('#tile-spend-acc_car');
+  await page.waitForSelector('#entry-sheet[open]');
+  const names = await page.locator('#sheet-subs .subchip').allTextContents();
+  assert.deepEqual(names, ['Paliwo', 'Naprawy', 'Części', 'Ubezpieczenie']);
+  assert.equal(await page.locator('#sheet-subs .subchip[data-sub="sub_car_fuel"]').getAttribute('aria-pressed'), 'true');
+  for (const k of ['5', '0']) await page.click(`#entry-sheet .key[data-key="${k}"]`);
+  await page.click('#sheet-save');
+  await page.waitForSelector('#entry-sheet', { state: 'detached' });
+  await enter(page, '#tile-spend-acc_car', '70', { opts: async () => { await page.click('#sheet-subs .subchip[data-sub="sub_car_repair"]'); } });
+  await enter(page, '#tile-spend-acc_dates', '10'); // an account without sub-categories works as before
+  await go(page, 'entries');
+  const text = await page.locator('#entries-table').textContent();
+  assert.match(text, /Auto › Paliwo →/);
+  assert.match(text, /Auto › Naprawy →/);
+  await go(page, 'stats');
+  await page.click('#stats-detail');
+  const table = await page.locator('#spending-table').textContent();
+  assert.match(table, /Auto › Paliwo/);
+  assert.match(table, /Auto › Naprawy/);
+  await page.click('#stats-general');
+  assert.doesNotMatch(await page.locator('#spending-table').textContent(), /Auto › Paliwo/);
+  assert.match(await page.locator('#spending-table').textContent(), /Auto/);
+});
+
+await step('Stałe wydatki: czerwony wskaźnik niezapłaconych, stuknięcie zmienia na zielony, wpis w podkategorii oznacza jako zapłacony', async () => {
+  await goAdd(page, 'spend');
+  const flag = async () => Number((await page.locator('#unpaid-flag').textContent()).match(/niezapłacone: (\d+)/)?.[1] ?? 0);
+  const before = await flag();
+  assert.ok(before >= 5);
+  assert.ok(await page.locator('#unpaid-flag .paid-dot.is-unpaid').isVisible());
+  await page.click('#unpaid-flag');
+  await page.waitForSelector('#fixed-summary');
+  const row = page.locator('.paid-row[data-item="cat_loans/sub_loan_adam"]');
+  assert.equal(await row.getAttribute('aria-pressed'), 'false');
+  assert.ok(await row.locator('.paid-dot.is-unpaid').isVisible());
+  await row.click();
+  assert.equal(await page.locator('.paid-row[data-item="cat_loans/sub_loan_adam"]').getAttribute('aria-pressed'), 'true');
+  assert.ok(await page.locator('.paid-row[data-item="cat_loans/sub_loan_adam"] .paid-dot.is-paid').isVisible());
+  assert.match(await page.locator('#fixed-summary').textContent(), new RegExp(`Niezapłacone: ${before - 1} z`));
+  // a month without marks starts unpaid again
+  await page.click('button[aria-label="Następny miesiąc"]');
+  assert.equal(await page.locator('.paid-row.is-paid').count(), 0);
+  await page.click('button[aria-label="Poprzedni miesiąc"]');
+  // saving an entry for a sub-category marks it paid
+  await goAdd(page, 'spend');
+  await go(page, 'add');
+  await page.click('#add-type-spend');
+  await page.click('#tile-expense-cat_media');
+  await page.waitForSelector('#entry-sheet[open]');
+  await page.click('#sheet-subs .subchip[data-sub="sub_power"]');
+  for (const k of ['9', '9']) await page.click(`#entry-sheet .key[data-key="${k}"]`);
+  await page.click('#sheet-save');
+  await page.waitForSelector('#entry-sheet', { state: 'detached' });
+  assert.equal(await flag(), before - 2);
+  assert.ok(await page.locator('#tile-expense-cat_loans .tile__paid').count() === 1);
+});
+
+await step('„Poza budżetem”: osobny kafelek, opis obowiązkowy, nie ma go wśród stałych wydatków', async () => {
+  await goAdd(page, 'spend');
+  assert.equal(await page.locator('#tile-expense-outside').count(), 1);
+  assert.equal(await page.locator('.paid-row[data-item^="cat_outside"]').count(), 0);
+  await page.click('#tile-expense-outside');
+  await page.waitForSelector('#entry-sheet[open]');
+  assert.ok(await page.locator('#sheet-note').isVisible()); // note field open from the start
+  for (const k of ['4', '0']) await page.click(`#entry-sheet .key[data-key="${k}"]`);
+  await page.click('#sheet-save');
+  assert.match(await page.locator('#sheet-error').textContent(), /opis jest obowiązkowy/);
+  assert.ok(await page.locator('#entry-sheet[open]').count() === 1);
+  await page.fill('#sheet-note', 'prezent dla cioci');
+  await page.click('#sheet-save');
+  await page.waitForSelector('#entry-sheet', { state: 'detached' });
+  await go(page, 'entries');
+  assert.match(await page.locator('#entries-table').textContent(), /Poza budżetem.*prezent dla cioci/);
+});
+
+await step('Własna kolejność kont (strzałki, zapamiętana po odświeżeniu) i dowolny kolor z palety systemowej', async () => {
+  await go(page, 'manage');
+  await page.locator('form[data-account="acc_car"] [data-move="up"]').click();
+  const order = async () => { await goAdd(page, 'spend'); return page.locator('.tiles-group').first().locator('.tile[data-target]:not(.tile--add)').evaluateAll((els) => els.map((e) => e.dataset.target)); };
+  assert.deepEqual((await order()).slice(0, 3), ['acc_health', 'acc_car', 'acc_dates']);
+  await page.reload();
+  await page.waitForSelector('#main');
+  assert.deepEqual((await order()).slice(0, 3), ['acc_health', 'acc_car', 'acc_dates']);
+  await go(page, 'manage');
+  await page.locator('form[data-account="acc_car"] [data-move="down"]').click();
+  assert.deepEqual((await order()).slice(0, 3), ['acc_health', 'acc_dates', 'acc_car']);
+  // any color
+  await go(page, 'manage');
+  await page.locator('#acc-acc_dates-color-custom').evaluate((el) => { el.value = '#123abc'; el.dispatchEvent(new Event('input', { bubbles: true })); });
+  await page.locator('form[data-account="acc_dates"]').getByRole('button', { name: 'Zapisz' }).click();
+  await goAdd(page, 'spend');
+  assert.match(await page.locator('#tile-spend-acc_dates').getAttribute('style'), /#123abc/i);
+  await go(page, 'manage');
+  assert.equal(await page.locator('#acc-acc_dates-color-custom').inputValue(), '#123abc'); // remembered, shown as chosen
+});
+
+await step('Edytor podkategorii: dodanie, zmiana nazwy, domyślna (opcjonalna), przesunięcie, usunięcie', async () => {
+  await go(page, 'manage');
+  const box = page.locator('[data-subs="acc_health"]');
+  await box.locator('[data-sub-new]').fill('Lekarz');
+  await box.locator('[data-sub-new]').press('Enter');
+  await box.locator('[data-sub-new]').fill('lekarz');
+  await box.getByRole('button', { name: 'Dodaj' }).click();
+  assert.match(await page.locator('#toast').textContent(), /już istnieje/);
+  await page.locator('[data-subs="acc_health"] [data-sub-new]').fill('Apteka');
+  await page.locator('[data-subs="acc_health"]').getByRole('button', { name: 'Dodaj' }).click();
+  const subs = page.locator('[data-subs="acc_health"] .subs__row');
+  assert.equal(await subs.count(), 2);
+  await subs.first().locator('input[type="text"]').fill('Dentysta');
+  await subs.first().locator('input[type="text"]').press('Tab');
+  await page.locator('[data-subs="acc_health"] [data-default]').first().click();
+  await goAdd(page, 'spend');
+  await page.click('#tile-spend-acc_health');
+  await page.waitForSelector('#entry-sheet[open]');
+  assert.deepEqual(await page.locator('#sheet-subs .subchip').allTextContents(), ['Dentysta', 'Apteka']);
+  assert.equal(await page.locator('#sheet-subs .subchip').first().getAttribute('aria-pressed'), 'true');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#entry-sheet', { state: 'detached' });
+  await go(page, 'manage');
+  await page.locator('[data-subs="acc_health"] [data-default]').first().click(); // clearing the default is allowed
+  await page.locator('[data-subs="acc_health"] .subs__row').nth(1).getByRole('button', { name: /Przesuń wyżej/ }).click();
+  assert.equal(await page.locator('[data-subs="acc_health"] .subs__row input[type="text"]').first().inputValue(), 'Apteka');
+  await page.locator('[data-subs="acc_health"] .subs__row').first().getByRole('button', { name: /Usuń podkategorię/ }).click();
+  assert.equal(await page.locator('[data-subs="acc_health"] .subs__row').count(), 1);
 });
 
 await step('Mobile: przyciski, kafelki i klawisze mają min. 44 px', async () => {

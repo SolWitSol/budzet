@@ -12,13 +12,18 @@ import { entryForm } from './entryForm.js';
 const TYPE_SHORT = { income: 'Przychód', deposit: 'Wpłata na konto', spend: 'Wydatek z konta', expense: 'Wydatek stały', transfer: 'Przeniesienie', [SET_BALANCE]: 'Ustawienie salda' };
 const SIGN = { income: 1, deposit: -1, expense: -1, spend: -1, transfer: 0, [SET_BALANCE]: 0 };
 
+const subName = (list, parentId, subId) => {
+  const name = subId ? list.find((x) => x.id === parentId)?.subs?.find((x) => x.id === subId)?.name : null;
+  return name ? ` › ${name}` : '';
+};
+
 export function describeTarget(state, t) {
   const acc = (id) => targetInfo(state, id)?.name ?? '?';
   switch (t.type) {
     case 'income': return t.person;
     case 'deposit': return `→ ${acc(t.accountId)}`;
-    case 'spend': return `${acc(t.accountId)} →`;
-    case 'expense': return state.categories.find((c) => c.id === t.categoryId)?.name ?? '?';
+    case 'spend': return `${acc(t.accountId)}${subName(state.accounts, t.accountId, t.subId)} →`;
+    case 'expense': return `${state.categories.find((c) => c.id === t.categoryId)?.name ?? '?'}${subName(state.categories, t.categoryId, t.subId)}`;
     case 'transfer': return `${acc(t.accountId)} → ${acc(t.toAccountId)}`;
     case SET_BALANCE: return `${acc(t.accountId)} = saldo`;
     default: return '';

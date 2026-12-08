@@ -55,7 +55,8 @@ export function applyRecurring(state, today, nowMs = Date.now()) {
 
 export function describeRecurring(state, r) {
   const name = (list, id) => state[list].find((x) => x.id === id)?.name ?? '?';
-  if (r.type === 'expense') return name('categories', r.categoryId);
+  const subName = (list, id) => { const n = r.subId ? state[list].find((x) => x.id === id)?.subs?.find((x) => x.id === r.subId)?.name : null; return n ? ` › ${n}` : ''; };
+  if (r.type === 'expense') return `${name('categories', r.categoryId)}${subName('categories', r.categoryId)}`;
   if (r.type === 'income') return `Przychód ${r.person}`;
-  return `${r.type === 'deposit' ? 'Wpłata → ' : ''}${name('accounts', r.accountId)}`;
+  return `${r.type === 'deposit' ? 'Wpłata → ' : ''}${name('accounts', r.accountId)}${r.type === 'spend' ? subName('accounts', r.accountId) : ''}`;
 }

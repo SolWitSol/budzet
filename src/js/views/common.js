@@ -28,13 +28,31 @@ export function kpi(label, cents, { hint, tone, big = false, id, kind } = {}) {
     hint ? h('span', { class: 'kpi__hint' }, hint) : null);
 }
 
-/** Row of color swatches (radio buttons) – every account and category can have its own color. */
+/**
+ * Row of color swatches (radio buttons) plus one "any color" swatch that opens the system color picker.
+ * The chosen color is the value of the radio group `name`, so forms read it with FormData as before.
+ */
 export function colorPicker({ name = 'color', value, id = 'color' }) {
+  const isPreset = (c) => PALETTE.some((p) => p.toLowerCase() === String(c).toLowerCase());
+  const custom = value && !isPreset(value) ? String(value) : null;
+  const radio = h('input', { type: 'radio', name, value: custom || '#ffffff', checked: Boolean(custom), 'aria-label': 'Własny kolor' });
+  const dot = h('span', { class: `swatch__dot swatch__dot--custom${custom ? ' is-set' : ''}`, style: custom ? `background:${custom}` : '' });
+  const picker = h('input', {
+    type: 'color', class: 'swatch__picker', id: `${id}-custom`, value: custom || '#22d3ee', 'aria-label': 'Wybierz dowolny kolor',
+    oninput: (e) => { radio.value = e.target.value; radio.checked = true; e.target.closest('label').style.setProperty('--sw', e.target.value); dot.style.background = e.target.value; dot.classList.add('is-set'); },
+  });
   return h('fieldset', { class: 'swatches', id },
     h('legend', {}, 'Kolor'),
-    h('div', { class: 'swatches__list' }, PALETTE.map((c, i) => h('label', { class: 'swatch', style: `--sw:${c}`, title: c },
-      h('input', { type: 'radio', name, value: c, checked: c.toLowerCase() === String(value).toLowerCase() || (!value && i === 0), 'aria-label': `Kolor ${i + 1}` }),
-      h('span', { class: 'swatch__dot' })))));
+    h('div', { class: 'swatches__list' },
+      PALETTE.map((c, i) => h('label', { class: 'swatch', style: `--sw:${c}`, title: c },
+        h('input', { type: 'radio', name, value: c, checked: c.toLowerCase() === String(value).toLowerCase() || (!value && i === 0), 'aria-label': `Kolor ${i + 1}` }),
+        h('span', { class: 'swatch__dot' }))),
+      h('label', { class: 'swatch swatch--custom', style: `--sw:${custom || '#ffffff'}`, title: 'Dowolny kolor' }, radio, dot, picker)));
+}
+
+/** Glowing indicator: green when paid, red when not. Never color-only: the row also says it in words. */
+export function paidDot(paid) {
+  return h('span', { class: `paid-dot ${paid ? 'is-paid' : 'is-unpaid'}`, 'aria-hidden': 'true' });
 }
 
 /** Thin progress bar in a given color (width = fraction 0..1). */

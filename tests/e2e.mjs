@@ -48,7 +48,7 @@ const kpiByLabel = (label) => page.locator('.kpi', { has: page.locator('.kpi__la
 const kpiCents = async (label) => Number(await kpiByLabel(label).first().getAttribute('data-cents'));
 const accBalance = async (id) => Number(await page.locator(`.acc-card[data-account="${id}"] .acc-card__balance`).getAttribute('data-cents'));
 
-async function addEntry({ type, amount, date = '2026-12-05', account, to, category, person, note }) {
+async function addEntry({ type, amount, date = '2026-12-05', account, to, category, sub, person, note }) {
   await tab('Wpisy');
   const form = page.locator('form[aria-label="Nowy wpis"]').first();
   const typeLabel = { income: 'Przychód', deposit: 'Wpłata na konto', spend: 'Wydatek z konta', expense: 'Wydatek stały', transfer: 'Przeniesienie' }[type];
@@ -61,6 +61,7 @@ async function addEntry({ type, amount, date = '2026-12-05', account, to, catego
   else if (account) await chip('#add-account', account);
   if (to) await chip('#add-to', to);
   if (category) await chip('#add-category', category);
+  if (sub) await chip('#add-sub', sub);
   if (note) await form.locator('#add-note').fill(note);
   await form.getByRole('button', { name: 'Dodaj wpis' }).click();
 }
@@ -68,10 +69,10 @@ async function addEntry({ type, amount, date = '2026-12-05', account, to, catego
 await page.goto(`${FILE}#accounts`);
 await page.waitForSelector('#total-now');
 
-await step('Pusty start: 0 zł, 7 kont, brak AGD/Rotacyjne, baner o saldach', async () => {
+await step('Pusty start: 0 zł, 8 kont, brak AGD/Rotacyjne, baner o saldach', async () => {
   assert.equal(await cents('#total-now'), 0);
   const names = await page.locator('.acc-card__name').allTextContents();
-  assert.deepEqual(names, ['Zdrowie', 'Randki', 'Auto', 'Żarcie', 'Subskrypcje', 'Wolne środki Adam', 'Wolne środki Ada']);
+  assert.deepEqual(names, ['Zdrowie', 'Randki', 'Auto', 'JDG', 'Jedzenie', 'Subskrypcje', 'Wolne środki Adam', 'Wolne środki Ada']);
   assert.ok(await page.getByText('Nie wpisano jeszcze sald').isVisible());
   assert.equal(await page.locator('.badge--negative').count(), 0);
 });
@@ -112,7 +113,7 @@ await step('Wpisy: przychód, wpłaty (OKO i osobne), wydatek stały, wydatek z 
   await addEntry({ type: 'income', amount: '3000,50', person: 'Ada' });
   await addEntry({ type: 'deposit', amount: '1500', account: 'Auto' });
   await addEntry({ type: 'deposit', amount: '200', account: 'Subskrypcje' });
-  await addEntry({ type: 'expense', amount: '750,10', category: 'Czynsz' });
+  await addEntry({ type: 'expense', amount: '750,10', category: 'Media', sub: 'Czynsz' });
   await addEntry({ type: 'spend', amount: '300', account: 'Auto', note: 'paliwo' });
   assert.equal(await page.locator('#entries-table tbody tr').count(), 6);
   await tab('Pulpit');
@@ -352,7 +353,7 @@ await step('Kategorie: dodanie, zmiana nazwy, oznaczenie kredytu, usunięcie', a
   await row.locator('input[name="name"]').fill('Internet światłowód');
   await row.getByRole('button', { name: 'Zapisz' }).click();
   assert.equal((await catNames()).at(-1), 'Internet światłowód');
-  await addEntry({ type: 'expense', amount: '1000', category: 'Rata Dacia' });
+  await addEntry({ type: 'expense', amount: '1000', category: 'Kredyty', sub: 'Rata Dacia' });
   await tab('Statystyki');
   assert.equal(await kpiCents('Kredyty ogółem'), 100000);
   await tab('Konta i kategorie');
@@ -360,8 +361,8 @@ await step('Kategorie: dodanie, zmiana nazwy, oznaczenie kredytu, usunięcie', a
   await page.locator('dialog').getByRole('button', { name: 'Usuń' }).click();
   assert.ok(!(await catNames()).includes('Internet światłowód'));
   // a category in use cannot be deleted
-  await page.locator('.stack--tight form.cat-row', { has: page.locator('#cat-cat_loan_dacia-name') }).getByRole('button', { name: 'Usuń' }).click();
-  assert.match(await page.locator('.stack--tight form.cat-row', { has: page.locator('#cat-cat_loan_dacia-name') }).locator('.form-error').textContent(), /zarchiwizuj/);
+  await page.locator('.stack--tight form.cat-row', { has: page.locator('#cat-cat_loans-name') }).getByRole('button', { name: 'Usuń' }).click();
+  assert.match(await page.locator('.stack--tight form.cat-row', { has: page.locator('#cat-cat_loans-name') }).locator('.form-error').textContent(), /zarchiwizuj/);
 });
 
 await step('Zakupy z kont wirtualnych widoczne w statystykach, bez podwójnego liczenia', async () => {
@@ -394,24 +395,24 @@ await step('Arkusz: wpisywanie w kolumnach kategorii, Tab przechodzi dalej, sumy
   const fixedBefore = await cents('#kpi-month-outflow .kpi__value');
   const freeBefore = await cents('#kpi-month-free .kpi__value');
   await tab('Arkusz');
-  await page.fill('#c-expense-cat_zus-2026-12', '462');
+  await page.fill('#c-expense-cat_overpay-2026-12', '462');
   await page.keyboard.press('Tab');
-  await page.waitForFunction(() => document.getElementById('c-expense-cat_zus-2026-12').dataset.cents === '46200');
-  assert.equal(await page.evaluate(() => document.activeElement.id), 'c-expense-cat_accounting-2026-12');
+  await page.waitForFunction(() => document.getElementById('c-expense-cat_overpay-2026-12').dataset.cents === '46200');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'c-deposit-acc_food-2026-12');
   assert.equal(Number(await page.locator('#to-distribute-now').getAttribute('data-cents')), freeBefore - 46200);
   // editing an existing single entry (Adam income 5000 -> 6000)
   await page.fill('#c-income-Adam-2026-12', '6000');
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => document.getElementById('c-income-Adam-2026-12').dataset.cents === '600000');
   // clearing a cell removes the entry
-  await page.fill('#c-expense-cat_zus-2026-12', '');
+  await page.fill('#c-expense-cat_overpay-2026-12', '');
   await page.keyboard.press('Enter');
-  await page.waitForFunction(() => document.getElementById('c-expense-cat_zus-2026-12').dataset.cents === '0');
+  await page.waitForFunction(() => document.getElementById('c-expense-cat_overpay-2026-12').dataset.cents === '0');
   // invalid input is rejected
-  await page.fill('#c-expense-cat_play-2026-11', 'abc');
+  await page.fill('#c-expense-cat_overpay-2026-11', 'abc');
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => /Wpisz liczbę/.test(document.getElementById('toast').textContent));
-  await page.fill('#c-expense-cat_play-2026-11', '');
+  await page.fill('#c-expense-cat_overpay-2026-11', '');
   await page.keyboard.press('Enter');
   await tab('Pulpit');
   assert.equal(await cents('#kpi-month-outflow .kpi__value'), fixedBefore);
@@ -436,11 +437,11 @@ await step('Wiele wpisów naraz: wszystkie pola widoczne, puste pomijane, błąd
   await tab('Wiele wpisów');
   const form = page.locator('#quick-form');
   const nInputs = await form.locator('.quick__input').count();
-  assert.equal(nInputs, 2 + 11 + 7 + 3 + 7); // Adam/Ada + 11 categories + deposits (7 accounts + 3 savings targets) + purchases for 7 accounts
+  assert.equal(nInputs, 2 + 3 + 8 + 3 + 8); // Adam/Ada + 3 categories (without „Poza budżetem”) + deposits (8 accounts + 3 savings targets) + purchases for 8 accounts
   assert.equal(Number(await page.locator('#q-avail-total strong').first().getAttribute('data-cents')), before.free);
   await page.fill('#q-date', '2026-12-06');
   await page.fill('#q-income_Adam', '100');
-  await page.fill('#q-expense_cat_power', '50');
+  await page.fill('#q-expense_cat_media', '50');
   await page.fill('#q-deposit_acc_health', '20');
   await page.fill('#q-spend_acc_car', '10');
   await page.fill('#q-spend_acc_dates', 'abc');
@@ -553,7 +554,7 @@ await step('Zacznij od zera: wpisy i salda znikają, konta i kategorie zostają'
   await page.locator('dialog').getByRole('button', { name: 'Zacznij od zera' }).click();
   await tab('Pulpit');
   assert.equal(await cents('#total-now'), 0);
-  assert.equal(await page.locator('.acc-card').count(), 7);
+  assert.equal(await page.locator('.acc-card').count(), 8);
   await tab('Wpisy');
   await page.selectOption('#flt-month', 'all');
   assert.ok(await page.getByText('Brak wpisów dla wybranych filtrów').isVisible());

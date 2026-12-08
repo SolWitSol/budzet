@@ -32,12 +32,19 @@ test('empty state: everything is zero, nothing crashes', () => {
 test('default accounts and categories follow agreed setup', () => {
   const s = createDefaultState();
   const names = s.accounts.map((a) => a.name);
-  assert.deepEqual(names, ['Żarcie', 'Zdrowie', 'Randki', 'Auto', 'Subskrypcje', 'Wolne środki Adam', 'Wolne środki Ada']);
+  assert.deepEqual(names, ['Jedzenie', 'Zdrowie', 'Randki', 'Auto', 'JDG', 'Subskrypcje', 'Wolne środki Adam', 'Wolne środki Ada']);
   assert.ok(!names.includes('AGD') && !names.includes('Rotacyjne'));
   const own = s.accounts.filter((a) => a.location === 'own').map((a) => a.name);
-  assert.deepEqual(own, ['Żarcie', 'Subskrypcje', 'Wolne środki Adam', 'Wolne środki Ada']); // separate physical accounts
-  assert.deepEqual(s.accounts.filter((a) => a.location === 'oko').map((a) => a.name), ['Zdrowie', 'Randki', 'Auto']);
-  assert.deepEqual(s.categories.filter((c) => c.loan).map((c) => c.name), ['Rata Adam', 'Rata Ada', 'Rata Medlinker', 'Rata Dacia']);
+  assert.deepEqual(own, ['Jedzenie', 'Subskrypcje', 'Wolne środki Adam', 'Wolne środki Ada']); // separate physical accounts
+  assert.deepEqual(s.accounts.filter((a) => a.location === 'oko').map((a) => a.name), ['Zdrowie', 'Randki', 'Auto', 'JDG']);
+  assert.deepEqual(s.categories.filter((c) => c.loan).map((c) => c.name), ['Kredyty']);
+  assert.deepEqual(s.categories.find((c) => c.id === 'cat_loans').subs.map((x) => x.name), ['Rata Adam', 'Rata Ada', 'Rata Medlinker', 'Rata Dacia']);
+  assert.deepEqual(s.categories.find((c) => c.id === 'cat_media').subs.map((x) => x.name), ['Czynsz', 'Prąd', 'Play']);
+  const car = s.accounts.find((a) => a.id === 'acc_car');
+  assert.deepEqual(car.subs.map((x) => x.name), ['Paliwo', 'Naprawy', 'Części', 'Ubezpieczenie']);
+  assert.equal(car.subs.find((x) => x.id === car.defaultSub).name, 'Paliwo');
+  assert.deepEqual(s.accounts.find((a) => a.id === 'acc_jdg').subs.map((x) => x.name), ['ZUS', 'Księgowość']);
+  assert.equal(s.categories.find((c) => c.id === 'cat_outside').special, 'outside');
   assert.equal(s.transactions.length, 0);
   assert.equal(s.snapshots.length, 0);
 });
@@ -79,8 +86,8 @@ test('month stats: income, outflow, left (deposits + fixed, account spend exclud
     tx('income', '2026-01-10', 2060504, { person: 'Ada' }),
     tx('deposit', '2026-01-11', 150033, { accountId: 'acc_food' }),
     tx('deposit', '2026-01-11', 90000, { accountId: 'acc_health' }),
-    tx('expense', '2026-01-15', 335300, { categoryId: 'cat_loan_adam' }),
-    tx('expense', '2026-01-15', 73895, { categoryId: 'cat_rent' }),
+    tx('expense', '2026-01-15', 335300, { categoryId: 'cat_loans' }),
+    tx('expense', '2026-01-15', 73895, { categoryId: 'cat_media' }),
     tx('spend', '2026-01-20', 60800, { accountId: 'acc_health' }),
     tx('transfer', '2026-01-21', 1000, { accountId: 'acc_health', toAccountId: 'acc_car' }),
     tx('income', '2026-02-01', 100, { person: 'Adam' }), // other month
@@ -96,14 +103,14 @@ test('month stats: income, outflow, left (deposits + fixed, account spend exclud
   assert.equal(m.outflow, 240033 + 409195);
   assert.equal(m.left, 3040099 - 649228);
   assert.equal(m.entries, 8);
-  assert.equal(m.byCategory.get('cat_rent'), 73895);
+  assert.equal(m.byCategory.get('cat_media'), 73895);
 
   // real spending on things: fixed + paid from virtual accounts (deposits not included)
   assert.equal(m.spending, 409195 + 60800);
 });
 
 test('month with only expenses has negative "left"', () => {
-  const s = stateWith([tx('expense', '2026-03-01', 1000, { categoryId: 'cat_power' })]);
+  const s = stateWith([tx('expense', '2026-03-01', 1000, { categoryId: 'cat_overpay' })]);
   assert.equal(monthStats(s, '2026-03').left, -1000);
 });
 
@@ -234,7 +241,7 @@ test('transaction validation for every type and field', () => {
     tx('income', '2026-01-01', 1, { person: 'Ada' }),
     tx('deposit', '2026-01-01', 1, { accountId: 'acc_car' }),
     tx('spend', '2026-01-01', 1, { accountId: 'acc_car' }),
-    tx('expense', '2026-01-01', 1, { categoryId: 'cat_zus' }),
+    tx('expense', '2026-01-01', 1, { categoryId: 'cat_outside' }),
     tx('transfer', '2026-01-01', 1, { accountId: 'acc_car', toAccountId: 'acc_food' }),
   ];
   for (const t of ok) assert.equal(validateTransaction(t, s), null, t.type);
@@ -265,7 +272,7 @@ test('adding, renaming, archiving and deleting accounts/categories', () => {
   assert.notEqual(validateAccountInput({ name: 'X', location: 'mars', threshold: 0, opening: 0 }, s), null);
   assert.notEqual(validateAccountInput({ name: 'X', location: 'oko', threshold: -1, opening: 0 }, s), null);
   assert.equal(validateAccountInput({ name: 'X', location: 'oko', threshold: 0, opening: -500 }, s), null); // negative opening allowed
-  assert.notEqual(validateCategoryInput({ name: 'ZUS' }, s), null);
+  assert.notEqual(validateCategoryInput({ name: 'Media' }, s), null);
   assert.equal(validateCategoryInput({ name: 'Internet' }, s), null);
 
   s.accounts.push({ id: 'acc_new', name: 'Wakacje', location: 'oko', color: nextAccountColor(s), opening: 0, threshold: 0, archived: false });
@@ -276,13 +283,13 @@ test('adding, renaming, archiving and deleting accounts/categories', () => {
   assert.ok(!canDeleteAccount(s, 'acc_food')); // used as transfer target
   s.accounts.find((a) => a.id === 'acc_health').opening = 100;
   assert.ok(!canDeleteAccount(s, 'acc_health')); // has opening balance
-  assert.ok(canDeleteCategory(s, 'cat_zus'));
-  s.transactions.push(tx('expense', '2026-01-01', 5000, { categoryId: 'cat_zus' }));
-  assert.ok(!canDeleteCategory(s, 'cat_zus'));
+  assert.ok(canDeleteCategory(s, 'cat_outside'));
+  s.transactions.push(tx('expense', '2026-01-01', 5000, { categoryId: 'cat_outside' }));
+  assert.ok(!canDeleteCategory(s, 'cat_outside'));
 
   // archived account still counts in balances and totals
   s.accounts.find((a) => a.id === 'acc_new').archived = true;
-  assert.equal(position(s, { month: '2026-01' }).virtualOnOko, 5000 + 100 - 100); // Żarcie is a separate physical account
+  assert.equal(position(s, { month: '2026-01' }).virtualOnOko, 5000 + 100 - 100); // Jedzenie is a separate physical account
 });
 
 test('deleting an unused account removes it from totals', () => {
@@ -298,7 +305,7 @@ test('normalizeState: round trip and rejection of broken data', () => {
   const n = normalizeState(JSON.parse(JSON.stringify(s)));
   assert.equal(n.transactions.length, 1);
   assert.deepEqual(n.snapshots.map((x) => x.month), ['2026-01', '2026-02']); // sorted
-  assert.equal(n.accounts.length, 7);
+  assert.equal(n.accounts.length, 8);
 
   const broken = [
     null, [], { version: 2 }, { ...s, accounts: 'x' },
@@ -324,7 +331,7 @@ test('year stats and available years', () => {
     tx('income', '2025-12-31', 100, { person: 'Adam' }),
     tx('income', '2026-01-01', 1000, { person: 'Adam' }),
     tx('income', '2026-06-01', 2000, { person: 'Ada' }),
-    tx('expense', '2026-06-02', 500, { categoryId: 'cat_loan_dacia' }),
+    tx('expense', '2026-06-02', 500, { categoryId: 'cat_loans' }),
     tx('deposit', '2026-06-02', 300, { accountId: 'acc_car' }),
   ]);
   const y = yearStats(s, 2026);
@@ -344,7 +351,7 @@ test('spending per thing: purchases from virtual accounts count once, deposits n
     tx('deposit', '2026-04-02', 50000, { accountId: 'acc_car' }),
     tx('spend', '2026-04-10', 30000, { accountId: 'acc_car' }), // fuel
     tx('spend', '2026-04-20', 45000, { accountId: 'acc_car' }), // repair, more than deposited this month
-    tx('expense', '2026-04-15', 75000, { categoryId: 'cat_rent' }),
+    tx('expense', '2026-04-15', 75000, { categoryId: 'cat_media' }),
     tx('transfer', '2026-04-16', 5000, { accountId: 'acc_dates', toAccountId: 'acc_car' }),
   ]);
   const m = monthStats(s, '2026-04');

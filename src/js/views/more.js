@@ -4,8 +4,9 @@ const LINKS = [
   ['entries', 'Wpisy', 'Wszystkie wpisy, filtry, edycja i usuwanie'],
   ['summary', 'Podsumowanie roku', 'Wnioski z całego roku'],
   ['balances', 'Salda i waluty', 'ING, OKO, żelazna rezerwa, $ i €, kursy'],
+  ['fixed', 'Stałe wydatki', 'Zapłacone / niezapłacone w tym miesiącu'],
   ['bulk', 'Wiele wpisów naraz', 'Wszystkie pola w jednej kolumnie (np. przychody i wpłaty na początku miesiąca)'],
-  ['manage', 'Konta i kategorie', 'Zmiana nazw, kolorów, limitów, archiwizacja, ustawianie sald'],
+  ['manage', 'Konta i kategorie', 'Nazwy, podkategorie, kolejność, kolory, limity, usuwanie, salda'],
   ['settings', 'Ustawienia i wygląd', 'Kto korzysta z telefonu, motyw jasny/ciemny, powtarzane wpisy, przypomnienie'],
   ['data', 'Chmura i kopie zapasowe', 'Logowanie, synchronizacja, kopia JSON'],
 ];

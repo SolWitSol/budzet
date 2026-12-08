@@ -20,7 +20,7 @@ test('every default account and category has its own color', () => {
 test('nextColor offers an unused color, and still returns a palette color when all are taken', () => {
   const s = createDefaultState();
   assert.ok(PALETTE.includes(nextColor(s)));
-  s.categories.find((c) => c.id === 'cat_zus').color = '#000000'; // frees #818cf8
+  s.categories.find((c) => c.id === 'cat_outside').color = '#000000'; // frees #818cf8
   assert.equal(nextColor(s), '#818cf8');
 });
 
@@ -82,7 +82,7 @@ test('short amounts for tiles', () => {
 
 function withRecurring() {
   const s = createDefaultState();
-  const first = { id: 't0', type: 'expense', date: '2027-01-15', amount: 25000, note: 'Prąd', categoryId: 'cat_power', by: 'Ada', at: 5 };
+  const first = { id: 't0', type: 'expense', date: '2027-01-15', amount: 25000, note: 'Prąd', categoryId: 'cat_overpay', by: 'Ada', at: 5 };
   s.transactions.push(first);
   s.recurring.push(makeRecurring(first, 'rec1'));
   return s;
@@ -93,7 +93,7 @@ test('recurring: created from an entry, first month is already covered', () => {
   const r = s.recurring[0];
   assert.equal(r.day, 15);
   assert.equal(r.lastMonth, '2027-01');
-  assert.equal(r.categoryId, 'cat_power');
+  assert.equal(r.categoryId, 'cat_overpay');
   assert.equal(r.by, 'Ada');
   assert.equal(r.date, undefined);
   normalizeState(s);
@@ -106,7 +106,7 @@ test('recurring: adds an entry on its day, not before, once per month', () => {
   const added = applyRecurring(s, '2027-02-15', 1000);
   assert.equal(added, 1);
   const t = s.transactions.at(-1);
-  assert.deepEqual([t.id, t.date, t.amount, t.categoryId, t.by], [recurringTxId('rec1', '2027-02'), '2027-02-15', 25000, 'cat_power', 'Ada']);
+  assert.deepEqual([t.id, t.date, t.amount, t.categoryId, t.by], [recurringTxId('rec1', '2027-02'), '2027-02-15', 25000, 'cat_overpay', 'Ada']);
   assert.equal(applyRecurring(s, '2027-02-28', 2000), 0, 'not twice');
   normalizeState(s);
   assert.equal(monthStats(s, '2027-02').fixed, 25000);
@@ -122,7 +122,7 @@ test('recurring: catches up missed months, at most a year', () => {
 
 test('recurring: removed category switches it off instead of breaking', () => {
   const s = withRecurring();
-  s.categories = s.categories.filter((c) => c.id !== 'cat_power');
+  s.categories = s.categories.filter((c) => c.id !== 'cat_overpay');
   assert.equal(applyRecurring(s, '2027-03-20'), 0);
   assert.equal(s.recurring[0].active, false);
 });
@@ -143,7 +143,7 @@ test('recurring: paused item does nothing; two phones create the same entry once
 
 test('recurring: invalid items are dropped on load, the rest loads', () => {
   const s = withRecurring();
-  s.recurring.push({ id: 'bad', type: 'expense', amount: -5, categoryId: 'cat_power', day: 5, lastMonth: '2027-01' }, { id: 'bad2', type: 'expense', amount: 5, categoryId: 'cat_power', day: 31, lastMonth: '2027-01' });
+  s.recurring.push({ id: 'bad', type: 'expense', amount: -5, categoryId: 'cat_overpay', day: 5, lastMonth: '2027-01' }, { id: 'bad2', type: 'expense', amount: 5, categoryId: 'cat_overpay', day: 31, lastMonth: '2027-01' });
   assert.deepEqual(normalizeState(s).recurring.map((r) => r.id), ['rec1']);
 });
 

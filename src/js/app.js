@@ -20,6 +20,7 @@ import { renderAccounts } from './views/accounts.js';
 import { renderBalances } from './views/balances.js';
 import { renderStats } from './views/stats.js';
 import { renderSummary } from './views/summary.js';
+import { renderFixed } from './views/fixed.js';
 import { renderData } from './views/data.js';
 import { initCloud, cloudEnabled, cloudStatusText, cloud } from './cloud/cloud.js';
 
@@ -36,6 +37,7 @@ const PAGES = [
   ['entries', 'Wpisy', renderEntries],
   ['summary', 'Podsumowanie roku', renderSummary],
   ['balances', 'Salda i waluty', renderBalances],
+  ['fixed', 'Stałe wydatki', renderFixed],
   ['bulk', 'Wiele wpisów naraz', () => h('div', { class: 'stack' }, section('Wiele wpisów naraz', bulkForm()))],
   ['manage', 'Konta i kategorie', renderAccounts],
   ['settings', 'Ustawienia i wygląd', renderSettings],

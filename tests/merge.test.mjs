@@ -85,7 +85,7 @@ test('first sync without a common base: union of both copies, identical imports 
   b.transactions.push(tx('y1', 3));
   const m = mergeStates(null, a, b);
   assert.deepEqual(ids(m), ['x1', 'x2', 'y1']);
-  assert.equal(m.accounts.length, 7);
+  assert.equal(m.accounts.length, 8);
   assert.equal(mergeStates(null, a, null), a);
   assert.equal(mergeStates(null, null, b), b);
 });

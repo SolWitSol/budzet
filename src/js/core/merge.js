@@ -1,4 +1,4 @@
-import { CURRENCIES } from './model.js';
+import { CURRENCIES, sortByOrder } from './model.js';
 
 // Three-way merge of two copies of the budget edited on different devices.
 // base = the last version both sides agreed on (null when they never synced), local and remote = current copies.
@@ -25,6 +25,18 @@ function mergeList(baseList, localList, remoteList, key) {
   return out;
 }
 
+/** Flat set of marks ({key: true}): what only one side changed wins, local wins on a clash. */
+function mergeSet(base, local, remote) {
+  const out = {};
+  for (const k of new Set([...Object.keys(base || {}), ...Object.keys(local || {}), ...Object.keys(remote || {})])) {
+    const b = Boolean(base?.[k]);
+    const l = Boolean(local?.[k]);
+    const r = Boolean(remote?.[k]);
+    if (l !== b ? l : r) out[k] = true;
+  }
+  return out;
+}
+
 /** Puts back accounts/categories that a kept entry still needs (e.g. deleted on one device, used on the other). */
 function repairReferences(result, ...sources) {
   const need = (list, ids) => {
@@ -42,11 +54,12 @@ function repairReferences(result, ...sources) {
 export function mergeStates(base, local, remote) {
   if (!remote) return local;
   if (!local) return remote;
-  const b = base || { accounts: [], categories: [], transactions: [], recurring: [], snapshots: [], fx: {}, settings: {} };
+  const b = base || { accounts: [], categories: [], transactions: [], recurring: [], snapshots: [], fx: {}, settings: {}, paid: {} };
   const result = {
     ...remote,
-    accounts: mergeList(b.accounts, local.accounts, remote.accounts, 'id'),
-    categories: mergeList(b.categories, local.categories, remote.categories, 'id'),
+    accounts: sortByOrder(mergeList(b.accounts, local.accounts, remote.accounts, 'id')),
+    categories: sortByOrder(mergeList(b.categories, local.categories, remote.categories, 'id')),
+    paid: mergeSet(b.paid, local.paid, remote.paid),
     transactions: mergeList(b.transactions, local.transactions, remote.transactions, 'id'),
     recurring: mergeList(b.recurring, local.recurring, remote.recurring, 'id'),
     snapshots: mergeList(b.snapshots, local.snapshots, remote.snapshots, 'month').sort((x, y) => x.month.localeCompare(y.month)),

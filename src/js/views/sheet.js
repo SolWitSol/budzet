@@ -61,7 +61,9 @@ export function renderSheet(ctx) {
     { title: 'Przychody', cls: 'grp-income', cols: [
       ...PEOPLE.map((p) => ({ label: p, kind: 'income', target: p })),
       { label: 'Wspólnie', calc: (m) => m.income, cls: 'calc' }] },
-    { title: 'Wydatki stałe', cls: 'grp-fixed', cols: categories.map((c) => ({ label: c.name, kind: 'expense', target: c.id })) },
+    { title: 'Wydatki stałe', cls: 'grp-fixed', cols: [
+      ...categories.filter((c) => !c.special).map((c) => ({ label: c.name, kind: 'expense', target: c.id })),
+      ...categories.filter((c) => c.special).map((c) => ({ label: c.name, calc: (m) => m.byCategory.get(c.id) || 0, cls: 'calc' }))] }, // "Poza budżetem" needs a description, so it is entered only from its tile
     { title: 'Wpłaty na konta wirtualne', cls: 'grp-deposit', cols: [
       ...depAccounts.map((a) => ({ label: targetInfo(state, a.id).name, kind: 'deposit', target: a.id, color: a.color })),
       ...Object.entries(SPECIAL_TARGETS).map(([id, t]) => ({ label: t.name, kind: 'deposit', target: id, color: t.color })),

@@ -13,8 +13,8 @@ function sampleYear() {
     const mm = String(m).padStart(2, '0');
     s.transactions.push(tx('income', `2025-${mm}-05`, 1000000, { person: 'Adam' }));
     s.transactions.push(tx('income', `2025-${mm}-06`, 800000, { person: 'Ada' }));
-    s.transactions.push(tx('expense', `2025-${mm}-10`, 335300, { categoryId: 'cat_loan_adam' }));
-    s.transactions.push(tx('expense', `2025-${mm}-10`, m === 11 ? 1500000 : 75000, { categoryId: 'cat_rent' }));
+    s.transactions.push(tx('expense', `2025-${mm}-10`, 335300, { categoryId: 'cat_loans' }));
+    s.transactions.push(tx('expense', `2025-${mm}-10`, m === 11 ? 1500000 : 75000, { categoryId: 'cat_media' }));
     s.transactions.push(tx('deposit', `2025-${mm}-11`, 50000, { accountId: 'acc_car' }));
   }
   s.transactions.push(tx('spend', '2025-10-01', 900000, { accountId: 'acc_car' }));
@@ -43,7 +43,7 @@ test('complete year: totals, records, negatives, loans, accounts, trend', () => 
   assert.match(t, /Wolne oszczędności .* wzrosły o 13 500,00 zł/); // savings: 20 000 - (-3 000) vs 10 000 - 500
   assert.match(t, /Przychody: Adam/);
   assert.match(t, /Wydatki wyraźnie powyżej średniej .* Listopad/);
-  assert.equal(r.topExpenses[0].name, 'Rata Adam');
+  assert.equal(r.topExpenses[0].name, 'Kredyty');
   assert.match(t, /Zakupy z kont wirtualnych: Auto 9 000,00 zł \(śr. 750,00 zł\/mies.\)/);
   assert.doesNotMatch(t, /podsumowanie wstępne/);
 });
@@ -59,7 +59,7 @@ test('ongoing year is marked as preliminary', () => {
 
 test('year with no income warns instead of dividing by zero', () => {
   const s = createDefaultState();
-  s.transactions.push(tx('expense', '2026-03-01', 100000, { categoryId: 'cat_zus' }));
+  s.transactions.push(tx('expense', '2026-03-01', 100000, { categoryId: 'cat_outside' }));
   const r = yearSummary(s, 2026, '2026-12-08');
   assert.equal(r.kpis.savingsRate, null);
   assert.match(texts(r), /nie wpisano żadnych przychodów/);
@@ -70,11 +70,11 @@ test('year-over-year comparison flags categories that got more expensive', () =>
   const s = sampleYear();
   for (let m = 1; m <= 12; m++) {
     const mm = String(m).padStart(2, '0');
-    s.transactions.push(tx('expense', `2024-${mm}-10`, 30000, { categoryId: 'cat_rent' }));
+    s.transactions.push(tx('expense', `2024-${mm}-10`, 30000, { categoryId: 'cat_media' }));
   }
   const r = yearSummary(s, 2025, '2026-01-15');
   assert.match(texts(r), /W porównaniu z 2024 rokiem wydatki wzrosły/);
-  assert.match(texts(r), /Kategoria „Czynsz” podrożała/);
+  assert.match(texts(r), /Kategoria „Media” podrożała/);
 });
 
 test('no NaN/undefined in any generated text across many combinations', () => {
@@ -105,9 +105,9 @@ test('account ending the year close to zero is flagged', () => {
 test('a month with only a correction entry is not a budget month; fully spent pass-through accounts are not flagged', () => {
   const s = createDefaultState();
   s.transactions.push(tx('income', '2026-01-10', 100000, { person: 'Adam' }));
-  s.transactions.push(tx('expense', '2026-01-10', 20000, { categoryId: 'cat_rent' }));
+  s.transactions.push(tx('expense', '2026-01-10', 20000, { categoryId: 'cat_media' }));
   s.transactions.push(tx('income', '2026-02-10', 100000, { person: 'Adam' }));
-  s.transactions.push(tx('expense', '2026-02-10', 30000, { categoryId: 'cat_rent' }));
+  s.transactions.push(tx('expense', '2026-02-10', 30000, { categoryId: 'cat_media' }));
   s.transactions.push(tx('deposit', '2026-02-10', 50000, { accountId: 'acc_food' }));
   s.transactions.push(tx('spend', '2026-02-28', 50000, { accountId: 'acc_food' }));
   s.transactions.push(tx('spend', '2026-03-31', 1000, { accountId: 'acc_subs' })); // correction only
@@ -115,5 +115,5 @@ test('a month with only a correction entry is not a budget month; fully spent pa
   assert.equal(r.kpis.months, 2);
   const t = texts(r);
   assert.doesNotMatch(t, /najtańszy: Marzec/);
-  assert.doesNotMatch(t, /„Żarcie” kończy rok blisko zera/);
+  assert.doesNotMatch(t, /„Jedzenie” kończy rok blisko zera/);
 });

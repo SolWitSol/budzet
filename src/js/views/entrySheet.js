@@ -1,12 +1,13 @@
 import { h, openDialog, toast } from '../ui/dom.js';
 import { formatMoney } from '../core/money.js';
 import { todayISO, isValidDate, formatDate, monthKey } from '../core/dates.js';
-import { cleanTransaction, validateTransaction, newId, SPECIAL_TARGETS, isSpecialTarget } from '../core/model.js';
+import { cleanTransaction, entryProblem, newId, SPECIAL_TARGETS, isSpecialTarget } from '../core/model.js';
 import { accountBalances, accountStatus, monthStats, limitStatus } from '../core/calc.js';
 import { makeRecurring } from '../core/recurring.js';
 import { keypadPress, displayAmount, keypadCents } from '../core/keypad.js';
 import { update, getState } from '../store.js';
 import { getPref } from '../prefs.js';
+import { setPaid, isPaid } from '../core/subs.js';
 
 // Bottom sheet for one entry: tap a tile → type the amount on a big keypad → Zapisz.
 
@@ -63,7 +64,10 @@ function describe(state, kind, target, date) {
 
 export function openEntrySheet({ kind, target }) {
   const state = getState();
-  const v = { amount: '', date: todayISO(), note: '', repeat: false, showDate: false, showNote: false };
+  const parent = kind === 'spend' ? state.accounts.find((a) => a.id === target) : kind === 'expense' ? state.categories.find((c) => c.id === target) : null;
+  const subs = parent?.subs || [];
+  const needsNote = kind === 'expense' && parent?.special === 'outside';
+  const v = { amount: '', date: todayISO(), note: '', subId: parent?.defaultSub || '', repeat: false, showDate: false, showNote: false };
   const info = describe(state, kind, target, () => (isValidDate(v.date) ? v.date : todayISO()));
 
   openDialog({
@@ -76,12 +80,19 @@ export function openEntrySheet({ kind, target }) {
       const errEl = h('p', { class: 'form-error', id: 'sheet-error', role: 'alert' });
       const saveBtn = h('button', { type: 'submit', class: 'btn btn--primary sheet__save', id: 'sheet-save', disabled: true }, 'Zapisz');
       const dateInput = h('input', { type: 'date', id: 'sheet-date', value: v.date, oninput: (e) => { v.date = e.target.value; refresh(); } });
-      const noteInput = h('input', { type: 'text', id: 'sheet-note', maxlength: 200, placeholder: 'Opis (opcjonalnie)', autocomplete: 'off', oninput: (e) => { v.note = e.target.value; } });
+      const noteInput = h('input', { type: 'text', id: 'sheet-note', maxlength: 200, placeholder: needsNote ? 'Opis (obowiązkowy)' : 'Opis (opcjonalnie)', required: needsNote, 'aria-required': needsNote ? 'true' : null, autocomplete: 'off', oninput: (e) => { v.note = e.target.value; } });
       const dateBox = h('div', { class: 'sheet__extra', hidden: true }, h('label', { class: 'sr-only', for: 'sheet-date' }, 'Data'), dateInput);
-      const noteBox = h('div', { class: 'sheet__extra', hidden: true }, h('label', { class: 'sr-only', for: 'sheet-note' }, 'Opis'), noteInput);
+      const noteBox = h('div', { class: 'sheet__extra', hidden: !needsNote }, h('label', { class: 'sr-only', for: 'sheet-note' }, 'Opis'), noteInput);
       const dateBtn = h('button', { type: 'button', class: 'chipbtn', id: 'sheet-date-btn', onclick: () => { dateBox.hidden = !dateBox.hidden; if (!dateBox.hidden) dateInput.focus(); } });
-      const noteBtn = h('button', { type: 'button', class: 'chipbtn', id: 'sheet-note-btn', onclick: () => { noteBox.hidden = !noteBox.hidden; if (!noteBox.hidden) noteInput.focus(); } }, '＋ Opis');
+      const noteBtn = h('button', { type: 'button', class: 'chipbtn', id: 'sheet-note-btn', hidden: needsNote, onclick: () => { noteBox.hidden = !noteBox.hidden; if (!noteBox.hidden) noteInput.focus(); } }, '＋ Opis');
       const repeat = h('input', { type: 'checkbox', id: 'sheet-repeat', onchange: (e) => { v.repeat = e.target.checked; } });
+
+      const subRow = subs.length ? h('div', { class: 'subchips', role: 'group', 'aria-label': 'Podkategoria', id: 'sheet-subs' }) : null;
+      const drawSubs = () => subRow?.replaceChildren(...subs.map((x) => h('button', {
+        type: 'button', class: 'subchip', 'data-sub': x.id, 'aria-pressed': v.subId === x.id ? 'true' : 'false',
+        onclick: () => { v.subId = v.subId === x.id ? '' : x.id; drawSubs(); },
+      }, x.name)));
+      drawSubs();
 
       function refresh() {
         const cents = keypadCents(v.amount);
@@ -102,6 +113,7 @@ export function openEntrySheet({ kind, target }) {
         h('div', { class: 'sheet__head' },
           h('span', { class: 'sheet__dot', 'aria-hidden': 'true' }),
           h('div', { class: 'sheet__titles' }, h('strong', { class: 'sheet__title' }, info.title), infoEl)),
+        subRow,
         amountEl, warnEl,
         h('div', { class: 'keypad', role: 'group', 'aria-label': 'Klawiatura kwoty' },
           KEYS.map((k) => h('button', { type: 'button', class: `key${k === 'back' ? ' key--back' : ''}`, 'data-key': k, 'aria-label': k === 'back' ? 'Usuń cyfrę' : k === ',' ? 'Przecinek' : k, onclick: () => press(k) }, KEY_LABEL[k] || k))),
@@ -117,22 +129,29 @@ export function openEntrySheet({ kind, target }) {
           person: kind === 'income' ? target : undefined,
           accountId: kind === 'spend' || kind === 'deposit' ? target : undefined,
           categoryId: kind === 'expense' ? target : undefined,
+          subId: v.subId || undefined,
           by: getPref('me'), at: Date.now(),
         });
-        const problem = validateTransaction(tx, getState());
-        if (problem) { errEl.textContent = problem; return; }
+        const problem = entryProblem(tx, getState());
+        if (problem) { errEl.textContent = problem; if (needsNote) noteInput.focus(); return; }
+        // Saving an expense in a tracked category marks that item as paid for the month (undone together with the entry).
+        const markPaid = kind === 'expense' && parent && !parent.special && parent.track !== false && (!subs.length || Boolean(v.subId));
+        const paidMonth = monthKey(v.date);
+        const wasPaid = markPaid && isPaid(getState(), paidMonth, target, v.subId || '');
         const recurringId = v.repeat ? newId('rec') : null;
         const warning = info.after(cents);
         update((s) => {
           s.transactions.push(tx);
+          if (markPaid) setPaid(s, paidMonth, target, v.subId || '', true);
           if (recurringId) s.recurring.push(makeRecurring(tx, recurringId));
         });
         close();
         const sign = kind === 'income' ? '+' : '−';
-        toast(`Zapisano: ${info.title} ${sign}${formatMoney(cents)}${recurringId ? ' · co miesiąc' : ''}${warning ? ` ${warning.text}` : ''}`, warning?.level === 'bad' ? 'error' : 'success', {
+        toast(`Zapisano: ${info.title}${v.subId ? ` › ${subs.find((x) => x.id === v.subId)?.name}` : ''} ${sign}${formatMoney(cents)}${recurringId ? ' · co miesiąc' : ''}${warning ? ` ${warning.text}` : ''}`, warning?.level === 'bad' ? 'error' : 'success', {
           label: 'Cofnij',
           onclick: () => update((s) => {
             s.transactions = s.transactions.filter((t) => t.id !== tx.id);
+            if (markPaid && !wasPaid) setPaid(s, paidMonth, target, v.subId || '', false);
             if (recurringId) s.recurring = s.recurring.filter((r) => r.id !== recurringId);
           }),
         });

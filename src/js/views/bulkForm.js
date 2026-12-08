@@ -16,7 +16,7 @@ export function bulkForm() {
   const state = getState();
   const groups = [
     { title: 'Przychody', kind: 'income', items: PEOPLE.map((p) => ({ target: p, label: p })) },
-    { title: 'Wydatki stałe', kind: 'expense', items: activeCategories(state).map((c) => ({ target: c.id, label: c.name })) },
+    { title: 'Wydatki stałe', kind: 'expense', items: activeCategories(state).filter((c) => !c.special).map((c) => ({ target: c.id, label: c.name })) },
     { title: 'Wpłaty na konta wirtualne', kind: 'deposit', items: [...activeAccounts(state).map((a) => ({ target: a.id, label: a.name, color: a.color })), ...Object.entries(SPECIAL_TARGETS).map(([id, t]) => ({ target: id, label: t.name, color: t.color }))] },
     { title: 'Wydatki z kont wirtualnych', kind: 'spend', items: activeAccounts(state).map((a) => ({ target: a.id, label: a.name, color: a.color })) },
   ].filter((g) => g.items.length);

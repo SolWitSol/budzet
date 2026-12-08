@@ -39,7 +39,7 @@ export function newAccountDialog({ onAdded = null } = {}) {
         const problem = validateAccountInput(value, getState());
         if (problem) { err.textContent = problem; return; }
         const id = newId('acc');
-        update((s) => { s.accounts.push({ id, archived: false, ...value }); });
+        update((s) => { s.accounts.push({ id, archived: false, deleted: false, subs: [], defaultSub: null, ...value }); });
         toast(`Dodano konto „${value.name}”.`, 'success');
         close();
         if (onAdded) onAdded(id);
@@ -71,7 +71,7 @@ export function newCategoryDialog({ onAdded = null } = {}) {
         const problem = validateCategoryInput({ name }, getState()) || (limit.ok ? null : `Limit: ${limit.error}`);
         if (problem) { err.textContent = problem; return; }
         const id = newId('cat');
-        update((s) => { s.categories.push({ id, name, loan: data.get('loan') === 'on', archived: false, color: String(data.get('color')), limit: limit.value || 0 }); });
+        update((s) => { s.categories.push({ id, name, loan: data.get('loan') === 'on', archived: false, track: true, special: null, subs: [], defaultSub: null, color: String(data.get('color')), limit: limit.value || 0 }); });
         toast(`Dodano kategorię „${name}”.`, 'success');
         close();
         if (onAdded) onAdded(id);

@@ -31,15 +31,20 @@ export function renderStats(ctx) {
     { name: 'Oszczędności', color: C.savings, values: positions.map((p) => (p && p.hasSnapshot ? p.savings : null)) },
   ];
 
-  const expenseItems = [
-    ...[...totals.byCategory].map(([id, v]) => ({ label: state.categories.find((c) => c.id === id)?.name ?? '?', value: v, color: C.category })),
-    ...[...totals.spendByAccount].map(([id, v]) => { const a = targetInfo(state, id); return { label: a.name, value: v, color: a.color ?? C.category }; }),
-  ];
+  const detail = ui.stats.detail === true; // "Szczegółowo" = by sub-category, "Ogólnie" = by account / category
+  const expenseItems = detail
+    ? [...totals.bySub].map(([key, v]) => { const d = describeKey(state, key); return { label: d.label, value: v, color: d.color }; })
+    : [
+      ...[...totals.byCategory].map(([id, v]) => { const c = state.categories.find((x) => x.id === id); return { label: c?.name ?? '?', value: v, color: c?.color ?? C.category }; }),
+      ...[...totals.spendByAccount].map(([id, v]) => { const a = targetInfo(state, id); return { label: a.name, value: v, color: a.color ?? C.category }; }),
+    ];
   const depositItems = [...totals.depositsByAccount].map(([id, v]) => { const a = targetInfo(state, id); return { label: a.name, value: v, color: a.color ?? C.category }; });
 
   return h('div', { class: 'stack' },
     h('div', { class: 'filters' }, h('label', { for: 'stats-year' }, 'Rok'),
       select(years.map((y) => [String(y), String(y)]), String(year), { id: 'stats-year', onchange: (e) => { ui.stats.year = Number(e.target.value); rerender(); } })),
+    h('div', { class: 'stats-toggle', role: 'group', 'aria-label': 'Podział wydatków' },
+      [[false, 'Ogólnie'], [true, 'Szczegółowo']].map(([val, label]) => h('button', { type: 'button', class: `chipbtn${detail === val ? ' is-active' : ''}`, id: `stats-${val ? 'detail' : 'general'}`, 'aria-pressed': detail === val ? 'true' : 'false', onclick: () => { ui.stats.detail = val; rerender(); } }, label))),
     section(`Rok ${year} w liczbach`,
       h('div', { class: 'kpi-grid' },
         kpi('Przychody', totals.income, { hint: `Adam ${formatMoney(totals.incomeAdam)} · Ada ${formatMoney(totals.incomeAda)}` }),
@@ -61,12 +66,23 @@ export function renderStats(ctx) {
       section(null, hBarChart({ title: 'Wpłaty na konta wirtualne', items: depositItems, fmt: formatMoney })),
       section(null, lineChart({ title: 'Salda kont wirtualnych na koniec miesiąca', labels, series: accountSeries, fmt: formatMoney })),
       section(null, lineChart({ title: 'Oszczędności i wszystkie pieniądze (miesiące z wpisanymi saldami)', labels, series: posSeries, fmt: formatMoney }))),
-    section('Ile wydajemy na poszczególne rzeczy – miesiąc po miesiącu', spendingTable(state, months, totals)));
+    section(`Ile wydajemy na poszczególne rzeczy – miesiąc po miesiącu (${detail ? 'szczegółowo' : 'ogólnie'})`, spendingTable(state, months, totals, detail)));
 }
 
 /** Rows: each fixed category and each virtual account (purchases paid from it); columns: months. */
-function spendingTable(state, months, totals) {
-  const rows = [
+/** 'parentId/subId' → readable label ("Auto › Paliwo") and the parent's color. */
+function describeKey(state, key) {
+  const [parentId, subId] = key.split('/');
+  const account = state.accounts.find((a) => a.id === parentId);
+  const parent = account || state.categories.find((c) => c.id === parentId);
+  const name = account ? targetInfo(state, parentId).name : parent?.name ?? '?';
+  const subName = subId ? parent?.subs?.find((x) => x.id === subId)?.name : null;
+  const label = subName ? `${name} › ${subName}` : parent?.subs?.length ? `${name} › bez podkategorii` : name;
+  return { label, color: parent?.color ?? C.category };
+}
+
+function spendingTable(state, months, totals, detail = false) {
+  const rows = detail ? [...totals.bySub].map(([key, total]) => ({ ...describeKey(state, key), values: months.map((m) => m.bySub.get(key) || 0), total })).sort((a, b) => b.total - a.total) : [
     ...state.accounts.filter((a) => totals.spendByAccount.get(a.id)).map((a) => ({ label: targetInfo(state, a.id).name, color: a.color, values: months.map((m) => m.spendByAccount.get(a.id) || 0), total: totals.spendByAccount.get(a.id) })),
     ...state.categories.filter((c) => totals.byCategory.get(c.id)).map((c) => ({ label: c.name, values: months.map((m) => m.byCategory.get(c.id) || 0), total: totals.byCategory.get(c.id) })),
   ].sort((a, b) => b.total - a.total);

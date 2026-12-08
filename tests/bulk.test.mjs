@@ -9,13 +9,13 @@ const rows = (o) => Object.entries(o).map(([key, text]) => { const [kind, target
 test('bulk entry: only filled fields become entries, of the right type and target', () => {
   const s = createDefaultState();
   const r = buildBulkTransactions(s, { date: '2026-12-08', note: 'grudzień', rows: rows({
-    'income:Adam': '9 795,95', 'income:Ada': '', 'expense:cat_rent': '738,95', 'expense:cat_zus': '0',
+    'income:Adam': '9 795,95', 'income:Ada': '', 'expense:cat_media': '738,95', 'expense:cat_outside': '0',
     'deposit:acc_car': '500', 'deposit:acc_food': ' ', 'spend:acc_car': '120,50',
   }) });
   assert.deepEqual(r.errors, {});
   assert.equal(r.txs.length, 4);
   assert.deepEqual(r.txs.map((t) => [t.type, t.person || t.categoryId || t.accountId, t.amount]), [
-    ['income', 'Adam', 979595], ['expense', 'cat_rent', 73895], ['deposit', 'acc_car', 50000], ['spend', 'acc_car', 12050]]);
+    ['income', 'Adam', 979595], ['expense', 'cat_media', 73895], ['deposit', 'acc_car', 50000], ['spend', 'acc_car', 12050]]);
   assert.ok(r.txs.every((t) => t.date === '2026-12-08' && t.note === 'grudzień'));
   s.transactions.push(...r.txs);
   const m = monthStats(s, '2026-12');
@@ -35,5 +35,5 @@ test('bulk entry: any invalid field blocks the whole save and is reported per fi
 });
 
 test('pending delta: income adds, fixed and deposits subtract, purchases from accounts do not change it', () => {
-  assert.equal(pendingDelta(rows({ 'income:Adam': '1000', 'income:Ada': '500', 'expense:cat_rent': '300', 'deposit:acc_car': '200', 'spend:acc_car': '999', 'deposit:acc_food': 'x' })), 100000);
+  assert.equal(pendingDelta(rows({ 'income:Adam': '1000', 'income:Ada': '500', 'expense:cat_media': '300', 'deposit:acc_car': '200', 'spend:acc_car': '999', 'deposit:acc_food': 'x' })), 100000);
 });

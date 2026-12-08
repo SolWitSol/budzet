@@ -54,3 +54,11 @@
 - 2026-12-08: Szybki wpis na pulpicie = wszystkie pola naraz (`views/bulkForm.js`, `core/bulk.js`).
 - 2026-12-08: Arkusz, do rozdysponowania, faktyczne wydatki na rzeczy; usunięto przełącznik wliczania zakupów z kont.
 - 2026-12-08: import danych 2026 z arkusza (osobny plik JSON), nowy ciemny motyw (granat + neon), próg 0 = bez ostrzeżenia.
+
+## Podkategorie, kolejność, zapłacone (grudzień 2026)
+- Konta i kategorie mają `subs: [{id,name}]` i opcjonalną `defaultSub` (tylko podpowiedź w klawiaturze). Wpis `spend`/`expense` ma opcjonalne `subId`. Usunięcie podkategorii zostawia wpisy bez podkategorii.
+- Domyślnie: Auto (Paliwo★, Naprawy, Części, Ubezpieczenie), konto JDG (ZUS, Księgowość), kategorie Kredyty (4 raty) i Media (Czynsz, Prąd, Play), Nadpłata, „Poza budżetem” (`special: 'outside'`, osobny kafelek, opis obowiązkowy tylko przy wpisie z aplikacji – `entryProblem`). „Żarcie” → „Jedzenie”.
+- Migracja `settings.migrations.subcategories` (jednorazowa, te same id na każdym telefonie): stare osobne wydatki stałe trafiają do podkategorii; stary ZUS/księgowość staje się wpłatą + wydatkiem na JDG (ta sama kwota i dzień – „do rozdysponowania” bez zmian).
+- Kolejność: pole `order` na kontach i kategoriach (strzałki ↑↓ w „Konta i kategorie”), sortowanie po scaleniu urządzeń. Podkategorie: kolejność w tablicy.
+- `state.paid`: `{ 'RRRR-MM|kategoria|podkategoria': true }` – oznaczenia „zapłacone” per miesiąc (strona „Stałe wydatki”, kropka na kafelkach, licznik na starcie). Zapisanie wydatku w podkategorii oznacza ją jako zapłaconą. Kategoria ma flagę `track` (Nadpłata i Poza budżetem: nie).
+- Statystyki: przełącznik Ogólnie / Szczegółowo (`bySub`). Kolor: palety + dowolny (`<input type=color>`).

@@ -390,28 +390,36 @@ function newId(prefix) {
 }
 
 const DEFAULT_ACCOUNTS = [
-  ['acc_food', 'Żarcie', 'own', '#22d3ee'], // a separate physical account
+  ['acc_food', 'Jedzenie', 'own', '#22d3ee'], // a separate physical account
   ['acc_health', 'Zdrowie', 'oko', '#2dd4bf'],
   ['acc_dates', 'Randki', 'oko', '#f472b6'],
   ['acc_car', 'Auto', 'oko', '#fb923c'],
+  ['acc_jdg', 'JDG', 'oko', '#4ade80'],
   ['acc_subs', 'Subskrypcje', 'own', '#a78bfa'],
   ['acc_free_adam', 'Wolne środki Adam', 'own', '#60a5fa'],
   ['acc_free_ada', 'Wolne środki Ada', 'own', '#facc15'],
 ];
 
+// Sub-categories (podkategorie) of accounts and categories: [id, name]
+const DEFAULT_SUBS = {
+  acc_car: [['sub_car_fuel', 'Paliwo'], ['sub_car_repair', 'Naprawy'], ['sub_car_parts', 'Części'], ['sub_car_insurance', 'Ubezpieczenie']],
+  acc_jdg: [['sub_jdg_zus', 'ZUS'], ['sub_jdg_accounting', 'Księgowość']],
+  cat_loans: [['sub_loan_adam', 'Rata Adam'], ['sub_loan_ada', 'Rata Ada'], ['sub_loan_medlinker', 'Rata Medlinker'], ['sub_loan_dacia', 'Rata Dacia']],
+  cat_media: [['sub_rent', 'Czynsz'], ['sub_power', 'Prąd'], ['sub_play', 'Play']],
+};
+const DEFAULT_SUB_CHOICE = { acc_car: 'sub_car_fuel' };
+const makeSubs = (id) => (DEFAULT_SUBS[id] || []).map(([sid, name]) => ({ id: sid, name }));
+
+// id, name, loan, color, tracksPaid, special
 const DEFAULT_CATEGORIES = [
-  ['cat_loan_adam', 'Rata Adam', true, '#f43f5e'],
-  ['cat_loan_ada', 'Rata Ada', true, '#fb7185'],
-  ['cat_loan_medlinker', 'Rata Medlinker', true, '#e879f9'],
-  ['cat_loan_dacia', 'Rata Dacia', true, '#c084fc'],
-  ['cat_power', 'Prąd', false, '#fde047'],
-  ['cat_rent', 'Czynsz', false, '#38bdf8'],
-  ['cat_zus', 'ZUS', false, '#818cf8'],
-  ['cat_accounting', 'Księgowość', false, '#5eead4'],
-  ['cat_play', 'PLAY', false, '#a3e635'],
-  ['cat_overpay', 'Nadpłata', false, '#fdba74'],
-  ['cat_outside', 'Poza budżetem', false, '#94a3b8'],
+  ['cat_loans', 'Kredyty', true, '#f43f5e', true, null],
+  ['cat_media', 'Media', false, '#38bdf8', true, null],
+  ['cat_overpay', 'Nadpłata', false, '#fdba74', false, null],
+  ['cat_outside', 'Poza budżetem', false, '#94a3b8', false, 'outside'],
 ];
+const makeCategory = ([id, name, loan, color, track, special]) => ({
+  id, name, loan, color, limit: 0, archived: false, track, special, subs: makeSubs(id), defaultSub: DEFAULT_SUB_CHOICE[id] || null,
+});
 
 /** Colors offered for accounts and categories (bright enough on both the dark and the light theme). */
 const PALETTE = [
@@ -427,8 +435,10 @@ function createDefaultState() {
     savedAt: null,
     accounts: DEFAULT_ACCOUNTS.map(([id, name, location, color]) => ({
       id, name, location, color, opening: 0, threshold: DEFAULT_THRESHOLD, archived: false, deleted: false,
+      subs: makeSubs(id), defaultSub: DEFAULT_SUB_CHOICE[id] || null,
     })),
-    categories: DEFAULT_CATEGORIES.map(([id, name, loan, color]) => ({ id, name, loan, color, limit: 0, archived: false })),
+    categories: DEFAULT_CATEGORIES.map(makeCategory),
+    paid: {},
     transactions: [],
     recurring: [],
     snapshots: [],
@@ -436,7 +446,7 @@ function createDefaultState() {
       USD: { mode: 'auto', manual: null, fetched: null, fetchedDate: null },
       EUR: { mode: 'auto', manual: null, fetched: null, fetchedDate: null },
     },
-    settings: { migrations: { ownAccounts: true } },
+    settings: { migrations: { ownAccounts: true, subcategories: true } },
   };
 }
 
@@ -466,6 +476,10 @@ function validateTransaction(tx, state) {
   }
   if (!isInt(tx.amount) || tx.amount <= 0) return 'Kwota musi być większa od zera.';
   const categoryIds = new Set(state.categories.map((c) => c.id));
+  if (tx.subId !== undefined && tx.subId !== null) {
+    const parent = tx.type === 'spend' ? state.accounts.find((a) => a.id === tx.accountId) : tx.type === 'expense' ? state.categories.find((c) => c.id === tx.categoryId) : null;
+    if (!parent || !(parent.subs || []).some((x) => x.id === tx.subId)) return 'Nieprawidłowa podkategoria.';
+  }
   switch (tx.type) {
     case 'income':
       if (!PEOPLE.includes(tx.person)) return 'Wybierz, czyj to przychód.';
@@ -488,14 +502,25 @@ function validateTransaction(tx, state) {
   return null;
 }
 
+/** Extra rules for entries typed by the user (not applied when loading old data): "Poza budżetem" needs a description. */
+function entryProblem(tx, state) {
+  const base = validateTransaction(tx, state);
+  if (base) return base;
+  const cat = tx.type === 'expense' ? state.categories.find((c) => c.id === tx.categoryId) : null;
+  if (cat?.special === 'outside' && !String(tx.note || '').trim()) return 'Przy wydatku poza budżetem opis jest obowiązkowy.';
+  return null;
+}
+
 /** Keeps only the fields relevant for the transaction type, so stale ids never leak into calculations. */
 function cleanTransaction(tx) {
   const base = { id: tx.id, type: tx.type, date: tx.date, amount: tx.amount, note: (tx.note || '').trim() };
   if (PEOPLE.includes(tx.by)) base.by = tx.by; // who added the entry
   if (isInt(tx.at) && tx.at > 0) base.at = tx.at; // when (ms since 1970), for the "latest entries" list
   if (tx.type === 'income') return { ...base, person: tx.person };
-  if (tx.type === 'deposit' || tx.type === 'spend' || tx.type === SET_BALANCE) return { ...base, accountId: tx.accountId };
-  if (tx.type === 'expense') return { ...base, categoryId: tx.categoryId };
+  const subId = typeof tx.subId === 'string' && tx.subId ? { subId: tx.subId } : {};
+  if (tx.type === 'spend') return { ...base, accountId: tx.accountId, ...subId };
+  if (tx.type === 'deposit' || tx.type === SET_BALANCE) return { ...base, accountId: tx.accountId };
+  if (tx.type === 'expense') return { ...base, categoryId: tx.categoryId, ...subId };
   return { ...base, accountId: tx.accountId, toAccountId: tx.toAccountId };
 }
 
@@ -517,6 +542,8 @@ function normalizeState(input) {
       id: a.id, name: a.name.trim(), location: a.location,
       color: typeof a.color === 'string' && /^#[0-9a-f]{6}$/i.test(a.color) ? a.color : ACCOUNT_COLORS[i % ACCOUNT_COLORS.length],
       opening: a.opening, threshold: a.threshold, archived: a.archived === true, deleted: a.deleted === true,
+      ...normalizeSubs(a),
+      ...(isInt(a.order) ? { order: a.order } : {}),
     };
   });
   if (!Array.isArray(input.categories)) fail('Brak listy kategorii.');
@@ -526,8 +553,14 @@ function normalizeState(input) {
       id: c.id, name: c.name.trim(), loan: c.loan === true, archived: c.archived === true,
       color: typeof c.color === 'string' && HEX_RE.test(c.color) ? c.color : PALETTE[(i + 3) % PALETTE.length],
       limit: isInt(c.limit) && c.limit > 0 ? c.limit : 0, // monthly limit in grosze, 0 = none
+      track: c.track !== false, // whether "paid / not paid" is tracked for it every month
+      special: c.special === 'outside' || c.id === 'cat_outside' ? 'outside' : null,
+      ...normalizeSubs(c),
+      ...(isInt(c.order) ? { order: c.order } : {}),
     };
   });
+  s.accounts = sortByOrder(s.accounts);
+  s.categories = sortByOrder(s.categories);
   const ids = [...s.accounts.map((a) => a.id), ...s.categories.map((c) => c.id)];
   if (new Set(ids).size !== ids.length) fail('Zduplikowane identyfikatory kont lub kategorii.');
 
@@ -543,6 +576,7 @@ function normalizeState(input) {
   });
 
   s.recurring = normalizeRecurring(input.recurring, s);
+  s.paid = normalizePaid(input.paid);
 
   if (!Array.isArray(input.snapshots)) fail('Brak listy sald.');
   const months = new Set();
@@ -577,6 +611,27 @@ function normalizeState(input) {
   return s;
 }
 
+function normalizeSubs(parent) {
+  const seen = new Set();
+  const subs = (Array.isArray(parent.subs) ? parent.subs : []).filter((x) => x && isNonEmptyString(x.id, 100) && isNonEmptyString(x.name, 40) && !seen.has(x.id) && seen.add(x.id))
+    .map((x) => ({ id: x.id, name: x.name.trim() }));
+  return { subs, defaultSub: subs.some((x) => x.id === parent.defaultSub) ? parent.defaultSub : null };
+}
+
+/** Items carry an `order` number once the user rearranged them; sorting by it keeps the order after merging devices. */
+function sortByOrder(list) {
+  return list.map((x, i) => [x, i]).sort(([a, i], [b, j]) => (a.order ?? i) - (b.order ?? j) || i - j).map(([x]) => x);
+}
+
+/** "Paid" marks: { 'YYYY-MM|categoryId|subId?': true } */
+function normalizePaid(input) {
+  const out = {};
+  if (input && typeof input === 'object' && !Array.isArray(input)) {
+    for (const [k, v] of Object.entries(input)) if (v === true && /^\d{4}-\d{2}\|/.test(k) && k.length < 220) out[k] = true;
+  }
+  return out;
+}
+
 /**
  * One-time fixes of older data, remembered in settings.migrations so they never run twice
  * (and never undo a change the user made later).
@@ -590,7 +645,70 @@ function migrate(state, settings) {
     }
     done.ownAccounts = true;
   }
+  if (!done.subcategories) {
+    migrateSubcategories(state);
+    done.subcategories = true;
+  }
   return { migrations: done };
+}
+
+/**
+ * Sub-categories: the old flat fixed expenses become sub-categories of "Kredyty" and "Media", ZUS and księgowość become
+ * sub-categories of the new account "JDG", "Żarcie" is renamed "Jedzenie", "Poza budżetem" becomes a special item.
+ * Nothing is lost: entries are re-pointed, and an old ZUS/księgowość expense becomes a deposit + spend pair on JDG
+ * (same amount, same day), so "do rozdysponowania" stays exactly as it was.
+ */
+function migrateSubcategories(state) {
+  const food = state.accounts.find((a) => a.id === 'acc_food');
+  if (food && food.name === 'Żarcie') food.name = 'Jedzenie';
+  const car = state.accounts.find((a) => a.id === 'acc_car');
+  if (car && !car.subs.length) Object.assign(car, { subs: makeSubs('acc_car'), defaultSub: DEFAULT_SUB_CHOICE.acc_car });
+  let jdg = state.accounts.find((a) => a.id === 'acc_jdg');
+  const jdgNeeded = state.categories.some((c) => ['cat_zus', 'cat_accounting'].includes(c.id));
+  if (!jdg && (jdgNeeded || !state.accounts.some((a) => !a.deleted && a.name.toLowerCase() === 'jdg'))) {
+    const clash = state.accounts.some((a) => a.name.toLowerCase() === 'jdg');
+    jdg = { id: 'acc_jdg', name: clash ? 'JDG (firma)' : 'JDG', location: 'oko', color: '#4ade80', opening: 0, threshold: DEFAULT_THRESHOLD, archived: false, deleted: false, subs: makeSubs('acc_jdg'), defaultSub: null };
+    const at = state.accounts.findIndex((a) => a.id === 'acc_car');
+    state.accounts.splice(at >= 0 ? at + 1 : state.accounts.length, 0, jdg);
+  }
+  const groups = { cat_loans: ['Kredyty', true, '#f43f5e'], cat_media: ['Media', false, '#38bdf8'] };
+  const MAP = {
+    cat_loan_adam: ['cat_loans', 'sub_loan_adam'], cat_loan_ada: ['cat_loans', 'sub_loan_ada'], cat_loan_medlinker: ['cat_loans', 'sub_loan_medlinker'], cat_loan_dacia: ['cat_loans', 'sub_loan_dacia'],
+    cat_rent: ['cat_media', 'sub_rent'], cat_power: ['cat_media', 'sub_power'], cat_play: ['cat_media', 'sub_play'],
+  };
+  const old = state.categories.filter((c) => Object.hasOwn(MAP, c.id));
+  for (const gid of Object.keys(groups)) {
+    if (!old.some((c) => MAP[c.id][0] === gid) || state.categories.some((c) => c.id === gid)) continue;
+    const [name, loan, color] = groups[gid];
+    const limit = old.filter((c) => MAP[c.id][0] === gid).reduce((sum, c) => sum + c.limit, 0);
+    const at = state.categories.findIndex((c) => old.includes(c) && MAP[c.id][0] === gid);
+    state.categories.splice(at, 0, { ...makeCategory([gid, name, loan, color, true, null]), limit });
+  }
+  const repoint = (t) => {
+    const m = MAP[t.categoryId];
+    if (m && t.type === 'expense') { t.categoryId = m[0]; t.subId = m[1]; }
+  };
+  state.transactions.forEach(repoint);
+  state.recurring.forEach(repoint);
+  const jdgSub = { cat_zus: 'sub_jdg_zus', cat_accounting: 'sub_jdg_accounting' };
+  if (jdg) {
+    const extra = [];
+    for (const t of state.transactions) {
+      if (t.type !== 'expense' || !Object.hasOwn(jdgSub, t.categoryId)) continue;
+      const amount = t.amount;
+      extra.push({ id: `${t.id}~dep`, type: 'deposit', date: t.date, amount, note: '', accountId: jdg.id, ...(t.by ? { by: t.by } : {}), ...(t.at ? { at: t.at } : {}) });
+      Object.assign(t, { type: 'spend', accountId: jdg.id, subId: jdgSub[t.categoryId] });
+      delete t.categoryId;
+    }
+    state.transactions.push(...extra);
+    for (const r of state.recurring) {
+      if (r.type === 'expense' && Object.hasOwn(jdgSub, r.categoryId)) { Object.assign(r, { type: 'spend', accountId: jdg.id, subId: jdgSub[r.categoryId] }); delete r.categoryId; }
+    }
+  }
+  const gone = new Set([...old.map((c) => c.id), ...Object.keys(jdgSub)]);
+  state.categories = state.categories.filter((c) => !gone.has(c.id) || (!jdg && Object.hasOwn(jdgSub, c.id)));
+  for (const c of state.categories) if (c.id === 'cat_overpay') c.track = false;
+  if (!state.categories.some((c) => c.id === 'cat_outside')) state.categories.push(makeCategory(DEFAULT_CATEGORIES[3]));
 }
 
 /** Standing monthly entries. Broken items are dropped instead of failing the whole file. */
@@ -658,7 +776,7 @@ function nextColor(state) {
 }
 const nextAccountColor = nextColor;
 
-return { SCHEMA_VERSION, LOCATIONS, isPhysical, SPECIAL_TARGETS, isSpecialTarget, targetInfo, TX_TYPES, SET_BALANCE, SET_BALANCE_LABEL, PEOPLE, CURRENCIES, SNAPSHOT_FIELDS, DEFAULT_THRESHOLD, newId, PALETTE, ACCOUNT_COLORS, createDefaultState, validateTransaction, cleanTransaction, normalizeState, validateAccountInput, validateCategoryInput, accountUsage, categoryUsage, canDeleteAccount, canDeleteCategory, nextColor, nextAccountColor };
+return { SCHEMA_VERSION, LOCATIONS, isPhysical, SPECIAL_TARGETS, isSpecialTarget, targetInfo, TX_TYPES, SET_BALANCE, SET_BALANCE_LABEL, PEOPLE, CURRENCIES, SNAPSHOT_FIELDS, DEFAULT_THRESHOLD, newId, PALETTE, ACCOUNT_COLORS, createDefaultState, validateTransaction, entryProblem, cleanTransaction, normalizeState, sortByOrder, validateAccountInput, validateCategoryInput, accountUsage, categoryUsage, canDeleteAccount, canDeleteCategory, nextColor, nextAccountColor };
 })();
 
 // ---- core/recurring.js ----
@@ -719,9 +837,10 @@ function applyRecurring(state, today, nowMs = Date.now()) {
 
 function describeRecurring(state, r) {
   const name = (list, id) => state[list].find((x) => x.id === id)?.name ?? '?';
-  if (r.type === 'expense') return name('categories', r.categoryId);
+  const subName = (list, id) => { const n = r.subId ? state[list].find((x) => x.id === id)?.subs?.find((x) => x.id === r.subId)?.name : null; return n ? ` › ${n}` : ''; };
+  if (r.type === 'expense') return `${name('categories', r.categoryId)}${subName('categories', r.categoryId)}`;
   if (r.type === 'income') return `Przychód ${r.person}`;
-  return `${r.type === 'deposit' ? 'Wpłata → ' : ''}${name('accounts', r.accountId)}`;
+  return `${r.type === 'deposit' ? 'Wpłata → ' : ''}${name('accounts', r.accountId)}${r.type === 'spend' ? subName('accounts', r.accountId) : ''}`;
 }
 
 return { recurringTxId, makeRecurring, dueRecurring, applyRecurring, describeRecurring };
@@ -1226,6 +1345,7 @@ function monthStats(state, key) {
     month: key, income: 0, incomeByPerson: { Adam: 0, Ada: 0 }, deposits: 0, fixed: 0, loans: 0,
     accountSpend: 0, outflow: 0, left: 0, entries: 0,
     byCategory: new Map(), depositsByAccount: new Map(), spendByAccount: new Map(),
+    bySub: new Map(), // 'accountOrCategoryId/subId' (subId empty = no sub-category), spending only
   };
   const loanIds = new Set(state.categories.filter((c) => c.loan).map((c) => c.id));
   for (const t of state.transactions) {
@@ -1244,11 +1364,13 @@ function monthStats(state, key) {
       case 'spend':
         stats.accountSpend += t.amount;
         inc(stats.spendByAccount, t.accountId, t.amount);
+        inc(stats.bySub, `${t.accountId}/${t.subId || ''}`, t.amount);
         break;
       case 'expense':
         stats.fixed += t.amount;
         if (loanIds.has(t.categoryId)) stats.loans += t.amount;
         inc(stats.byCategory, t.categoryId, t.amount);
+        inc(stats.bySub, `${t.categoryId}/${t.subId || ''}`, t.amount);
         break;
       default:
         break; // transfers move money between accounts, they are not spending
@@ -1330,7 +1452,7 @@ function yearStats(state, year) {
   const months = monthsOfYear(year).map((k) => monthStats(state, k));
   const totals = {
     income: 0, incomeAdam: 0, incomeAda: 0, deposits: 0, fixed: 0, loans: 0, accountSpend: 0, outflow: 0, spending: 0, left: 0,
-    byCategory: new Map(), depositsByAccount: new Map(), spendByAccount: new Map(),
+    byCategory: new Map(), depositsByAccount: new Map(), spendByAccount: new Map(), bySub: new Map(),
   };
   for (const m of months) {
     totals.income += m.income;
@@ -1345,6 +1467,7 @@ function yearStats(state, year) {
     totals.left += m.left;
     for (const [k, v] of m.byCategory) inc(totals.byCategory, k, v);
     for (const [k, v] of m.depositsByAccount) inc(totals.depositsByAccount, k, v);
+    for (const [k, v] of m.bySub) inc(totals.bySub, k, v);
     for (const [k, v] of m.spendByAccount) inc(totals.spendByAccount, k, v);
   }
   return { year, months, totals };
@@ -1427,13 +1550,31 @@ function kpi(label, cents, { hint, tone, big = false, id, kind } = {}) {
     hint ? h('span', { class: 'kpi__hint' }, hint) : null);
 }
 
-/** Row of color swatches (radio buttons) – every account and category can have its own color. */
+/**
+ * Row of color swatches (radio buttons) plus one "any color" swatch that opens the system color picker.
+ * The chosen color is the value of the radio group `name`, so forms read it with FormData as before.
+ */
 function colorPicker({ name = 'color', value, id = 'color' }) {
+  const isPreset = (c) => PALETTE.some((p) => p.toLowerCase() === String(c).toLowerCase());
+  const custom = value && !isPreset(value) ? String(value) : null;
+  const radio = h('input', { type: 'radio', name, value: custom || '#ffffff', checked: Boolean(custom), 'aria-label': 'Własny kolor' });
+  const dot = h('span', { class: `swatch__dot swatch__dot--custom${custom ? ' is-set' : ''}`, style: custom ? `background:${custom}` : '' });
+  const picker = h('input', {
+    type: 'color', class: 'swatch__picker', id: `${id}-custom`, value: custom || '#22d3ee', 'aria-label': 'Wybierz dowolny kolor',
+    oninput: (e) => { radio.value = e.target.value; radio.checked = true; e.target.closest('label').style.setProperty('--sw', e.target.value); dot.style.background = e.target.value; dot.classList.add('is-set'); },
+  });
   return h('fieldset', { class: 'swatches', id },
     h('legend', {}, 'Kolor'),
-    h('div', { class: 'swatches__list' }, PALETTE.map((c, i) => h('label', { class: 'swatch', style: `--sw:${c}`, title: c },
-      h('input', { type: 'radio', name, value: c, checked: c.toLowerCase() === String(value).toLowerCase() || (!value && i === 0), 'aria-label': `Kolor ${i + 1}` }),
-      h('span', { class: 'swatch__dot' })))));
+    h('div', { class: 'swatches__list' },
+      PALETTE.map((c, i) => h('label', { class: 'swatch', style: `--sw:${c}`, title: c },
+        h('input', { type: 'radio', name, value: c, checked: c.toLowerCase() === String(value).toLowerCase() || (!value && i === 0), 'aria-label': `Kolor ${i + 1}` }),
+        h('span', { class: 'swatch__dot' }))),
+      h('label', { class: 'swatch swatch--custom', style: `--sw:${custom || '#ffffff'}`, title: 'Dowolny kolor' }, radio, dot, picker)));
+}
+
+/** Glowing indicator: green when paid, red when not. Never color-only: the row also says it in words. */
+function paidDot(paid) {
+  return h('span', { class: `paid-dot ${paid ? 'is-paid' : 'is-unpaid'}`, 'aria-hidden': 'true' });
 }
 
 /** Thin progress bar in a given color (width = fraction 0..1). */
@@ -1472,7 +1613,7 @@ function chipGroup({ legend, id, name, options, value, onchange, error }) {
     h('p', { class: 'field__error', id: `${id}-err`, role: error ? 'alert' : null }, error || ''));
 }
 
-return { STATUS_LABEL, STATUS_ICON, section, kpi, colorPicker, miniBar, accountCard, activeAccounts, virtualAccounts, physicalAccounts, activeCategories, emptyState, chipGroup };
+return { STATUS_LABEL, STATUS_ICON, section, kpi, colorPicker, paidDot, miniBar, accountCard, activeAccounts, virtualAccounts, physicalAccounts, activeCategories, emptyState, chipGroup };
 })();
 
 // ---- core/accounts.js ----
@@ -1541,7 +1682,7 @@ const { h, field, toast } = __modules['ui/dom.js'];
 const { parseAmount, centsToInput, formatMoney } = __modules['core/money.js'];
 const { todayISO, isValidDate, monthKey, monthLabel } = __modules['core/dates.js'];
 const { monthStats } = __modules['core/calc.js'];
-const { TX_TYPES, PEOPLE, validateTransaction, cleanTransaction, newId, SPECIAL_TARGETS, targetInfo } = __modules['core/model.js'];
+const { TX_TYPES, PEOPLE, entryProblem, cleanTransaction, newId, SPECIAL_TARGETS, targetInfo } = __modules['core/model.js'];
 const { update, getState } = __modules['store.js'];
 const { getPref } = __modules['prefs.js'];
 const { activeAccounts, activeCategories, chipGroup } = __modules['views/common.js'];
@@ -1558,7 +1699,7 @@ function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultType = 'sp
   const state = getState();
   const values = tx
     ? { ...tx, amountText: centsToInput(tx.amount) }
-    : { type: lastAdd.type || defaultType, date: lastAdd.date || todayISO(), amountText: '', person: 'Adam', accountId: '', toAccountId: '', categoryId: '', note: '' };
+    : { type: lastAdd.type || defaultType, date: lastAdd.date || todayISO(), amountText: '', person: 'Adam', accountId: '', toAccountId: '', categoryId: '', subId: '', note: '' };
   const errors = {};
   const root = h('form', { class: 'entry-form', novalidate: true, 'aria-label': tx ? 'Edycja wpisu' : 'Nowy wpis' });
 
@@ -1584,7 +1725,7 @@ function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultType = 'sp
       h('div', { class: 'form-grid' },
         field({ label: 'Data', id: `${idPrefix}-date`, error: errors.date, input: h('input', { type: 'date', value: values.date, required: true, oninput: (e) => { values.date = e.target.value; updateAvail(); } }) }),
         field({ label: 'Kwota (zł)', id: `${idPrefix}-amount`, error: errors.amount, input: h('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', placeholder: 'np. 250,00', value: values.amountText, required: true, oninput: (e) => { values.amountText = e.target.value; updateAvail(); } }) }),
-        field({ label: 'Opis (opcjonalnie)', id: `${idPrefix}-note`, input: h('input', { type: 'text', maxlength: 200, placeholder: values.type === 'spend' ? 'np. paliwo, naprawa' : '', value: values.note, oninput: (e) => { values.note = e.target.value; } }) })),
+        field({ label: values.type === 'expense' && state.categories.find((c) => c.id === values.categoryId)?.special === 'outside' ? 'Opis (obowiązkowy)' : 'Opis (opcjonalnie)', id: `${idPrefix}-note`, input: h('input', { type: 'text', maxlength: 200, placeholder: values.type === 'spend' ? 'np. paliwo, naprawa' : '', value: values.note, oninput: (e) => { values.note = e.target.value; } }) })),
       availEl,
       errors.form ? h('p', { class: 'form-error', role: 'alert' }, errors.form) : null,
       h('div', { class: 'form-actions' },
@@ -1594,9 +1735,17 @@ function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultType = 'sp
     updateAvail();
   }
 
+  const parentOf = (id) => (values.type === 'spend' ? state.accounts.find((a) => a.id === id) : values.type === 'expense' ? state.categories.find((c) => c.id === id) : null);
+  const subGroup = (p) => {
+    const parent = parentOf(values.type === 'spend' ? values.accountId : values.categoryId);
+    if (!parent || !parent.subs.length) return [];
+    return [chipGroup({ legend: 'Podkategoria (opcjonalnie)', id: `${p}-sub`, name: `${p}-sub`, options: [['', 'brak'], ...parent.subs.map((x) => [x.id, x.name])], value: values.subId || '', onchange: (x) => { values.subId = x; render(); } })];
+  };
+
   // Re-render after picking a chip and keep keyboard focus on the chosen option.
   const pick = (key, name) => (v) => {
     values[key] = v;
+    if (key === 'accountId' || key === 'categoryId') values.subId = parentOf(v)?.defaultSub || ''; // the default sub-category is only a suggestion
     render();
     root.querySelector(`input[name="${name}"][value="${CSS.escape(v)}"]`)?.focus();
   };
@@ -1631,10 +1780,10 @@ function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultType = 'sp
       case 'deposit':
       case 'spend':
         if (!activeAccounts(state).length) return [h('p', { class: 'form-error' }, 'Najpierw dodaj konto wirtualne w zakładce „Konta”.')];
-        return [chipGroup({ legend: values.type === 'deposit' ? 'Na konto' : 'Z konta', id: `${p}-account`, name: `${p}-account`, options: accountOpts(), value: values.accountId, error: errors.account, onchange: pick('accountId', `${p}-account`) })];
+        return [chipGroup({ legend: values.type === 'deposit' ? 'Na konto' : 'Z konta', id: `${p}-account`, name: `${p}-account`, options: accountOpts(), value: values.accountId, error: errors.account, onchange: pick('accountId', `${p}-account`) }), ...(values.type === 'spend' ? subGroup(p) : [])];
       case 'expense':
         if (!activeCategories(state).length) return [h('p', { class: 'form-error' }, 'Najpierw dodaj kategorię w zakładce „Konta”.')];
-        return [chipGroup({ legend: 'Kategoria', id: `${p}-category`, name: `${p}-category`, options: categoryOpts(), value: values.categoryId, error: errors.category, onchange: pick('categoryId', `${p}-category`) })];
+        return [chipGroup({ legend: 'Kategoria', id: `${p}-category`, name: `${p}-category`, options: categoryOpts(), value: values.categoryId, error: errors.category, onchange: pick('categoryId', `${p}-category`) }), ...subGroup(p)];
       case 'transfer':
         return [
           chipGroup({ legend: 'Z konta', id: `${p}-from`, name: `${p}-from`, options: accountOpts(), value: values.accountId, error: errors.account, onchange: pick('accountId', `${p}-from`) }),
@@ -1657,11 +1806,11 @@ function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultType = 'sp
     else if (amount.value === null || amount.value === 0) errors.amount = 'Podaj kwotę większą od zera.';
     const candidate = cleanTransaction({
       id: tx ? tx.id : newId('tx'), type: values.type, date: values.date, amount: amount.value,
-      person: values.person, accountId: values.accountId, toAccountId: values.toAccountId, categoryId: values.categoryId, note: values.note,
+      person: values.person, accountId: values.accountId, toAccountId: values.toAccountId, categoryId: values.categoryId, subId: values.subId, note: values.note,
       by: tx ? tx.by : getPref('me'), at: tx ? tx.at : Date.now(), // keep who added it and when when editing
     });
     if (!errors.amount) {
-      const err = validateTransaction(candidate, getState());
+      const err = entryProblem(candidate, getState());
       if (err) {
         if (/dat/i.test(err)) errors.date = err;
         else if (/przychód/.test(err)) errors.form = err;
@@ -1735,7 +1884,7 @@ function newAccountDialog({ onAdded = null } = {}) {
         const problem = validateAccountInput(value, getState());
         if (problem) { err.textContent = problem; return; }
         const id = newId('acc');
-        update((s) => { s.accounts.push({ id, archived: false, ...value }); });
+        update((s) => { s.accounts.push({ id, archived: false, deleted: false, subs: [], defaultSub: null, ...value }); });
         toast(`Dodano konto „${value.name}”.`, 'success');
         close();
         if (onAdded) onAdded(id);
@@ -1767,7 +1916,7 @@ function newCategoryDialog({ onAdded = null } = {}) {
         const problem = validateCategoryInput({ name }, getState()) || (limit.ok ? null : `Limit: ${limit.error}`);
         if (problem) { err.textContent = problem; return; }
         const id = newId('cat');
-        update((s) => { s.categories.push({ id, name, loan: data.get('loan') === 'on', archived: false, color: String(data.get('color')), limit: limit.value || 0 }); });
+        update((s) => { s.categories.push({ id, name, loan: data.get('loan') === 'on', archived: false, track: true, special: null, subs: [], defaultSub: null, color: String(data.get('color')), limit: limit.value || 0 }); });
         toast(`Dodano kategorię „${name}”.`, 'success');
         close();
         if (onAdded) onAdded(id);
@@ -1938,6 +2087,124 @@ function renderAccountsOverview(ctx) {
 return { positionBreakdown, renderAccountsOverview };
 })();
 
+// ---- core/subs.js ----
+__modules['core/subs.js'] = (() => {
+const { newId, sortByOrder } = __modules['core/model.js'];
+// Sub-categories, ordering and "paid" marks of fixed expenses. All functions mutate the given state (call inside update()).
+
+const listOf = (state, kind) => (kind === 'account' ? state.accounts : state.categories);
+
+function findParent(state, kind, id) {
+  return listOf(state, kind).find((x) => x.id === id) || null;
+}
+
+const nameClash = (parent, name, ignoreId = null) => parent.subs.some((x) => x.id !== ignoreId && x.name.trim().toLowerCase() === name.trim().toLowerCase());
+
+/** Returns { error } or { sub }. */
+function addSub(state, kind, parentId, name) {
+  const parent = findParent(state, kind, parentId);
+  const clean = String(name || '').trim();
+  if (!parent) return { error: 'Nie znaleziono pozycji.' };
+  if (!clean || clean.length > 40) return { error: 'Nazwa podkategorii jest wymagana (maks. 40 znaków).' };
+  if (nameClash(parent, clean)) return { error: 'Podkategoria o tej nazwie już istnieje.' };
+  const sub = { id: newId('sub'), name: clean };
+  parent.subs.push(sub);
+  return { sub };
+}
+
+function renameSub(state, kind, parentId, subId, name) {
+  const parent = findParent(state, kind, parentId);
+  const sub = parent?.subs.find((x) => x.id === subId);
+  const clean = String(name || '').trim();
+  if (!sub) return 'Nie znaleziono podkategorii.';
+  if (!clean || clean.length > 40) return 'Nazwa podkategorii jest wymagana (maks. 40 znaków).';
+  if (nameClash(parent, clean, subId)) return 'Podkategoria o tej nazwie już istnieje.';
+  sub.name = clean;
+  return null;
+}
+
+/** Removes a sub-category. Entries that used it stay, just without a sub-category. */
+function removeSub(state, kind, parentId, subId) {
+  const parent = findParent(state, kind, parentId);
+  if (!parent) return;
+  parent.subs = parent.subs.filter((x) => x.id !== subId);
+  if (parent.defaultSub === subId) parent.defaultSub = null;
+  const key = kind === 'account' ? 'accountId' : 'categoryId';
+  for (const t of [...state.transactions, ...state.recurring]) if (t[key] === parentId && t.subId === subId) delete t.subId;
+  for (const k of Object.keys(state.paid)) if (k.endsWith(`|${parentId}|${subId}`)) delete state.paid[k];
+}
+
+/** The default sub-category is optional: pass null to clear it. */
+function setDefaultSub(state, kind, parentId, subId) {
+  const parent = findParent(state, kind, parentId);
+  if (!parent) return;
+  parent.defaultSub = subId && parent.subs.some((x) => x.id === subId) ? subId : null;
+}
+
+/** Moves an item (account, category or sub-category) one place up (-1) or down (+1) among `siblings` (a list you may reorder). */
+function moveInList(list, id, dir) {
+  const i = list.findIndex((x) => x.id === id);
+  const j = i + dir;
+  if (i < 0 || j < 0 || j >= list.length) return false;
+  [list[i], list[j]] = [list[j], list[i]];
+  return true;
+}
+
+/** Moves an account or category among the items of the same group (`ids` = ids of that group in display order). */
+function moveItem(state, kind, id, dir, ids) {
+  const list = listOf(state, kind);
+  const pos = ids.indexOf(id);
+  const neighbour = ids[pos + dir];
+  if (pos < 0 || neighbour === undefined) return false;
+  const a = list.findIndex((x) => x.id === id);
+  const b = list.findIndex((x) => x.id === neighbour);
+  [list[a], list[b]] = [list[b], list[a]];
+  list.forEach((x, i) => { x.order = i; }); // saved on every item so the order survives merging two devices
+  if (kind === 'account') state.accounts = sortByOrder(state.accounts); else state.categories = sortByOrder(state.categories);
+  return true;
+}
+
+function moveSub(state, kind, parentId, subId, dir) {
+  const parent = findParent(state, kind, parentId);
+  return parent ? moveInList(parent.subs, subId, dir) : false;
+}
+
+// ---------- paid marks of fixed expenses ----------
+
+const paidKey = (month, categoryId, subId = '') => (subId ? `${month}|${categoryId}|${subId}` : `${month}|${categoryId}`);
+
+/** Items whose payment is tracked this month: every sub-category of a tracked category, or the category itself when it has none. */
+function paidItems(state) {
+  const out = [];
+  for (const c of state.categories) {
+    if (c.archived || c.special || c.track === false) continue;
+    if (c.subs.length) for (const s of c.subs) out.push({ categoryId: c.id, subId: s.id, label: `${c.name} › ${s.name}`, category: c });
+    else out.push({ categoryId: c.id, subId: '', label: c.name, category: c });
+  }
+  return out;
+}
+
+const isPaid = (state, month, categoryId, subId = '') => state.paid[paidKey(month, categoryId, subId)] === true;
+
+function setPaid(state, month, categoryId, subId, value) {
+  const key = paidKey(month, categoryId, subId);
+  if (value) state.paid[key] = true; else delete state.paid[key];
+}
+
+/** For a category tile: how many tracked items are paid this month. */
+function paidSummary(state, month, categoryId) {
+  const items = paidItems(state).filter((x) => x.categoryId === categoryId);
+  const paid = items.filter((x) => isPaid(state, month, x.categoryId, x.subId)).length;
+  return { total: items.length, paid, unpaid: items.length - paid };
+}
+
+function unpaidCount(state, month) {
+  return paidItems(state).filter((x) => !isPaid(state, month, x.categoryId, x.subId)).length;
+}
+
+return { findParent, addSub, renameSub, removeSub, setDefaultSub, moveInList, moveItem, moveSub, paidKey, paidItems, isPaid, setPaid, paidSummary, unpaidCount };
+})();
+
 // ---- core/reminder.js ----
 __modules['core/reminder.js'] = (() => {
 const { monthKey } = __modules['core/dates.js'];
@@ -2057,7 +2324,7 @@ return { FIREBASE_SDK_VERSION, readCloudConfig, isEmailAllowed, isValidEmail, bu
 
 // ---- core/merge.js ----
 __modules['core/merge.js'] = (() => {
-const { CURRENCIES } = __modules['core/model.js'];
+const { CURRENCIES, sortByOrder } = __modules['core/model.js'];
 // Three-way merge of two copies of the budget edited on different devices.
 // base = the last version both sides agreed on (null when they never synced), local and remote = current copies.
 // Rules: what only one side changed wins; when both changed the same item, the local edit wins;
@@ -2083,6 +2350,18 @@ function mergeList(baseList, localList, remoteList, key) {
   return out;
 }
 
+/** Flat set of marks ({key: true}): what only one side changed wins, local wins on a clash. */
+function mergeSet(base, local, remote) {
+  const out = {};
+  for (const k of new Set([...Object.keys(base || {}), ...Object.keys(local || {}), ...Object.keys(remote || {})])) {
+    const b = Boolean(base?.[k]);
+    const l = Boolean(local?.[k]);
+    const r = Boolean(remote?.[k]);
+    if (l !== b ? l : r) out[k] = true;
+  }
+  return out;
+}
+
 /** Puts back accounts/categories that a kept entry still needs (e.g. deleted on one device, used on the other). */
 function repairReferences(result, ...sources) {
   const need = (list, ids) => {
@@ -2100,11 +2379,12 @@ function repairReferences(result, ...sources) {
 function mergeStates(base, local, remote) {
   if (!remote) return local;
   if (!local) return remote;
-  const b = base || { accounts: [], categories: [], transactions: [], recurring: [], snapshots: [], fx: {}, settings: {} };
+  const b = base || { accounts: [], categories: [], transactions: [], recurring: [], snapshots: [], fx: {}, settings: {}, paid: {} };
   const result = {
     ...remote,
-    accounts: mergeList(b.accounts, local.accounts, remote.accounts, 'id'),
-    categories: mergeList(b.categories, local.categories, remote.categories, 'id'),
+    accounts: sortByOrder(mergeList(b.accounts, local.accounts, remote.accounts, 'id')),
+    categories: sortByOrder(mergeList(b.categories, local.categories, remote.categories, 'id')),
+    paid: mergeSet(b.paid, local.paid, remote.paid),
     transactions: mergeList(b.transactions, local.transactions, remote.transactions, 'id'),
     recurring: mergeList(b.recurring, local.recurring, remote.recurring, 'id'),
     snapshots: mergeList(b.snapshots, local.snapshots, remote.snapshots, 'month').sort((x, y) => x.month.localeCompare(y.month)),
@@ -2496,12 +2776,13 @@ __modules['views/entrySheet.js'] = (() => {
 const { h, openDialog, toast } = __modules['ui/dom.js'];
 const { formatMoney } = __modules['core/money.js'];
 const { todayISO, isValidDate, formatDate, monthKey } = __modules['core/dates.js'];
-const { cleanTransaction, validateTransaction, newId, SPECIAL_TARGETS, isSpecialTarget } = __modules['core/model.js'];
+const { cleanTransaction, entryProblem, newId, SPECIAL_TARGETS, isSpecialTarget } = __modules['core/model.js'];
 const { accountBalances, accountStatus, monthStats, limitStatus } = __modules['core/calc.js'];
 const { makeRecurring } = __modules['core/recurring.js'];
 const { keypadPress, displayAmount, keypadCents } = __modules['core/keypad.js'];
 const { update, getState } = __modules['store.js'];
 const { getPref } = __modules['prefs.js'];
+const { setPaid, isPaid } = __modules['core/subs.js'];
 // Bottom sheet for one entry: tap a tile → type the amount on a big keypad → Zapisz.
 
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', ',', '0', 'back'];
@@ -2557,7 +2838,10 @@ function describe(state, kind, target, date) {
 
 function openEntrySheet({ kind, target }) {
   const state = getState();
-  const v = { amount: '', date: todayISO(), note: '', repeat: false, showDate: false, showNote: false };
+  const parent = kind === 'spend' ? state.accounts.find((a) => a.id === target) : kind === 'expense' ? state.categories.find((c) => c.id === target) : null;
+  const subs = parent?.subs || [];
+  const needsNote = kind === 'expense' && parent?.special === 'outside';
+  const v = { amount: '', date: todayISO(), note: '', subId: parent?.defaultSub || '', repeat: false, showDate: false, showNote: false };
   const info = describe(state, kind, target, () => (isValidDate(v.date) ? v.date : todayISO()));
 
   openDialog({
@@ -2570,12 +2854,19 @@ function openEntrySheet({ kind, target }) {
       const errEl = h('p', { class: 'form-error', id: 'sheet-error', role: 'alert' });
       const saveBtn = h('button', { type: 'submit', class: 'btn btn--primary sheet__save', id: 'sheet-save', disabled: true }, 'Zapisz');
       const dateInput = h('input', { type: 'date', id: 'sheet-date', value: v.date, oninput: (e) => { v.date = e.target.value; refresh(); } });
-      const noteInput = h('input', { type: 'text', id: 'sheet-note', maxlength: 200, placeholder: 'Opis (opcjonalnie)', autocomplete: 'off', oninput: (e) => { v.note = e.target.value; } });
+      const noteInput = h('input', { type: 'text', id: 'sheet-note', maxlength: 200, placeholder: needsNote ? 'Opis (obowiązkowy)' : 'Opis (opcjonalnie)', required: needsNote, 'aria-required': needsNote ? 'true' : null, autocomplete: 'off', oninput: (e) => { v.note = e.target.value; } });
       const dateBox = h('div', { class: 'sheet__extra', hidden: true }, h('label', { class: 'sr-only', for: 'sheet-date' }, 'Data'), dateInput);
-      const noteBox = h('div', { class: 'sheet__extra', hidden: true }, h('label', { class: 'sr-only', for: 'sheet-note' }, 'Opis'), noteInput);
+      const noteBox = h('div', { class: 'sheet__extra', hidden: !needsNote }, h('label', { class: 'sr-only', for: 'sheet-note' }, 'Opis'), noteInput);
       const dateBtn = h('button', { type: 'button', class: 'chipbtn', id: 'sheet-date-btn', onclick: () => { dateBox.hidden = !dateBox.hidden; if (!dateBox.hidden) dateInput.focus(); } });
-      const noteBtn = h('button', { type: 'button', class: 'chipbtn', id: 'sheet-note-btn', onclick: () => { noteBox.hidden = !noteBox.hidden; if (!noteBox.hidden) noteInput.focus(); } }, '＋ Opis');
+      const noteBtn = h('button', { type: 'button', class: 'chipbtn', id: 'sheet-note-btn', hidden: needsNote, onclick: () => { noteBox.hidden = !noteBox.hidden; if (!noteBox.hidden) noteInput.focus(); } }, '＋ Opis');
       const repeat = h('input', { type: 'checkbox', id: 'sheet-repeat', onchange: (e) => { v.repeat = e.target.checked; } });
+
+      const subRow = subs.length ? h('div', { class: 'subchips', role: 'group', 'aria-label': 'Podkategoria', id: 'sheet-subs' }) : null;
+      const drawSubs = () => subRow?.replaceChildren(...subs.map((x) => h('button', {
+        type: 'button', class: 'subchip', 'data-sub': x.id, 'aria-pressed': v.subId === x.id ? 'true' : 'false',
+        onclick: () => { v.subId = v.subId === x.id ? '' : x.id; drawSubs(); },
+      }, x.name)));
+      drawSubs();
 
       function refresh() {
         const cents = keypadCents(v.amount);
@@ -2596,6 +2887,7 @@ function openEntrySheet({ kind, target }) {
         h('div', { class: 'sheet__head' },
           h('span', { class: 'sheet__dot', 'aria-hidden': 'true' }),
           h('div', { class: 'sheet__titles' }, h('strong', { class: 'sheet__title' }, info.title), infoEl)),
+        subRow,
         amountEl, warnEl,
         h('div', { class: 'keypad', role: 'group', 'aria-label': 'Klawiatura kwoty' },
           KEYS.map((k) => h('button', { type: 'button', class: `key${k === 'back' ? ' key--back' : ''}`, 'data-key': k, 'aria-label': k === 'back' ? 'Usuń cyfrę' : k === ',' ? 'Przecinek' : k, onclick: () => press(k) }, KEY_LABEL[k] || k))),
@@ -2611,22 +2903,29 @@ function openEntrySheet({ kind, target }) {
           person: kind === 'income' ? target : undefined,
           accountId: kind === 'spend' || kind === 'deposit' ? target : undefined,
           categoryId: kind === 'expense' ? target : undefined,
+          subId: v.subId || undefined,
           by: getPref('me'), at: Date.now(),
         });
-        const problem = validateTransaction(tx, getState());
-        if (problem) { errEl.textContent = problem; return; }
+        const problem = entryProblem(tx, getState());
+        if (problem) { errEl.textContent = problem; if (needsNote) noteInput.focus(); return; }
+        // Saving an expense in a tracked category marks that item as paid for the month (undone together with the entry).
+        const markPaid = kind === 'expense' && parent && !parent.special && parent.track !== false && (!subs.length || Boolean(v.subId));
+        const paidMonth = monthKey(v.date);
+        const wasPaid = markPaid && isPaid(getState(), paidMonth, target, v.subId || '');
         const recurringId = v.repeat ? newId('rec') : null;
         const warning = info.after(cents);
         update((s) => {
           s.transactions.push(tx);
+          if (markPaid) setPaid(s, paidMonth, target, v.subId || '', true);
           if (recurringId) s.recurring.push(makeRecurring(tx, recurringId));
         });
         close();
         const sign = kind === 'income' ? '+' : '−';
-        toast(`Zapisano: ${info.title} ${sign}${formatMoney(cents)}${recurringId ? ' · co miesiąc' : ''}${warning ? ` ${warning.text}` : ''}`, warning?.level === 'bad' ? 'error' : 'success', {
+        toast(`Zapisano: ${info.title}${v.subId ? ` › ${subs.find((x) => x.id === v.subId)?.name}` : ''} ${sign}${formatMoney(cents)}${recurringId ? ' · co miesiąc' : ''}${warning ? ` ${warning.text}` : ''}`, warning?.level === 'bad' ? 'error' : 'success', {
           label: 'Cofnij',
           onclick: () => update((s) => {
             s.transactions = s.transactions.filter((t) => t.id !== tx.id);
+            if (markPaid && !wasPaid) setPaid(s, paidMonth, target, v.subId || '', false);
             if (recurringId) s.recurring = s.recurring.filter((r) => r.id !== recurringId);
           }),
         });
@@ -2662,13 +2961,18 @@ const { entryForm } = __modules['views/entryForm.js'];
 const TYPE_SHORT = { income: 'Przychód', deposit: 'Wpłata na konto', spend: 'Wydatek z konta', expense: 'Wydatek stały', transfer: 'Przeniesienie', [SET_BALANCE]: 'Ustawienie salda' };
 const SIGN = { income: 1, deposit: -1, expense: -1, spend: -1, transfer: 0, [SET_BALANCE]: 0 };
 
+const subName = (list, parentId, subId) => {
+  const name = subId ? list.find((x) => x.id === parentId)?.subs?.find((x) => x.id === subId)?.name : null;
+  return name ? ` › ${name}` : '';
+};
+
 function describeTarget(state, t) {
   const acc = (id) => targetInfo(state, id)?.name ?? '?';
   switch (t.type) {
     case 'income': return t.person;
     case 'deposit': return `→ ${acc(t.accountId)}`;
-    case 'spend': return `${acc(t.accountId)} →`;
-    case 'expense': return state.categories.find((c) => c.id === t.categoryId)?.name ?? '?';
+    case 'spend': return `${acc(t.accountId)}${subName(state.accounts, t.accountId, t.subId)} →`;
+    case 'expense': return `${state.categories.find((c) => c.id === t.categoryId)?.name ?? '?'}${subName(state.categories, t.categoryId, t.subId)}`;
     case 'transfer': return `${acc(t.accountId)} → ${acc(t.toAccountId)}`;
     case SET_BALANCE: return `${acc(t.accountId)} = saldo`;
     default: return '';
@@ -2745,12 +3049,13 @@ const { formatMoney, formatShort } = __modules['core/money.js'];
 const { monthKey, monthLabel, formatDate } = __modules['core/dates.js'];
 const { PEOPLE, SPECIAL_TARGETS, accountUsage } = __modules['core/model.js'];
 const { position, monthStats, accountBalances, accountFill, limitStatus, accountStatus, recentEntries } = __modules['core/calc.js'];
+const { paidSummary, unpaidCount } = __modules['core/subs.js'];
 const { reminderDue } = __modules['core/reminder.js'];
 const { update, getFileHandle } = __modules['store.js'];
 const { supportsFileAccess } = __modules['storage.js'];
 const { getPref, setPref } = __modules['prefs.js'];
 const { cloud, cloudActions, cloudEnabled } = __modules['cloud/cloud.js'];
-const { virtualAccounts, physicalAccounts, activeCategories, miniBar } = __modules['views/common.js'];
+const { virtualAccounts, physicalAccounts, activeCategories, miniBar, paidDot } = __modules['views/common.js'];
 const { openEntrySheet } = __modules['views/entrySheet.js'];
 const { newAccountDialog, newCategoryDialog, editEntryDialog } = __modules['views/itemDialogs.js'];
 const { describeTarget } = __modules['views/entries.js'];
@@ -2759,8 +3064,9 @@ const { describeTarget } = __modules['views/entries.js'];
 const TYPES = [['spend', 'Wydatek'], ['deposit', 'Wpłata'], ['income', 'Przychód']];
 const PERSON_COLOR = { Adam: '#38bdf8', Ada: '#f472b6' };
 
-function tile({ kind, target, name, color, sub, subTone = '', bar = null, id }) {
+function tile({ kind, target, name, color, sub, subTone = '', bar = null, id, paid = null }) {
   return h('button', { type: 'button', class: `tile${subTone ? ` tile--${subTone}` : ''}`, id, 'data-kind': kind, 'data-target': target, style: `--tc:${color}`, onclick: () => openEntrySheet({ kind, target }) },
+    paid === null ? null : h('span', { class: 'tile__paid', title: paid ? 'Zapłacone' : 'Niezapłacone' }, paidDot(paid)),
     h('span', { class: 'tile__name' }, name),
     h('span', { class: 'tile__sub' }, sub),
     bar);
@@ -2793,11 +3099,12 @@ function accountTiles(state, today, kind, list) {
 
 function categoryTiles(state, month) {
   const spent = monthStats(state, month).byCategory;
-  return activeCategories(state).map((c) => {
+  return activeCategories(state).filter((c) => !c.special).map((c) => {
     const s = spent.get(c.id) || 0;
+    const ps = c.track === false ? null : paidSummary(state, month, c.id);
     const l = limitStatus(s, c.limit);
     return tile({
-      kind: 'expense', target: c.id, name: c.name, color: c.color, id: `tile-expense-${c.id}`,
+      kind: 'expense', target: c.id, name: c.name, color: c.color, id: `tile-expense-${c.id}`, paid: ps && ps.total ? ps.unpaid === 0 : null,
       sub: c.limit ? `zostało ${formatShort(l.left)}` : s ? formatShort(s) : '–',
       subTone: l.level === 'over' ? 'bad' : l.level === 'warn' ? 'warn' : '',
       bar: c.limit ? miniBar(l.fraction, c.color, l.level === 'over' ? 'bad' : l.level === 'warn' ? 'warn' : 'ok') : null,
@@ -2876,9 +3183,18 @@ function renderStart(ctx) {
         h('h2', { class: 'section-title' }, 'Z konta fizycznego'),
         h('div', { class: 'tiles' }, accountTiles(state, today, 'spend', physicalAccounts(state)))));
     }
+    const unpaid = unpaidCount(state, month);
     groups.push(h('section', { class: 'tiles-group', 'aria-label': 'Kategorie' },
-      h('h2', { class: 'section-title' }, 'Stałe wydatki i kategorie'),
+      h('h2', { class: 'section-title' }, 'Stałe wydatki',
+        h('button', { type: 'button', class: `section-title__flag ${unpaid ? 'is-unpaid' : 'is-paid'}`, id: 'unpaid-flag', onclick: () => go('fixed'), 'aria-label': unpaid ? `Niezapłacone stałe wydatki: ${unpaid}. Otwórz listę` : 'Wszystkie stałe wydatki zapłacone. Otwórz listę' },
+          paidDot(unpaid === 0), unpaid ? `niezapłacone: ${unpaid}` : 'wszystko zapłacone')),
       h('div', { class: 'tiles' }, categoryTiles(state, month), addTile('Nowa kategoria', 'add-category-tile', () => newCategoryDialog()))));
+    const outside = state.categories.find((c) => c.special === 'outside' && !c.archived);
+    if (outside) {
+      groups.push(h('section', { class: 'tiles-group', 'aria-label': 'Poza budżetem' },
+        h('h2', { class: 'section-title' }, 'Dodatkowo'),
+        h('div', { class: 'tiles' }, tile({ kind: 'expense', target: outside.id, name: outside.name, color: outside.color, id: 'tile-expense-outside', sub: (monthStats(state, month).byCategory.get(outside.id) || 0) ? formatShort(monthStats(state, month).byCategory.get(outside.id)) : 'opis wymagany' }))));
+    }
   } else if (type === 'deposit') {
     groups.push(h('section', { class: 'tiles-group', 'aria-label': 'Wpłata na konto' },
       h('h2', { class: 'section-title' }, 'Wpłata na konto wirtualne'),
@@ -2919,8 +3235,9 @@ const LINKS = [
   ['entries', 'Wpisy', 'Wszystkie wpisy, filtry, edycja i usuwanie'],
   ['summary', 'Podsumowanie roku', 'Wnioski z całego roku'],
   ['balances', 'Salda i waluty', 'ING, OKO, żelazna rezerwa, $ i €, kursy'],
+  ['fixed', 'Stałe wydatki', 'Zapłacone / niezapłacone w tym miesiącu'],
   ['bulk', 'Wiele wpisów naraz', 'Wszystkie pola w jednej kolumnie (np. przychody i wpłaty na początku miesiąca)'],
-  ['manage', 'Konta i kategorie', 'Zmiana nazw, kolorów, limitów, archiwizacja, ustawianie sald'],
+  ['manage', 'Konta i kategorie', 'Nazwy, podkategorie, kolejność, kolory, limity, usuwanie, salda'],
   ['settings', 'Ustawienia i wygląd', 'Kto korzysta z telefonu, motyw jasny/ciemny, powtarzane wpisy, przypomnienie'],
   ['data', 'Chmura i kopie zapasowe', 'Logowanie, synchronizacja, kopia JSON'],
 ];
@@ -3081,7 +3398,7 @@ function bulkForm() {
   const state = getState();
   const groups = [
     { title: 'Przychody', kind: 'income', items: PEOPLE.map((p) => ({ target: p, label: p })) },
-    { title: 'Wydatki stałe', kind: 'expense', items: activeCategories(state).map((c) => ({ target: c.id, label: c.name })) },
+    { title: 'Wydatki stałe', kind: 'expense', items: activeCategories(state).filter((c) => !c.special).map((c) => ({ target: c.id, label: c.name })) },
     { title: 'Wpłaty na konta wirtualne', kind: 'deposit', items: [...activeAccounts(state).map((a) => ({ target: a.id, label: a.name, color: a.color })), ...Object.entries(SPECIAL_TARGETS).map(([id, t]) => ({ target: id, label: t.name, color: t.color }))] },
     { title: 'Wydatki z kont wirtualnych', kind: 'spend', items: activeAccounts(state).map((a) => ({ target: a.id, label: a.name, color: a.color })) },
   ].filter((g) => g.items.length);
@@ -3282,7 +3599,9 @@ function renderSheet(ctx) {
     { title: 'Przychody', cls: 'grp-income', cols: [
       ...PEOPLE.map((p) => ({ label: p, kind: 'income', target: p })),
       { label: 'Wspólnie', calc: (m) => m.income, cls: 'calc' }] },
-    { title: 'Wydatki stałe', cls: 'grp-fixed', cols: categories.map((c) => ({ label: c.name, kind: 'expense', target: c.id })) },
+    { title: 'Wydatki stałe', cls: 'grp-fixed', cols: [
+      ...categories.filter((c) => !c.special).map((c) => ({ label: c.name, kind: 'expense', target: c.id })),
+      ...categories.filter((c) => c.special).map((c) => ({ label: c.name, calc: (m) => m.byCategory.get(c.id) || 0, cls: 'calc' }))] }, // "Poza budżetem" needs a description, so it is entered only from its tile
     { title: 'Wpłaty na konta wirtualne', cls: 'grp-deposit', cols: [
       ...depAccounts.map((a) => ({ label: targetInfo(state, a.id).name, kind: 'deposit', target: a.id, color: a.color })),
       ...Object.entries(SPECIAL_TARGETS).map(([id, t]) => ({ label: t.name, kind: 'deposit', target: id, color: t.color })),
@@ -3397,6 +3716,58 @@ function setBalancesSection(ui, rerender) {
 return { setBalancesSection };
 })();
 
+// ---- views/subsEditor.js ----
+__modules['views/subsEditor.js'] = (() => {
+const { h, toast } = __modules['ui/dom.js'];
+const { update } = __modules['store.js'];
+const { addSub, renameSub, removeSub, setDefaultSub, moveSub, moveItem } = __modules['core/subs.js'];
+// Editors used on the "Konta i kategorie" page: sub-categories of one account/category, and the up/down buttons for the order.
+// Every change is saved at once (no extra "Zapisz"), they live outside the row's <form> so Enter never submits the wrong thing.
+
+/** Up/down buttons. `ids` = ids of the group the item is sorted in (display order). */
+function mover(state, kind, id, name, ids) {
+  const pos = ids.indexOf(id);
+  const btn = (dir, label, text) => h('button', {
+    type: 'button', class: 'btn btn--icon', 'aria-label': `${label}: ${name}`, 'data-move': dir < 0 ? 'up' : 'down', disabled: pos + dir < 0 || pos + dir >= ids.length,
+    onclick: () => update((s) => { moveItem(s, kind, id, dir, ids); }),
+  }, text);
+  return h('span', { class: 'mover' }, btn(-1, 'Przesuń wyżej', '↑'), btn(1, 'Przesuń niżej', '↓'));
+}
+
+function subsEditor(parent, kind) {
+  const err = (msg) => toast(msg, 'error');
+  const addInput = h('input', { type: 'text', maxlength: 40, placeholder: 'Nowa podkategoria', 'aria-label': `Nowa podkategoria: ${parent.name}`, 'data-sub-new': parent.id });
+  const add = () => {
+    let res;
+    update((s) => { res = addSub(s, kind, parent.id, addInput.value); });
+    if (res?.error) err(res.error);
+  };
+  addInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } });
+  return h('div', { class: 'subs', 'data-subs': parent.id },
+    h('p', { class: 'subs__title' }, parent.subs.length ? 'Podkategorie (★ = domyślna, nieobowiązkowa)' : 'Podkategorie (opcjonalne)'),
+    parent.subs.map((sub, i) => h('div', { class: 'subs__row', 'data-sub': sub.id },
+      h('input', {
+        type: 'text', maxlength: 40, value: sub.name, 'aria-label': `Nazwa podkategorii (${parent.name})`,
+        onchange: (e) => {
+          let problem = null;
+          update((s) => { problem = renameSub(s, kind, parent.id, sub.id, e.target.value); });
+          if (problem) { err(problem); e.target.value = sub.name; }
+        },
+      }),
+      h('button', {
+        type: 'button', class: 'btn btn--icon', 'data-default': sub.id, 'aria-pressed': parent.defaultSub === sub.id ? 'true' : 'false',
+        'aria-label': parent.defaultSub === sub.id ? `Podkategoria ${sub.name} jest domyślna. Usuń ustawienie` : `Ustaw ${sub.name} jako domyślną`,
+        onclick: () => update((s) => setDefaultSub(s, kind, parent.id, parent.defaultSub === sub.id ? null : sub.id)),
+      }, parent.defaultSub === sub.id ? '★' : '☆'),
+      h('button', { type: 'button', class: 'btn btn--icon', 'aria-label': `Przesuń wyżej: ${sub.name}`, disabled: i === 0, onclick: () => update((s) => { moveSub(s, kind, parent.id, sub.id, -1); }) }, '↑'),
+      h('button', { type: 'button', class: 'btn btn--icon', 'aria-label': `Przesuń niżej: ${sub.name}`, disabled: i === parent.subs.length - 1, onclick: () => update((s) => { moveSub(s, kind, parent.id, sub.id, 1); }) }, '↓'),
+      h('button', { type: 'button', class: 'btn btn--icon btn--danger-ghost', 'aria-label': `Usuń podkategorię ${sub.name}`, onclick: () => update((s) => removeSub(s, kind, parent.id, sub.id)) }, '✕'))),
+    h('div', { class: 'subs__add' }, addInput, h('button', { type: 'button', class: 'btn btn--small', onclick: add }, 'Dodaj')));
+}
+
+return { mover, subsEditor };
+})();
+
 // ---- views/accounts.js ----
 __modules['views/accounts.js'] = (() => {
 const { h, select, confirmDialog, toast } = __modules['ui/dom.js'];
@@ -3407,6 +3778,7 @@ const { update } = __modules['store.js'];
 const { section, colorPicker } = __modules['views/common.js'];
 const { setBalancesSection } = __modules['views/setBalances.js'];
 const { deleteAccountDialog } = __modules['views/itemDialogs.js'];
+const { subsEditor, mover } = __modules['views/subsEditor.js'];
 const { restoreAccount } = __modules['core/accounts.js'];
 const LOCATION_OPTS = Object.entries(LOCATIONS);
 
@@ -3437,13 +3809,13 @@ function accountFields(prefix, a) {
   ];
 }
 
-function accountRow(state, a, balance) {
+function accountRow(state, a, balance, groupIds) {
   const usage = accountUsage(state, a.id);
   const errEl = h('p', { class: 'form-error', role: 'alert' });
   const form = h('form', { class: `row-form${a.archived ? ' is-archived' : ''}`, 'data-account': a.id, novalidate: true },
     h('div', { class: 'row-form__head' },
       h('span', { class: 'acc-card__dot', style: `background:${a.color};color:${a.color}`, 'aria-hidden': 'true' }),
-      h('strong', {}, a.name), a.archived ? h('span', { class: 'badge badge--info' }, 'zarchiwizowane') : null,
+      h('strong', {}, a.name), mover(state, 'account', a.id, a.name, groupIds), a.archived ? h('span', { class: 'badge badge--info' }, 'zarchiwizowane') : null,
       h('span', { class: 'row-form__meta' }, `saldo ${formatMoney(balance)} · wpisów: ${usage}`)),
     h('div', { class: 'form-grid' }, accountFields(`acc-${a.id}`, a)),
     errEl,
@@ -3462,7 +3834,7 @@ function accountRow(state, a, balance) {
     update((s) => { Object.assign(s.accounts.find((x) => x.id === a.id), value); });
     toast('Zapisano konto.', 'success');
   });
-  return form;
+  return h('div', { class: 'row-wrap' }, form, subsEditor(a, 'account'));
 }
 
 function newAccountForm(state) {
@@ -3476,13 +3848,13 @@ function newAccountForm(state) {
     const { value, error } = readAccountForm(form);
     const err = error || validateAccountInput(value, state);
     if (err) { errEl.textContent = err; return; }
-    update((s) => { s.accounts.push({ id: newId('acc'), archived: false, ...value }); });
+    update((s) => { s.accounts.push({ id: newId('acc'), archived: false, deleted: false, subs: [], defaultSub: null, ...value }); });
     toast(`Dodano konto „${value.name}”.`, 'success');
   });
   return form;
 }
 
-function categoryRow(state, c) {
+function categoryRow(state, c, groupIds) {
   const usage = categoryUsage(state, c.id);
   const errEl = h('p', { class: 'form-error', role: 'alert' });
   const form = h('form', { class: `cat-row${c.archived ? ' is-archived' : ''}`, 'data-category': c.id, novalidate: true },
@@ -3492,6 +3864,8 @@ function categoryRow(state, c) {
     colorPicker({ value: c.color, id: `cat-${c.id}-color`, name: 'color' }),
     h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'loan', checked: c.loan }), 'kredyt'),
     h('span', { class: 'muted' }, `wpisów: ${usage}`),
+    mover(state, 'category', c.id, c.name, groupIds),
+    c.special ? null : h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'track', checked: c.track !== false }), 'śledź „zapłacone”'),
     h('button', { type: 'submit', class: 'btn btn--small' }, 'Zapisz'),
     h('button', { type: 'button', class: 'btn btn--small', onclick: () => update((s) => { const x = s.categories.find((y) => y.id === c.id); x.archived = !x.archived; }) }, c.archived ? 'Przywróć' : 'Archiwizuj'),
     h('button', { type: 'button', class: 'btn btn--small btn--danger-ghost', onclick: async () => {
@@ -3507,10 +3881,10 @@ function categoryRow(state, c) {
     const limit = parseAmount(data.get('limit'));
     const err = validateCategoryInput({ name }, state, c.id) || (limit.ok ? null : `Limit: ${limit.error}`);
     if (err) { errEl.textContent = err; return; }
-    update((s) => { Object.assign(s.categories.find((x) => x.id === c.id), { name, loan: data.get('loan') === 'on', color: String(data.get('color')), limit: limit.value || 0 }); });
+    update((s) => { Object.assign(s.categories.find((x) => x.id === c.id), { name, loan: data.get('loan') === 'on', color: String(data.get('color')), limit: limit.value || 0, track: c.special ? false : data.get('track') === 'on' }); });
     toast('Zapisano kategorię.', 'success');
   });
-  return form;
+  return h('div', { class: 'row-wrap' }, form, subsEditor(c, 'category'));
 }
 
 function newCategoryForm(state) {
@@ -3530,7 +3904,7 @@ function newCategoryForm(state) {
     const limit = parseAmount(data.get('limit'));
     const err = validateCategoryInput({ name }, state) || (limit.ok ? null : `Limit: ${limit.error}`);
     if (err) { errEl.textContent = err; return; }
-    update((s) => { s.categories.push({ id: newId('cat'), name, loan: data.get('loan') === 'on', archived: false, color: String(data.get('color')), limit: limit.value || 0 }); });
+    update((s) => { s.categories.push({ id: newId('cat'), name, loan: data.get('loan') === 'on', archived: false, track: true, special: null, subs: [], defaultSub: null, color: String(data.get('color')), limit: limit.value || 0 }); });
     toast(`Dodano kategorię „${name}”.`, 'success');
   });
   return form;
@@ -3545,10 +3919,10 @@ function renderAccounts(ctx) {
     setBalancesSection(ui, rerender),
     section('Konta wirtualne',
       h('p', { class: 'muted' }, 'Konta „na OKO” to podział pieniędzy leżących na koncie OKO Adam – odejmują się od oszczędności. Konta „na ING” są już wliczone w saldo Adam ING.'),
-      live.filter((a) => !isPhysical(a)).map((a) => accountRow(state, a, balances.get(a.id)))),
+      live.filter((a) => !isPhysical(a)).map((a, _i, list) => accountRow(state, a, balances.get(a.id), list.map((x) => x.id)))),
     section('Konta fizyczne (osobne)',
       h('p', { class: 'muted' }, 'Prawdziwe, osobne konta (np. Żarcie). Ich saldo dodaje się do „Razem do dyspozycji” i nie jest częścią OKO ani oszczędności.'),
-      live.filter(isPhysical).map((a) => accountRow(state, a, balances.get(a.id)))),
+      live.filter(isPhysical).map((a, _i, list) => accountRow(state, a, balances.get(a.id), list.map((x) => x.id)))),
     section('Nowe konto', newAccountForm(state)),
     removed.length ? h('section', { class: 'card' }, h('details', { class: 'details', id: 'deleted-accounts' },
       h('summary', {}, `Usunięte konta (${removed.length})`),
@@ -3561,7 +3935,7 @@ function renderAccounts(ctx) {
         } }, 'Przywróć')))))) : null,
     section('Kategorie wydatków stałych (poza kontami)',
       h('p', { class: 'muted' }, 'Zaznacz „kredyt”, aby kategoria liczyła się do sumy „Kredyty ogółem”.'),
-      h('div', { class: 'stack stack--tight' }, state.categories.map((c) => categoryRow(state, c))),
+      h('div', { class: 'stack stack--tight' }, state.categories.map((c, _i, list) => categoryRow(state, c, list.map((x) => x.id)))),
       newCategoryForm(state)));
 }
 
@@ -3736,15 +4110,20 @@ function renderStats(ctx) {
     { name: 'Oszczędności', color: C.savings, values: positions.map((p) => (p && p.hasSnapshot ? p.savings : null)) },
   ];
 
-  const expenseItems = [
-    ...[...totals.byCategory].map(([id, v]) => ({ label: state.categories.find((c) => c.id === id)?.name ?? '?', value: v, color: C.category })),
-    ...[...totals.spendByAccount].map(([id, v]) => { const a = targetInfo(state, id); return { label: a.name, value: v, color: a.color ?? C.category }; }),
-  ];
+  const detail = ui.stats.detail === true; // "Szczegółowo" = by sub-category, "Ogólnie" = by account / category
+  const expenseItems = detail
+    ? [...totals.bySub].map(([key, v]) => { const d = describeKey(state, key); return { label: d.label, value: v, color: d.color }; })
+    : [
+      ...[...totals.byCategory].map(([id, v]) => { const c = state.categories.find((x) => x.id === id); return { label: c?.name ?? '?', value: v, color: c?.color ?? C.category }; }),
+      ...[...totals.spendByAccount].map(([id, v]) => { const a = targetInfo(state, id); return { label: a.name, value: v, color: a.color ?? C.category }; }),
+    ];
   const depositItems = [...totals.depositsByAccount].map(([id, v]) => { const a = targetInfo(state, id); return { label: a.name, value: v, color: a.color ?? C.category }; });
 
   return h('div', { class: 'stack' },
     h('div', { class: 'filters' }, h('label', { for: 'stats-year' }, 'Rok'),
       select(years.map((y) => [String(y), String(y)]), String(year), { id: 'stats-year', onchange: (e) => { ui.stats.year = Number(e.target.value); rerender(); } })),
+    h('div', { class: 'stats-toggle', role: 'group', 'aria-label': 'Podział wydatków' },
+      [[false, 'Ogólnie'], [true, 'Szczegółowo']].map(([val, label]) => h('button', { type: 'button', class: `chipbtn${detail === val ? ' is-active' : ''}`, id: `stats-${val ? 'detail' : 'general'}`, 'aria-pressed': detail === val ? 'true' : 'false', onclick: () => { ui.stats.detail = val; rerender(); } }, label))),
     section(`Rok ${year} w liczbach`,
       h('div', { class: 'kpi-grid' },
         kpi('Przychody', totals.income, { hint: `Adam ${formatMoney(totals.incomeAdam)} · Ada ${formatMoney(totals.incomeAda)}` }),
@@ -3766,12 +4145,23 @@ function renderStats(ctx) {
       section(null, hBarChart({ title: 'Wpłaty na konta wirtualne', items: depositItems, fmt: formatMoney })),
       section(null, lineChart({ title: 'Salda kont wirtualnych na koniec miesiąca', labels, series: accountSeries, fmt: formatMoney })),
       section(null, lineChart({ title: 'Oszczędności i wszystkie pieniądze (miesiące z wpisanymi saldami)', labels, series: posSeries, fmt: formatMoney }))),
-    section('Ile wydajemy na poszczególne rzeczy – miesiąc po miesiącu', spendingTable(state, months, totals)));
+    section(`Ile wydajemy na poszczególne rzeczy – miesiąc po miesiącu (${detail ? 'szczegółowo' : 'ogólnie'})`, spendingTable(state, months, totals, detail)));
 }
 
 /** Rows: each fixed category and each virtual account (purchases paid from it); columns: months. */
-function spendingTable(state, months, totals) {
-  const rows = [
+/** 'parentId/subId' → readable label ("Auto › Paliwo") and the parent's color. */
+function describeKey(state, key) {
+  const [parentId, subId] = key.split('/');
+  const account = state.accounts.find((a) => a.id === parentId);
+  const parent = account || state.categories.find((c) => c.id === parentId);
+  const name = account ? targetInfo(state, parentId).name : parent?.name ?? '?';
+  const subName = subId ? parent?.subs?.find((x) => x.id === subId)?.name : null;
+  const label = subName ? `${name} › ${subName}` : parent?.subs?.length ? `${name} › bez podkategorii` : name;
+  return { label, color: parent?.color ?? C.category };
+}
+
+function spendingTable(state, months, totals, detail = false) {
+  const rows = detail ? [...totals.bySub].map(([key, total]) => ({ ...describeKey(state, key), values: months.map((m) => m.bySub.get(key) || 0), total })).sort((a, b) => b.total - a.total) : [
     ...state.accounts.filter((a) => totals.spendByAccount.get(a.id)).map((a) => ({ label: targetInfo(state, a.id).name, color: a.color, values: months.map((m) => m.spendByAccount.get(a.id) || 0), total: totals.spendByAccount.get(a.id) })),
     ...state.categories.filter((c) => totals.byCategory.get(c.id)).map((c) => ({ label: c.name, values: months.map((m) => m.byCategory.get(c.id) || 0), total: totals.byCategory.get(c.id) })),
   ].sort((a, b) => b.total - a.total);
@@ -4017,6 +4407,60 @@ function monthTable(r) {
 return { renderSummary };
 })();
 
+// ---- views/fixed.js ----
+__modules['views/fixed.js'] = (() => {
+const { h } = __modules['ui/dom.js'];
+const { formatMoney } = __modules['core/money.js'];
+const { monthKey, monthLabel, addMonths } = __modules['core/dates.js'];
+const { monthStats } = __modules['core/calc.js'];
+const { update } = __modules['store.js'];
+const { paidItems, isPaid, setPaid, unpaidCount } = __modules['core/subs.js'];
+const { paidDot } = __modules['views/common.js'];
+// "Stałe wydatki": for every fixed expense (a sub-category, or a category without any) one tap marks it as paid this month.
+
+function renderFixed(ctx) {
+  const { state, ui, today, rerender } = ctx;
+  if (!ui.fixed) ui.fixed = { month: monthKey(today) };
+  const month = ui.fixed.month;
+  const stats = monthStats(state, month);
+  const items = paidItems(state);
+  const unpaid = unpaidCount(state, month);
+  const go = (delta) => { ui.fixed.month = addMonths(month, delta); rerender(); };
+
+  const byCategory = new Map();
+  for (const it of items) byCategory.set(it.categoryId, [...(byCategory.get(it.categoryId) || []), it]);
+
+  return h('div', { class: 'stack' },
+    h('section', { class: 'card' },
+      h('div', { class: 'month-nav' },
+        h('button', { type: 'button', class: 'btn btn--icon', 'aria-label': 'Poprzedni miesiąc', onclick: () => go(-1) }, '‹'),
+        h('strong', { id: 'fixed-month' }, monthLabel(month)),
+        h('button', { type: 'button', class: 'btn btn--icon', 'aria-label': 'Następny miesiąc', onclick: () => go(1) }, '›')),
+      h('p', { class: `fixed-summary ${unpaid ? 'is-unpaid' : 'is-paid'}`, id: 'fixed-summary', role: 'status' },
+        paidDot(unpaid === 0), unpaid ? `Niezapłacone: ${unpaid} z ${items.length}` : items.length ? 'Wszystko zapłacone' : 'Brak stałych wydatków do śledzenia')),
+    [...byCategory.values()].map((list) => {
+      const cat = list[0].category;
+      return h('section', { class: 'card', style: `--tc:${cat.color}` },
+        h('h2', { class: 'card__title' }, cat.name),
+        h('ul', { class: 'paid-list' }, list.map((it) => {
+          const paid = isPaid(state, month, it.categoryId, it.subId);
+          const spent = stats.bySub.get(`${it.categoryId}/${it.subId}`) || 0;
+          return h('li', {}, h('button', {
+            type: 'button', class: `paid-row ${paid ? 'is-paid' : 'is-unpaid'}`, 'data-item': `${it.categoryId}/${it.subId}`, 'aria-pressed': paid ? 'true' : 'false',
+            onclick: () => update((s) => setPaid(s, month, it.categoryId, it.subId, !paid)),
+          },
+          paidDot(paid),
+          h('span', { class: 'paid-row__name' }, it.subId ? cat.subs.find((x) => x.id === it.subId).name : cat.name),
+          h('span', { class: 'paid-row__amount' }, spent ? formatMoney(spent) : '–'),
+          h('span', { class: 'paid-row__state' }, paid ? 'Zapłacone' : 'Niezapłacone')));
+        })));
+    }),
+    h('p', { class: 'muted' }, 'Stuknij wiersz, żeby zmienić. Zapisanie wydatku w kategorii oznacza go automatycznie jako zapłacony. Które kategorie są śledzone, ustawisz w „Konta i kategorie”.'));
+}
+
+return { renderFixed };
+})();
+
 // ---- views/cloud.js ----
 __modules['views/cloud.js'] = (() => {
 const { h, toast } = __modules['ui/dom.js'];
@@ -4169,6 +4613,7 @@ const { renderAccounts } = __modules['views/accounts.js'];
 const { renderBalances } = __modules['views/balances.js'];
 const { renderStats } = __modules['views/stats.js'];
 const { renderSummary } = __modules['views/summary.js'];
+const { renderFixed } = __modules['views/fixed.js'];
 const { renderData } = __modules['views/data.js'];
 const { initCloud, cloudEnabled, cloudStatusText, cloud } = __modules['cloud/cloud.js'];
 // Bottom menu (phone) / top tabs (computer).
@@ -4184,6 +4629,7 @@ const PAGES = [
   ['entries', 'Wpisy', renderEntries],
   ['summary', 'Podsumowanie roku', renderSummary],
   ['balances', 'Salda i waluty', renderBalances],
+  ['fixed', 'Stałe wydatki', renderFixed],
   ['bulk', 'Wiele wpisów naraz', () => h('div', { class: 'stack' }, section('Wiele wpisów naraz', bulkForm()))],
   ['manage', 'Konta i kategorie', renderAccounts],
   ['settings', 'Ustawienia i wygląd', renderSettings],

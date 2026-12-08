@@ -11,7 +11,7 @@ const tx = (id, type, amount, extra = {}) => ({ id, type, date: '2027-03-05', am
 const withTx = (...list) => { const s = createDefaultState(); s.transactions.push(...list); return s; };
 const snap = (s, oko, ing = 0) => s.snapshots.push({ month: '2027-03', ing, oko, zr: 0, usd: null, eur: null, usdRate: null, eurRate: null });
 
-test('Żarcie, Subskrypcje and both Wolne środki are separate physical accounts: in the total, not in savings', () => {
+test('Jedzenie, Subskrypcje and both Wolne środki are separate physical accounts: in the total, not in savings', () => {
   const s = withTx(
     tx('d1', 'deposit', 50000, { accountId: 'acc_food' }), tx('d2', 'deposit', 20000, { accountId: 'acc_free_adam' }),
     tx('d3', 'deposit', 10000, { accountId: 'acc_subs' }), tx('d4', 'deposit', 30000, { accountId: 'acc_car' }));
@@ -23,7 +23,7 @@ test('Żarcie, Subskrypcje and both Wolne środki are separate physical accounts
   assert.equal(p.total, 40000 + 100000 + 80000);
 });
 
-test('old data with Żarcie / Wolne środki / Subskrypcje on OKO is migrated once, entries untouched', () => {
+test('old data with Jedzenie / Wolne środki / Subskrypcje on OKO is migrated once, entries untouched', () => {
   const old = createDefaultState();
   for (const a of old.accounts) a.location = 'oko';
   old.settings = {};
@@ -46,17 +46,17 @@ test('migration does not touch accounts the user added', () => {
   assert.equal(normalizeState(old).accounts.find((a) => a.id === 'acc_x').location, 'oko');
 });
 
-test('spending from Żarcie stays in statistics and the year summary', () => {
+test('spending from Jedzenie stays in statistics and the year summary', () => {
   const s = withTx(tx('d', 'deposit', 80000, { accountId: 'acc_food' }), tx('s', 'spend', 30000, { accountId: 'acc_food' }), tx('i', 'income', 200000, { person: 'Adam' }));
   const m = monthStats(s, '2027-03');
   assert.equal(m.spendByAccount.get('acc_food'), 30000);
   assert.equal(m.accountSpend, 30000);
   const text = JSON.stringify(yearSummary(s, 2027, TODAY));
-  assert.match(text, /Żarcie/);
+  assert.match(text, /Jedzenie/);
 });
 
 test('deposit from income to savings, Adam ING and ŻR: lowers "do rozdysponowania", changes no balance, no double counting', () => {
-  const s = withTx(tx('i', 'income', 500000, { person: 'Adam' }), tx('x1', 'expense', 100000, { categoryId: 'cat_rent' }),
+  const s = withTx(tx('i', 'income', 500000, { person: 'Adam' }), tx('x1', 'expense', 100000, { categoryId: 'cat_media' }),
     tx('a', 'deposit', 50000, { accountId: '@savings' }), tx('b', 'deposit', 30000, { accountId: '@ing' }), tx('c', 'deposit', 20000, { accountId: '@zr' }), tx('d', 'deposit', 10000, { accountId: 'acc_car' }));
   for (const t of s.transactions) assert.equal(validateTransaction(t, s), null, t.id);
   normalizeState(JSON.parse(JSON.stringify(s)));

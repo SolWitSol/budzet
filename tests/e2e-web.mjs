@@ -144,6 +144,7 @@ await step('Logowanie Google → pierwsze wysłanie danych do chmury', async () 
   await tab(A.page, 'Plik i kopie');
   await A.page.click('#cloud-signin');
   await waitStatus(A.page, /Zsynchronizowano/);
+  await A.page.waitForFunction(() => /Zsynchronizowano/.test(document.getElementById('cloud-status')?.textContent || ''), null, { timeout: 8000 });
   assert.match(await A.page.textContent('#cloud-status'), /Zsynchronizowano/);
   assert.equal(cloud.doc.rev, 1);
   assert.equal(cloudData().transactions.length, 1);
@@ -170,6 +171,26 @@ await step('Autor wpisu synchronizuje się: drugi telefon widzi, kto dodał', as
   await B.page.evaluate(() => { location.hash = 'add'; });
   await B.page.waitForSelector('#recent-list .recent__row');
   assert.match(await B.page.locator('#recent-list .recent__row').first().textContent(), /Adam/);
+});
+
+await step('Podkategorie, „zapłacone” i własna kolejność synchronizują się między telefonami', async () => {
+  // phone A: mark Czynsz as paid, add a sub-category to Zdrowie, move Auto up
+  await A.page.evaluate(() => { location.hash = 'fixed'; });
+  await A.page.click('.paid-row[data-item="cat_media/sub_rent"]');
+  await waitStatus(A.page, /Zsynchronizowano/);
+  await A.page.evaluate(() => { location.hash = 'manage'; });
+  await A.page.fill('[data-subs="acc_health"] [data-sub-new]', 'Dentysta');
+  await A.page.press('[data-subs="acc_health"] [data-sub-new]', 'Enter');
+  await A.page.locator('form[data-account="acc_car"] [data-move="up"]').click();
+  await waitStatus(A.page, /Zsynchronizowano/);
+  // phone B receives all three
+  await B.page.waitForFunction(() => { location.hash = 'fixed'; return document.querySelector('.paid-row[data-item="cat_media/sub_rent"]')?.getAttribute('aria-pressed') === 'true'; }, null, { timeout: 8000 });
+  await B.page.evaluate(() => { location.hash = 'manage'; });
+  await B.page.waitForFunction(() => document.querySelector('[data-subs="acc_health"] .subs__row input')?.value === 'Dentysta', null, { timeout: 8000 });
+  await B.page.evaluate(() => { location.hash = 'add'; });
+  await B.page.click('#add-type-spend');
+  const order = await B.page.locator('.tiles-group').first().locator('.tile[data-target]:not(.tile--add)').evaluateAll((els) => els.map((e) => e.dataset.target));
+  assert.deepEqual(order.slice(0, 3), ['acc_health', 'acc_car', 'acc_dates']);
 });
 
 await step('Zalogowanie zostaje po odświeżeniu strony: bez ponownego logowania', async () => {

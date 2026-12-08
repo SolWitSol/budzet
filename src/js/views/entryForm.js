@@ -2,7 +2,7 @@ import { h, field, toast } from '../ui/dom.js';
 import { parseAmount, centsToInput, formatMoney } from '../core/money.js';
 import { todayISO, isValidDate, monthKey, monthLabel } from '../core/dates.js';
 import { monthStats } from '../core/calc.js';
-import { TX_TYPES, PEOPLE, validateTransaction, cleanTransaction, newId, SPECIAL_TARGETS, targetInfo } from '../core/model.js';
+import { TX_TYPES, PEOPLE, entryProblem, cleanTransaction, newId, SPECIAL_TARGETS, targetInfo } from '../core/model.js';
 import { update, getState } from '../store.js';
 import { getPref } from '../prefs.js';
 import { activeAccounts, activeCategories, chipGroup } from './common.js';
@@ -20,7 +20,7 @@ export function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultTyp
   const state = getState();
   const values = tx
     ? { ...tx, amountText: centsToInput(tx.amount) }
-    : { type: lastAdd.type || defaultType, date: lastAdd.date || todayISO(), amountText: '', person: 'Adam', accountId: '', toAccountId: '', categoryId: '', note: '' };
+    : { type: lastAdd.type || defaultType, date: lastAdd.date || todayISO(), amountText: '', person: 'Adam', accountId: '', toAccountId: '', categoryId: '', subId: '', note: '' };
   const errors = {};
   const root = h('form', { class: 'entry-form', novalidate: true, 'aria-label': tx ? 'Edycja wpisu' : 'Nowy wpis' });
 
@@ -46,7 +46,7 @@ export function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultTyp
       h('div', { class: 'form-grid' },
         field({ label: 'Data', id: `${idPrefix}-date`, error: errors.date, input: h('input', { type: 'date', value: values.date, required: true, oninput: (e) => { values.date = e.target.value; updateAvail(); } }) }),
         field({ label: 'Kwota (zł)', id: `${idPrefix}-amount`, error: errors.amount, input: h('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', placeholder: 'np. 250,00', value: values.amountText, required: true, oninput: (e) => { values.amountText = e.target.value; updateAvail(); } }) }),
-        field({ label: 'Opis (opcjonalnie)', id: `${idPrefix}-note`, input: h('input', { type: 'text', maxlength: 200, placeholder: values.type === 'spend' ? 'np. paliwo, naprawa' : '', value: values.note, oninput: (e) => { values.note = e.target.value; } }) })),
+        field({ label: values.type === 'expense' && state.categories.find((c) => c.id === values.categoryId)?.special === 'outside' ? 'Opis (obowiązkowy)' : 'Opis (opcjonalnie)', id: `${idPrefix}-note`, input: h('input', { type: 'text', maxlength: 200, placeholder: values.type === 'spend' ? 'np. paliwo, naprawa' : '', value: values.note, oninput: (e) => { values.note = e.target.value; } }) })),
       availEl,
       errors.form ? h('p', { class: 'form-error', role: 'alert' }, errors.form) : null,
       h('div', { class: 'form-actions' },
@@ -56,9 +56,17 @@ export function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultTyp
     updateAvail();
   }
 
+  const parentOf = (id) => (values.type === 'spend' ? state.accounts.find((a) => a.id === id) : values.type === 'expense' ? state.categories.find((c) => c.id === id) : null);
+  const subGroup = (p) => {
+    const parent = parentOf(values.type === 'spend' ? values.accountId : values.categoryId);
+    if (!parent || !parent.subs.length) return [];
+    return [chipGroup({ legend: 'Podkategoria (opcjonalnie)', id: `${p}-sub`, name: `${p}-sub`, options: [['', 'brak'], ...parent.subs.map((x) => [x.id, x.name])], value: values.subId || '', onchange: (x) => { values.subId = x; render(); } })];
+  };
+
   // Re-render after picking a chip and keep keyboard focus on the chosen option.
   const pick = (key, name) => (v) => {
     values[key] = v;
+    if (key === 'accountId' || key === 'categoryId') values.subId = parentOf(v)?.defaultSub || ''; // the default sub-category is only a suggestion
     render();
     root.querySelector(`input[name="${name}"][value="${CSS.escape(v)}"]`)?.focus();
   };
@@ -93,10 +101,10 @@ export function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultTyp
       case 'deposit':
       case 'spend':
         if (!activeAccounts(state).length) return [h('p', { class: 'form-error' }, 'Najpierw dodaj konto wirtualne w zakładce „Konta”.')];
-        return [chipGroup({ legend: values.type === 'deposit' ? 'Na konto' : 'Z konta', id: `${p}-account`, name: `${p}-account`, options: accountOpts(), value: values.accountId, error: errors.account, onchange: pick('accountId', `${p}-account`) })];
+        return [chipGroup({ legend: values.type === 'deposit' ? 'Na konto' : 'Z konta', id: `${p}-account`, name: `${p}-account`, options: accountOpts(), value: values.accountId, error: errors.account, onchange: pick('accountId', `${p}-account`) }), ...(values.type === 'spend' ? subGroup(p) : [])];
       case 'expense':
         if (!activeCategories(state).length) return [h('p', { class: 'form-error' }, 'Najpierw dodaj kategorię w zakładce „Konta”.')];
-        return [chipGroup({ legend: 'Kategoria', id: `${p}-category`, name: `${p}-category`, options: categoryOpts(), value: values.categoryId, error: errors.category, onchange: pick('categoryId', `${p}-category`) })];
+        return [chipGroup({ legend: 'Kategoria', id: `${p}-category`, name: `${p}-category`, options: categoryOpts(), value: values.categoryId, error: errors.category, onchange: pick('categoryId', `${p}-category`) }), ...subGroup(p)];
       case 'transfer':
         return [
           chipGroup({ legend: 'Z konta', id: `${p}-from`, name: `${p}-from`, options: accountOpts(), value: values.accountId, error: errors.account, onchange: pick('accountId', `${p}-from`) }),
@@ -119,11 +127,11 @@ export function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultTyp
     else if (amount.value === null || amount.value === 0) errors.amount = 'Podaj kwotę większą od zera.';
     const candidate = cleanTransaction({
       id: tx ? tx.id : newId('tx'), type: values.type, date: values.date, amount: amount.value,
-      person: values.person, accountId: values.accountId, toAccountId: values.toAccountId, categoryId: values.categoryId, note: values.note,
+      person: values.person, accountId: values.accountId, toAccountId: values.toAccountId, categoryId: values.categoryId, subId: values.subId, note: values.note,
       by: tx ? tx.by : getPref('me'), at: tx ? tx.at : Date.now(), // keep who added it and when when editing
     });
     if (!errors.amount) {
-      const err = validateTransaction(candidate, getState());
+      const err = entryProblem(candidate, getState());
       if (err) {
         if (/dat/i.test(err)) errors.date = err;
         else if (/przychód/.test(err)) errors.form = err;
