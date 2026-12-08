@@ -85,10 +85,15 @@ Reguły sprawiają, że dane widzicie tylko Wy dwoje. Nawet ktoś, kto zna adres
 4. `allowedEmails: []` **zostaw puste**. Repozytorium jest publiczne, więc wpisane tu adresy widziałby każdy, a reguły z kroku 1.4 i tak wpuszczają tylko Was.
 5. Kliknij zielony **Commit changes…** → **Commit changes**.
 
-### 2.2. Sprawdź GitHub Pages
-GitHub Pages jest już włączony (źródło: gałąź `main`, folder `/docs`).
-Możesz to sprawdzić w **Settings → Pages**: powinno być widać „Your site is live at https://solwitsol.github.io/budzet/”.
-Po każdej zmianie pliku strona odświeża się w ciągu 1–2 minut.
+### 2.2. Włącz GitHub Pages (jednorazowo)
+1. Wejdź na **https://github.com/SolWitSol/budzet/settings/pages**.
+2. W sekcji **Build and deployment** → **Source** wybierz **Deploy from a branch**.
+3. **Branch:** wybierz `main`, obok folder **`/docs`** → **Save**.
+4. Po 1–2 minutach odśwież tę stronę: na górze pojawi się „Your site is live at https://solwitsol.github.io/budzet/”.
+
+Po każdej zmianie pliku (np. config.js) strona odświeża się sama w ciągu 1–2 minut.
+
+> Krok 1.4 (generator reguł) wymaga działającej strony, więc najwygodniej zrobić najpierw 2.2, a potem wrócić do 1.4.
 
 ---
 
