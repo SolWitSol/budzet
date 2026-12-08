@@ -204,3 +204,27 @@ test('regression: sub-categories stripped by an older app version are put back o
   fixed.categories.find((c) => c.id === 'cat_media').subs = [];
   assert.deepEqual(normalizeState(clone(fixed)).categories.find((c) => c.id === 'cat_media').subs, []);
 });
+
+test('scenario: a recurring cost answered "paid" counts only for that month; next month the new entry is unpaid and shows in "Do zapłaty"', async () => {
+  const { applyRecurring, makeRecurring } = await import('../src/js/core/recurring.js');
+  const { dueItems } = await import('../src/js/core/subs.js');
+  const s = createDefaultState();
+  const first = tx('expense', '2026-12-05', 120000, { categoryId: 'cat_media', subId: 'sub_rent' });
+  s.transactions.push(first);
+  s.recurring.push(makeRecurring(first, 'rec-rent'));
+  setPaid(s, '2026-12', 'cat_media', 'sub_rent', true); // the user answered "Tak" when adding it
+  assert.deepEqual(dueItems(s, '2026-12'), []);
+  assert.equal(applyRecurring(s, '2027-01-10', 1), 1); // 5 Jan has passed
+  const added = s.transactions.filter((t) => t.id !== first.id);
+  assert.equal(added.length, 1); // 5 Jan already passed on 10 Jan
+  assert.equal(added[0].subId, 'sub_rent');
+  assert.deepEqual(dueItems(s, '2027-01').map((x) => [x.label, x.amount]), [['Media › Czynsz', 120000]]); // unpaid again
+  assert.deepEqual(dueItems(s, '2026-12'), []); // December stays paid
+  assert.ok(isPaid(s, '2026-12', 'cat_media', 'sub_rent'));
+  assert.ok(!isPaid(s, '2027-01', 'cat_media', 'sub_rent'));
+  // one more month later, after the user paid January
+  setPaid(s, '2027-01', 'cat_media', 'sub_rent', true);
+  applyRecurring(s, '2027-02-10', 2);
+  assert.deepEqual(dueItems(s, '2027-02').map((x) => x.label), ['Media › Czynsz']);
+  assert.deepEqual(dueItems(s, '2027-01'), []);
+});
