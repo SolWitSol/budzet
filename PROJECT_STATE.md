@@ -1,6 +1,6 @@
 # Stan projektu
 
-**Stack:** czysty HTML/CSS/JS (bez bibliotek), build do jednego pliku `dist/budzet.html`.
+**Stack:** czysty HTML/CSS/JS (bez bibliotek), build do jednego pliku `dist/budzet.html` oraz wersji online `docs/` (GitHub Pages + Firebase SDK 13.4.0 z CDN gstatic, ładowany dynamicznie).
 
 ## Model danych (`src/js/core/model.js`, wersja 1)
 - `accounts` – konta wirtualne: `location` = `oko` (część OKO Adam), `ing` (część Adam ING), `own` (osobne konto). Saldo = `opening` + wpłaty − wydatki ± przeniesienia.
@@ -21,11 +21,23 @@
 - Konta/kategorie z historią nie mogą być usunięte – tylko archiwizowane (historia sald się nie zmienia).
 - Podsumowanie roku: reguły w `core/summary.js`, bez AI.
 
+## Wersja online (`src/js/cloud/`, `src/web/`)
+- `cloud/config.js` – odczyt i walidacja `window.BUDZET_CONFIG` (plik `docs/config.js`), generator reguł Firestore.
+- `cloud/sync.js` – silnik synchronizacji niezależny od Firebase (adapter `subscribe`/`commit`): lokalna kopia jest zawsze pierwsza, do chmury idzie po 1,5 s; transakcja z licznikiem `rev`; meta (`base`, `rev`, `dirty`) w localStorage `budzet-domowy:sync`.
+- `core/merge.js` – scalanie trójstronne (base/lokalna/zdalna) po id; ten sam element zmieniony na obu urządzeniach → wygrywa wersja wysyłana; usunięcie wygrywa, chyba że druga strona edytowała.
+- `cloud/firebase.js` – jedyne miejsce z API Firebase (logowanie popup → redirect, dokument `households/{householdId}`, pamięć podręczna Firestore w RAM, bo offline obsługuje nasza kopia lokalna).
+- Dane w chmurze: jeden dokument `{data: JSON, rev, savedAt, savedBy}`; reguły dopuszczają tylko wskazane e-maile, `rev` musi rosnąć o 1, brak usuwania.
+- Nowe urządzenie z pustymi danymi przejmuje dane z chmury; urządzenie z danymi przy pierwszym połączeniu scala obie kopie (nic nie ginie).
+- `src/web/sw.js` – PWA offline: własne pliki network-first, SDK Firebase cache-first.
+
 ## Znane ograniczenia
+- Wersja online: dokument Firestore ma limit 1 MiB (wystarcza na wiele lat wpisów; reguły tną przy 900 kB).
+- Logowania prawdziwym kontem Google nie dało się sprawdzić w środowisku testowym – testy używają atrapy Firebase.
 - Zapis do pliku tylko w Chrome/Edge (File System Access API).
 - Przeniesienie między kontem na OKO a kontem osobnym zmienia sumę „Razem” do czasu wpisania nowego salda OKO (realny przelew bankowy trzeba odzwierciedlić w saldach).
 
 ## Ostatnie prace
+- 2026-12-08: wersja online (GitHub Pages + Firebase, PWA, synchronizacja z scalaniem), INSTRUKCJA.md; 73 testy logiki, 35 + 14 kroków w przeglądarce.
 - 2026-12-08: pierwsza wersja, 40 testów logiki + 30 kroków testu w przeglądarce.
 - 2026-12-08: ustawianie salda kont (typ wpisu `setbalance`, działa od początku dnia, nie wpływa na statystyki), „Zacznij od zera”.
 - 2026-12-08: czytelność – większy tekst, stałe kolory znaczeń (--k-* w tokens.css), szeroki Arkusz.

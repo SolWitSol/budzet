@@ -1,0 +1,129 @@
+# Budżet domowy online – instrukcja krok po kroku
+
+Na końcu będziecie mieli aplikację pod adresem **https://solwitsol.github.io/budzet/**.
+Oboje logujecie się swoim kontem Google i widzicie te same dane na telefonach i komputerze.
+Aplikacja działa też bez internetu, a zmiany wysyła sama, gdy internet wróci.
+
+Całość zajmuje około 20 minut i jest za darmo (darmowy plan Firebase „Spark” w zupełności wystarczy).
+Nikomu nie podajesz żadnego hasła. Kod aplikacji jest już wgrany do repozytorium SolWitSol/budzet.
+
+Do przygotowania:
+- adres Gmail Adama i adres Gmail Ady (tymi kontami będziecie się logować);
+- komputer z przeglądarką (Chrome, Edge lub Firefox).
+
+---
+
+## Część 1. Firebase (miejsce na wspólne dane)
+
+### 1.1. Utwórz projekt
+1. Wejdź na **https://console.firebase.google.com** i zaloguj się kontem Google (np. Adama).
+2. Kliknij **Utwórz projekt** (albo „Dodaj projekt”).
+3. Nazwa: `budzet-domowy` → **Dalej**.
+4. Google Analytics: **wyłącz** (niepotrzebne) → **Utwórz projekt** → poczekaj → **Dalej**.
+
+### 1.2. Włącz logowanie przez Google
+1. W menu po lewej: **Kompilacja → Authentication** (czasem „Uwierzytelnianie”) → **Rozpocznij**.
+2. Zakładka **Metoda logowania** → wybierz **Google**.
+3. Przełącz na **Włącz**, w polu „Adres e-mail pomocy” wybierz swój adres → **Zapisz**.
+4. Zakładka **Ustawienia → Autoryzowane domeny** → **Dodaj domenę** → wpisz:
+   ```
+   solwitsol.github.io
+   ```
+   → **Dodaj**. (Bez tego logowanie pokaże błąd „unauthorized-domain”).
+
+### 1.3. Utwórz bazę danych
+1. W menu po lewej: **Kompilacja → Firestore Database** → **Utwórz bazę danych**.
+2. Lokalizacja: **europe-central2 (Warszawa)** albo **eur3 (Europe)**. Tego potem nie da się zmienić, ale obie są dobre.
+3. Tryb: **Tryb produkcyjny** → **Utwórz**.
+
+### 1.4. Ustaw reguły bezpieczeństwa (najważniejszy krok)
+Reguły sprawiają, że dane widzicie tylko Wy dwoje. Nawet ktoś, kto zna adres aplikacji, nic nie odczyta.
+
+1. Otwórz aplikację **https://solwitsol.github.io/budzet/** → zakładka **Plik i kopie** → rozwiń **Generator reguł bezpieczeństwa Firestore**.
+2. Wpisz adres Gmail Adama i adres Gmail Ady → **Utwórz reguły** → **Kopiuj**.
+   (Adresy nie są nigdzie zapisywane, generator tylko składa tekst).
+3. W Firebase: **Firestore Database → zakładka Reguły**. Zaznacz cały istniejący tekst, usuń go i wklej skopiowane reguły.
+4. Kliknij **Opublikuj**.
+
+> Bez generatora: otwórz plik `docs/firestore.rules` z repozytorium, zamień dwa przykładowe adresy na Wasze (małymi literami) i wklej całość.
+
+### 1.5. Zarejestruj aplikację i skopiuj konfigurację
+1. Kliknij **zębatkę** obok „Przegląd projektu” → **Ustawienia projektu**.
+2. Na dole, w sekcji **Twoje aplikacje**, kliknij ikonę **`</>`** (Sieć / Web).
+3. Nazwa: `budzet` → **nie** zaznaczaj „Firebase Hosting” → **Zarejestruj aplikację**.
+4. Pokaże się kod z fragmentem podobnym do tego:
+   ```js
+   const firebaseConfig = {
+     apiKey: "AIzaSy...",
+     authDomain: "budzet-domowy-1234.firebaseapp.com",
+     projectId: "budzet-domowy-1234",
+     storageBucket: "budzet-domowy-1234.firebasestorage.app",
+     messagingSenderId: "123456789",
+     appId: "1:123456789:web:abc123"
+   };
+   ```
+   Zostaw tę kartę otwartą. Te dane **nie są tajne**: Google projektuje je tak, żeby były w aplikacji. Dane chronią reguły z kroku 1.4.
+
+---
+
+## Część 2. GitHub (strona z aplikacją)
+
+### 2.1. Wklej konfigurację do jedynego pliku ustawień
+1. Wejdź na **https://github.com/SolWitSol/budzet** → folder **docs** → plik **config.js**.
+2. Kliknij **ołówek** (Edit this file) w prawym górnym rogu pliku.
+3. Każde `"WKLEJ_TUTAJ"` zamień na odpowiednią wartość z Firebase (zostaw cudzysłowy i przecinki). Przykład:
+   ```js
+   firebase: {
+     apiKey: "AIzaSy...",
+     authDomain: "budzet-domowy-1234.firebaseapp.com",
+     projectId: "budzet-domowy-1234",
+     storageBucket: "budzet-domowy-1234.firebasestorage.app",
+     messagingSenderId: "123456789",
+     appId: "1:123456789:web:abc123"
+   },
+   ```
+4. `allowedEmails: []` **zostaw puste**. Repozytorium jest publiczne, więc wpisane tu adresy widziałby każdy, a reguły z kroku 1.4 i tak wpuszczają tylko Was.
+5. Kliknij zielony **Commit changes…** → **Commit changes**.
+
+### 2.2. Sprawdź GitHub Pages
+GitHub Pages jest już włączony (źródło: gałąź `main`, folder `/docs`).
+Możesz to sprawdzić w **Settings → Pages**: powinno być widać „Your site is live at https://solwitsol.github.io/budzet/”.
+Po każdej zmianie pliku strona odświeża się w ciągu 1–2 minut.
+
+---
+
+## Część 3. Pierwsze uruchomienie
+
+1. Otwórz **https://solwitsol.github.io/budzet/** → zakładka **Plik i kopie**.
+2. Kliknij **Zaloguj przez Google** i wybierz swoje konto. Status u góry powinien pokazać **„Zsynchronizowano”**.
+3. **Przeniesienie dotychczasowych danych** (tylko raz, na jednym urządzeniu):
+   - w starej wersji (plik `budzet.html`): **Plik i kopie → Pobierz kopię (JSON)**;
+   - w wersji online: **Plik i kopie → Wczytaj kopię…** → wybierz ten plik → **Zastąp**.
+   Dane same pojawią się na pozostałych urządzeniach.
+4. Na drugim urządzeniu (np. telefon Ady) wystarczy otworzyć adres i zalogować się kontem Ady.
+
+### Instalacja na telefonie (ikona jak zwykła aplikacja)
+- **Android (Chrome):** otwórz adres → menu **⋮** → **Zainstaluj aplikację** albo **Dodaj do ekranu głównego**.
+- **iPhone (Safari):** otwórz adres → **Udostępnij** (kwadrat ze strzałką) → **Do ekranu początkowego** → **Dodaj**.
+  Jeśli logowanie z ikony na ekranie nie zadziała, zaloguj się raz w zwykłym Safari, a potem otwórz aplikację z ikony.
+
+---
+
+## Jak to działa na co dzień
+- Każda zmiana zapisuje się od razu na urządzeniu, a do chmury wysyła się po chwili sama.
+- Bez internetu wszystko działa; status pokaże „Offline – zmiany wyślą się później”.
+- Gdy oboje dodacie wpisy w tym samym czasie, zostają **wszystkie**. Gdy oboje zmienicie **ten sam** wpis, zostaje wersja wysłana później.
+- Kopię zapasową JSON nadal możecie pobierać w **Plik i kopie** (zalecane raz w miesiącu).
+- Stary plik `budzet.html` dalej działa jako wersja awaryjna bez internetu i bez chmury.
+
+## Gdy coś nie działa
+| Co widzisz | Co zrobić |
+|---|---|
+| „Synchronizacja jest wyłączona, bo plik config.js nie jest jeszcze uzupełniony” | Wróć do kroku 2.1, sprawdź, czy nie zostało żadne `WKLEJ_TUTAJ`. Poczekaj 2 minuty i odśwież stronę. |
+| Okno logowania pokazuje błąd `unauthorized-domain` | Krok 1.2 pkt 4: dodaj domenę `solwitsol.github.io`. |
+| „Brak dostępu do chmury” | Reguły z kroku 1.4 nie zawierają adresu, którym się logujesz (albo nie kliknięto „Opublikuj”). |
+| Okno logowania się nie otwiera | Przeglądarka zablokowała wyskakujące okienko: zezwól na nie dla tej strony i kliknij jeszcze raz. |
+| Na telefonie stara wersja aplikacji | Zamknij aplikację całkowicie i otwórz ponownie (przy internecie). |
+
+## Dodatkowe zabezpieczenie (opcjonalnie)
+W **https://console.cloud.google.com/apis/credentials** (ten sam projekt) możesz kliknąć klucz „Browser key”, wybrać **Ograniczenia aplikacji → Witryny** i dodać `https://solwitsol.github.io/*` oraz `https://budzet-domowy-XXXX.firebaseapp.com/*` (Twój authDomain). Klucz zadziała wtedy tylko z Waszej strony. Nie jest to konieczne, bo dane chronią reguły.

@@ -13,6 +13,7 @@ import { renderBalances } from './views/balances.js';
 import { renderStats } from './views/stats.js';
 import { renderSummary } from './views/summary.js';
 import { renderData } from './views/data.js';
+import { initCloud, cloudEnabled, cloudStatusText, cloud } from './cloud/cloud.js';
 
 const TABS = [
   ['dashboard', 'Pulpit', renderDashboard],
@@ -109,13 +110,32 @@ function go(tab) {
   window.scrollTo(0, 0);
 }
 
-function renderHeader() {
+const CLOUD_TONE = { synced: 'cloud-ok', pending: 'cloud-warn', offline: 'cloud-warn', unavailable: 'cloud-warn', 'signed-out': 'cloud-warn', error: 'cloud-bad', denied: 'cloud-bad', forbidden: 'cloud-bad' };
+
+function statusPill() {
+  if (cloudEnabled()) return { cls: `save-status--${CLOUD_TONE[cloud.kind] || 'local'}`, text: cloudStatusText() };
   const handle = getFileHandle();
+  return {
+    cls: `save-status--${saveStatus.kind}`,
+    text: handle || saveStatus.kind === 'error' || saveStatus.kind === 'pending' ? saveStatus.text : 'Zapis w przeglądarce',
+  };
+}
+
+function updateStatusPill() {
+  const el = document.getElementById('save-status');
+  if (!el) return;
+  const { cls, text } = statusPill();
+  el.className = `save-status ${cls}`;
+  el.lastChild.textContent = text;
+}
+
+function renderHeader() {
+  const pill = statusPill();
   return h('header', { class: 'topbar' },
     h('div', { class: 'topbar__inner' },
       h('h1', { class: 'brand' }, h('span', { class: 'brand__mark', 'aria-hidden': 'true' }, '◆'), 'Budżet domowy'),
-      h('button', { type: 'button', class: `save-status save-status--${saveStatus.kind}`, id: 'save-status', title: 'Zobacz ustawienia zapisu', onclick: () => go('data') },
-        saveStatus.kind === 'error' ? '⚠ ' : '● ', handle || saveStatus.kind === 'error' || saveStatus.kind === 'pending' ? saveStatus.text : 'Zapis w przeglądarce')),
+      h('button', { type: 'button', class: `save-status ${pill.cls}`, id: 'save-status', title: 'Zobacz ustawienia zapisu', onclick: () => go('data') },
+        '● ', pill.text)),
     h('nav', { class: 'tabs', 'aria-label': 'Sekcje' },
       h('ul', {}, TABS.map(([id, label]) => h('li', {}, h('a', { href: `#${id}`, class: `tabs__link${ui.tab === id ? ' is-active' : ''}`, 'aria-current': ui.tab === id ? 'page' : null, onclick: (e) => { e.preventDefault(); go(id); } }, label))))));
 }
@@ -139,11 +159,11 @@ function render() {
     renderHeader(),
     h('main', { id: 'main', class: `container${ui.tab === 'sheet' ? ' container--wide' : ''}`, tabindex: '-1' },
       ui.reconnect ? h('div', { class: 'banner banner--info' }, h('span', {}, `Kliknij, aby ponownie połączyć plik danych „${ui.reconnect.name}”.`), h('button', { type: 'button', class: 'btn btn--small btn--primary', id: 'reconnect-btn', onclick: actions.reconnect }, 'Połącz plik')) : null,
-      !getFileHandle() && !ui.reconnect && supportsFileAccess() && state.transactions.length === 0 && ui.tab === 'dashboard'
+      !cloudEnabled() && !getFileHandle() && !ui.reconnect && supportsFileAccess() && state.transactions.length === 0 && ui.tab === 'dashboard'
         ? h('div', { class: 'banner banner--info' }, h('span', {}, 'Witaj! Wybierz plik, w którym będą zapisywane dane (albo zostaw zapis w przeglądarce).'), h('button', { type: 'button', class: 'btn btn--small btn--primary', onclick: actions.createFile }, 'Utwórz plik danych'), h('button', { type: 'button', class: 'btn btn--small', onclick: actions.openFile }, 'Otwórz istniejący'))
         : null,
       content),
-    h('footer', { class: 'footer container' }, 'Dane zostają na tym komputerze. Kursy walut: NBP (tabela A).'));
+    h('footer', { class: 'footer container' }, cloud.info.ok ? 'Dane są na tym urządzeniu i we wspólnej chmurze Firebase. Kursy walut: NBP (tabela A).' : 'Dane zostają na tym komputerze. Kursy walut: NBP (tabela A).'));
   if (active && document.getElementById(active)) document.getElementById(active).focus({ preventScroll: true });
   window.scrollTo(0, scrollY);
   const sheet = document.getElementById('sheet-wrap');
@@ -155,23 +175,22 @@ async function start() {
   initState(local.state || createDefaultState());
   if (local.error) toast(local.error, 'error');
 
-  try {
-    const restored = await restoreHandle();
-    if (restored?.permission === 'granted') await attachHandle(restored.handle);
-    else if (restored) ui.reconnect = restored.handle;
-  } catch (err) {
-    toast(`Nie udało się odczytać zapamiętanego pliku: ${err.message}`, 'error');
+  if (!cloudEnabled()) {
+    try {
+      const restored = await restoreHandle();
+      if (restored?.permission === 'granted') await attachHandle(restored.handle);
+      else if (restored) ui.reconnect = restored.handle;
+    } catch (err) {
+      toast(`Nie udało się odczytać zapamiętanego pliku: ${err.message}`, 'error');
+    }
   }
 
   const hash = location.hash.slice(1);
   if (TABS.some(([id]) => id === hash)) ui.tab = hash;
   window.addEventListener('hashchange', () => go(location.hash.slice(1)));
-  document.addEventListener('savestatus', () => {
-    const el = document.getElementById('save-status');
-    if (el) el.lastChild.textContent = getFileHandle() || saveStatus.kind !== 'local' ? saveStatus.text : 'Zapis w przeglądarce';
-    if (el) el.className = `save-status save-status--${saveStatus.kind}`;
-  });
+  document.addEventListener('savestatus', updateStatusPill);
   subscribe(render);
+  initCloud({ onChange: () => { if (ui.tab === 'data') render(); else updateStatusPill(); } });
   installChartTooltip();
   render();
 
@@ -179,4 +198,11 @@ async function start() {
   if (navigator.onLine !== false && (fx.USD.fetchedDate !== todayISO() || fx.EUR.fetchedDate !== todayISO())) refreshRates({ silent: true });
 }
 
+/** Online version only: offline support (service workers do not run from file://). */
+function registerServiceWorker() {
+  if (document.documentElement.dataset.build !== 'web' || !('serviceWorker' in navigator)) return;
+  navigator.serviceWorker.register('sw.js').catch((err) => console.warn('Service worker:', err.message));
+}
+
 start();
+registerServiceWorker();

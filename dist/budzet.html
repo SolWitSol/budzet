@@ -256,7 +256,7 @@ main:focus { outline: none; }
 .field__hint { font-size: var(--fs-xs); color: var(--c-muted); }
 .field__error, .form-error { font-size: var(--fs-sm); color: var(--c-bad); }
 .field__error:empty, .form-error:empty { display: none; }
-input[type="text"], input[type="date"], select { min-height: var(--tap); padding: 0 var(--sp-3); border: 1px solid var(--c-border-strong); border-radius: var(--radius-sm); background: var(--c-field); width: 100%; font-size: var(--fs-md); transition: border-color var(--transition), box-shadow var(--transition); }
+input[type="text"], input[type="date"], input[type="email"], select { min-height: var(--tap); padding: 0 var(--sp-3); border: 1px solid var(--c-border-strong); border-radius: var(--radius-sm); background: var(--c-field); width: 100%; font-size: var(--fs-md); transition: border-color var(--transition), box-shadow var(--transition); }
 input:focus, select:focus { border-color: var(--c-primary); box-shadow: 0 0 0 3px rgb(34 211 238 / 0.2); outline: none; }
 input::placeholder { color: var(--c-placeholder); }
 input[type="color"] { min-height: var(--tap); width: 64px; padding: 2px; border: 1px solid var(--c-border-strong); border-radius: var(--radius-sm); background: var(--c-bg); }
@@ -444,6 +444,20 @@ input:disabled, select:disabled { background: var(--c-surface-2); cursor: not-al
 .quick__group[data-kind="balance"] { --g-c: var(--k-balance); }
 .quick__hint { grid-column: 1 / -1; margin-top: -2px; }
 .field__label { font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+
+/* ---------- cloud sync (online version) ---------- */
+.save-status--cloud-ok { color: var(--c-primary); border-color: rgb(34 211 238 / 0.35); }
+.save-status--cloud-warn { color: var(--c-warn); border-color: var(--c-warn-border); }
+.save-status--cloud-bad { background: var(--c-bad-soft); color: var(--c-bad); border-color: var(--c-bad-border); }
+.cloud-status { font-weight: 600; }
+.cloud-status--ok { color: var(--c-primary); }
+.cloud-status--warn { color: var(--c-warn); }
+.cloud-status--bad { color: var(--c-bad); }
+.cloud-status--info { color: var(--c-info); }
+.details > summary { cursor: pointer; min-height: var(--tap); display: flex; align-items: center; font-weight: 600; color: var(--c-info); }
+.details[open] > summary { margin-bottom: var(--sp-3); }
+.details > * + * { margin-top: var(--sp-3); }
+.rules-output { width: 100%; min-height: 12rem; padding: var(--sp-3); border: 1px solid var(--c-border-strong); border-radius: var(--radius-sm); background: var(--c-field); color: var(--c-text); font: var(--fs-xs)/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; resize: vertical; }
 
 </style>
 </head>
@@ -1187,8 +1201,8 @@ function subscribe(fn) {
   return () => listeners.delete(fn);
 }
 
-function notify() {
-  for (const fn of listeners) fn(current);
+function notify(origin) {
+  for (const fn of listeners) fn(current, origin);
 }
 
 /** Applies `mutator` to a copy of the state, saves it and notifies listeners. */
@@ -1198,11 +1212,12 @@ function update(mutator) {
   replaceState(draft);
 }
 
-function replaceState(next) {
-  next.savedAt = new Date().toISOString();
+/** origin 'remote' = change that came from the cloud: keep its savedAt and do not send it back. */
+function replaceState(next, { origin = 'local' } = {}) {
+  if (origin !== 'remote') next.savedAt = new Date().toISOString();
   current = next;
   persist();
-  notify();
+  notify(origin);
 }
 
 function setStatus(kind, text) {
@@ -2968,6 +2983,543 @@ function monthTable(r) {
 return { renderSummary };
 })();
 
+// ---- cloud/config.js ----
+__modules['cloud/config.js'] = (() => {
+// Reads window.BUDZET_CONFIG (file config.js in the web version) and checks that it was filled in.
+// The Firebase web config is public by design; access is guarded by Firestore rules (buildRules).
+
+const FIREBASE_SDK_VERSION = '13.4.0';
+const FIREBASE_KEYS = ['apiKey', 'authDomain', 'projectId', 'appId'];
+const EMAIL_RE = /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/;
+const HOUSEHOLD_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const PLACEHOLDER_RE = /wklej|example\.com|TU_|xxx/i;
+
+/** @returns {{ present: boolean, ok: boolean, problems: string[], config: object|null }} */
+function readCloudConfig(raw) {
+  if (raw === undefined || raw === null) return { present: false, ok: false, problems: [], config: null };
+  const problems = [];
+  if (typeof raw !== 'object') return { present: true, ok: false, problems: ['Plik config.js ma nieprawidłowy format.'], config: null };
+
+  const fb = raw.firebase && typeof raw.firebase === 'object' ? raw.firebase : {};
+  for (const key of FIREBASE_KEYS) {
+    const v = fb[key];
+    if (typeof v !== 'string' || !v.trim() || PLACEHOLDER_RE.test(v)) problems.push(`Uzupełnij firebase.${key} (skopiuj z konsoli Firebase).`);
+  }
+
+  const emails = Array.isArray(raw.allowedEmails) ? raw.allowedEmails.map((e) => String(e).trim().toLowerCase()) : [];
+  const valid = emails.filter((e) => EMAIL_RE.test(e) && !PLACEHOLDER_RE.test(e));
+  // The list is optional: the real guard is the Firestore rules. In a public repository this file is public,
+  // so the guide recommends leaving it empty.
+  if (valid.length !== emails.length) problems.push('Któryś adres w allowedEmails jest nieprawidłowy albo jest jeszcze przykładowy.');
+
+  const householdId = raw.householdId === undefined ? 'dom' : raw.householdId;
+  if (typeof householdId !== 'string' || !HOUSEHOLD_RE.test(householdId)) problems.push('householdId może zawierać tylko litery, cyfry, - i _.');
+
+  const config = { firebase: { ...fb }, allowedEmails: [...new Set(valid)], householdId: typeof householdId === 'string' ? householdId : 'dom' };
+  return { present: true, ok: problems.length === 0, problems, config };
+}
+
+function isEmailAllowed(config, email) {
+  if (!email) return false;
+  return config.allowedEmails.length === 0 || config.allowedEmails.includes(String(email).trim().toLowerCase());
+}
+
+const isValidEmail = (e) => EMAIL_RE.test(String(e).trim().toLowerCase());
+
+/** Firestore security rules for the given e-mails. Only addresses that passed validation are ever embedded. */
+function buildRules(emails) {
+  const list = emails.map((e) => String(e).trim().toLowerCase()).filter((e) => EMAIL_RE.test(e)).map((e) => `'${e}'`).join(', ');
+  return `rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Dostęp tylko dla zalogowanych kontem Google z tej listy (małymi literami):
+    function allowed() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.lower() in [${list}];
+    }
+
+    function validDoc() {
+      return request.resource.data.keys().hasOnly(['data', 'rev', 'savedAt', 'savedBy'])
+        && request.resource.data.data is string
+        && request.resource.data.data.size() < 900000
+        && request.resource.data.rev is int;
+    }
+
+    match /households/{householdId} {
+      allow read: if allowed();
+      allow create: if allowed() && validDoc() && request.resource.data.rev == 1;
+      allow update: if allowed() && validDoc() && request.resource.data.rev == resource.data.rev + 1;
+      allow delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
+`;
+}
+
+return { FIREBASE_SDK_VERSION, readCloudConfig, isEmailAllowed, isValidEmail, buildRules };
+})();
+
+// ---- core/merge.js ----
+__modules['core/merge.js'] = (() => {
+const { CURRENCIES } = __modules['core/model.js'];
+// Three-way merge of two copies of the budget edited on different devices.
+// base = the last version both sides agreed on (null when they never synced), local and remote = current copies.
+// Rules: what only one side changed wins; when both changed the same item, the local edit wins;
+// an item deleted on one side stays deleted unless the other side edited it meanwhile.
+
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+function mergeList(baseList, localList, remoteList, key) {
+  const index = (list) => new Map((list || []).map((x) => [x[key], x]));
+  const B = index(baseList);
+  const L = index(localList);
+  const R = index(remoteList);
+  const order = [...R.keys(), ...[...L.keys()].filter((k) => !R.has(k))];
+  const out = [];
+  for (const k of order) {
+    const b = B.get(k);
+    const l = L.get(k);
+    const r = R.get(k);
+    if (l && r) out.push(!same(b, l) ? l : r);
+    else if (l && !r) { if (!b || !same(b, l)) out.push(l); } // added locally, or edited locally while deleted remotely
+    else if (!l && r) { if (!b || !same(b, r)) out.push(r); } // added remotely, or edited remotely while deleted locally
+  }
+  return out;
+}
+
+/** Puts back accounts/categories that a kept entry still needs (e.g. deleted on one device, used on the other). */
+function repairReferences(result, ...sources) {
+  const need = (list, ids) => {
+    const have = new Set(result[list].map((x) => x.id));
+    for (const id of ids) {
+      if (!id || have.has(id)) continue;
+      const found = sources.map((s) => s?.[list]?.find((x) => x.id === id)).find(Boolean);
+      if (found) { result[list].push(found); have.add(id); }
+    }
+  };
+  need('accounts', result.transactions.flatMap((t) => [t.accountId, t.toAccountId]));
+  need('categories', result.transactions.map((t) => t.categoryId));
+}
+
+function mergeStates(base, local, remote) {
+  if (!remote) return local;
+  if (!local) return remote;
+  const b = base || { accounts: [], categories: [], transactions: [], snapshots: [], fx: {}, settings: {} };
+  const result = {
+    ...remote,
+    accounts: mergeList(b.accounts, local.accounts, remote.accounts, 'id'),
+    categories: mergeList(b.categories, local.categories, remote.categories, 'id'),
+    transactions: mergeList(b.transactions, local.transactions, remote.transactions, 'id'),
+    snapshots: mergeList(b.snapshots, local.snapshots, remote.snapshots, 'month').sort((x, y) => x.month.localeCompare(y.month)),
+    fx: {},
+    settings: !same(b.settings, local.settings) ? local.settings : remote.settings,
+    savedAt: [local.savedAt, remote.savedAt].filter(Boolean).sort().pop() || null,
+  };
+  for (const cur of CURRENCIES) {
+    result.fx[cur] = !same(b.fx?.[cur], local.fx?.[cur]) ? local.fx[cur] : remote.fx[cur];
+  }
+  repairReferences(result, local, remote, base);
+  return result;
+}
+
+return { mergeStates };
+})();
+
+// ---- cloud/sync.js ----
+__modules['cloud/sync.js'] = (() => {
+const { mergeStates } = __modules['core/merge.js'];
+const { normalizeState } = __modules['core/model.js'];
+// Keeps the local copy and one shared cloud document in step.
+// The cloud part is hidden behind `adapter` so the logic can be tested without Firebase:
+//   adapter.subscribe(onDoc, onError) -> unsubscribe   (onDoc gets {data, rev} or null)
+//   adapter.commit(build) -> Promise<doc>             (build(remoteDoc|null) returns the doc to write, or null for "no change";
+//                                                     runs atomically and may be retried; resolves with the doc now in the cloud)
+// `meta` persists {base, rev, dirty} between page loads: base = last JSON both sides agreed on.
+
+const RETRY_MS = [3000, 10000, 30000, 60000];
+
+const isBlank = (s) => s.transactions.length === 0 && s.snapshots.length === 0;
+
+function createSyncEngine({ adapter, meta, getLocal, applyRemote, onStatus = () => {}, isOnline = () => true, delay = 1500, author = '' }) {
+  let m = { base: null, rev: 0, dirty: true, ...(meta.load() || {}) };
+  let localVersion = 0;
+  let pushing = null;
+  let again = false;
+  let timer = null;
+  let unsubscribe = null;
+  let failures = 0;
+  let running = false;
+
+  const save = () => meta.save(m);
+  const status = (kind, detail = '') => onStatus({ kind, detail, dirty: m.dirty });
+
+  const parse = (doc) => normalizeState(JSON.parse(doc.data));
+
+  function schedule(ms = delay) {
+    if (!running) return;
+    clearTimeout(timer);
+    timer = setTimeout(() => { timer = null; push(); }, ms);
+  }
+
+  function onRemote(doc) {
+    if (!running) return;
+    if (doc && doc.rev === m.rev && !m.dirty) { status('synced'); return; }
+    if (pushing) { again = true; return; }
+    if (doc && !m.dirty && doc.rev !== m.rev) {
+      try {
+        applyRemote(parse(doc));
+        m.base = doc.data;
+        m.rev = doc.rev;
+        save();
+        status('synced');
+      } catch (err) {
+        status('error', `Dane w chmurze są uszkodzone: ${err.message}`);
+      }
+      return;
+    }
+    schedule(0); // local changes (or no cloud copy yet) – merge and send
+  }
+
+  function onError(err) {
+    if (err?.code === 'permission-denied') status('denied', 'Brak dostępu do danych w chmurze. Sprawdź reguły Firestore i listę e-maili.');
+    else status(isOnline() ? 'error' : 'offline', err?.message || '');
+  }
+
+  async function push() {
+    if (!running) return;
+    if (pushing) { again = true; return pushing; }
+    if (!isOnline()) { status('offline'); return; }
+    const startVersion = localVersion;
+    const local = getLocal();
+    status('syncing');
+    pushing = (async () => {
+      try {
+        let merged = local;
+        let text = JSON.stringify(local);
+        const doc = await adapter.commit((remote) => {
+          const remoteState = remote ? parse(remote) : null;
+          if (remoteState && !m.base && isBlank(local)) merged = remoteState; // fresh device: take what is in the cloud
+          else {
+            merged = mergeStates(m.base ? JSON.parse(m.base) : null, local, remoteState);
+            try { merged = normalizeState(merged); } catch { merged = local; } // never write data the app cannot read
+          }
+          text = JSON.stringify(merged);
+          if (remote && remote.data === text) return null;
+          return { data: text, rev: (remote?.rev || 0) + 1, savedAt: new Date().toISOString(), savedBy: author };
+        });
+        failures = 0;
+        m.base = text;
+        m.rev = doc.rev;
+        if (localVersion === startVersion) {
+          m.dirty = false;
+          if (JSON.stringify(local) !== text) applyRemote(merged);
+        }
+        save();
+        status(m.dirty ? 'pending' : 'synced');
+      } catch (err) {
+        failures += 1;
+        onError(err);
+        if (err?.code !== 'permission-denied') schedule(RETRY_MS[Math.min(failures - 1, RETRY_MS.length - 1)]);
+      } finally {
+        pushing = null;
+      }
+      if (running && (again || m.dirty) && failures === 0) { again = false; schedule(m.dirty ? delay : 0); }
+    })();
+    return pushing;
+  }
+
+  return {
+    start() {
+      if (running) return;
+      running = true;
+      status('syncing');
+      unsubscribe = adapter.subscribe(onRemote, onError);
+      if (m.dirty) schedule(0);
+    },
+    stop() {
+      running = false;
+      clearTimeout(timer);
+      unsubscribe?.();
+      unsubscribe = null;
+    },
+    /** Call after every change made on this device. */
+    localChanged() {
+      localVersion += 1;
+      if (!m.dirty) { m.dirty = true; save(); }
+      status('pending');
+      schedule();
+    },
+    /** Send now (e.g. after coming back online or when the user taps "Synchronizuj"). */
+    syncNow() {
+      failures = 0;
+      clearTimeout(timer);
+      return push();
+    },
+    /** Forget the shared base, so the next sync merges both copies without deleting anything. */
+    reset() {
+      m = { base: null, rev: 0, dirty: true };
+      save();
+    },
+    get pendingChanges() { return m.dirty; },
+    whenIdle: () => pushing || Promise.resolve(),
+  };
+}
+
+return { createSyncEngine };
+})();
+
+// ---- cloud/firebase.js ----
+__modules['cloud/firebase.js'] = (() => {
+const { FIREBASE_SDK_VERSION } = __modules['cloud/config.js'];
+// Thin wrapper over the Firebase SDK (loaded from Google's CDN only in the online version).
+// Everything Firebase-specific lives here; sync.js only sees subscribe/commit.
+
+const CDN = `https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/`;
+
+async function loadFirebase(config) {
+  const [appMod, authMod, fsMod] = await Promise.all([
+    import(`${CDN}firebase-app.js`),
+    import(`${CDN}firebase-auth.js`),
+    import(`${CDN}firebase-firestore.js`),
+  ]);
+  const app = appMod.initializeApp(config.firebase);
+  const auth = authMod.getAuth(app);
+  const db = fsMod.initializeFirestore(app, { localCache: fsMod.memoryLocalCache() });
+  const ref = fsMod.doc(db, 'households', config.householdId);
+  authMod.getRedirectResult(auth).catch(() => {});
+
+  return {
+    onUser(fn) {
+      return authMod.onAuthStateChanged(auth, (u) => fn(u ? { email: u.email, name: u.displayName || u.email, verified: u.emailVerified } : null));
+    },
+    async signIn() {
+      const provider = new authMod.GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
+      try {
+        await authMod.signInWithPopup(auth, provider);
+      } catch (err) {
+        if (['auth/popup-blocked', 'auth/operation-not-supported-in-this-environment', 'auth/cancelled-popup-request'].includes(err?.code)) {
+          await authMod.signInWithRedirect(auth, provider);
+          return;
+        }
+        throw err;
+      }
+    },
+    signOut: () => authMod.signOut(auth),
+    adapter: {
+      subscribe(onDoc, onError) {
+        return fsMod.onSnapshot(ref, (snap) => onDoc(snap.exists() ? snap.data() : null), onError);
+      },
+      commit(build) {
+        return fsMod.runTransaction(db, async (t) => {
+          const snap = await t.get(ref);
+          const remote = snap.exists() ? snap.data() : null;
+          const next = build(remote);
+          if (!next) return remote;
+          t.set(ref, next);
+          return next;
+        });
+      },
+    },
+  };
+}
+
+return { loadFirebase };
+})();
+
+// ---- cloud/cloud.js ----
+__modules['cloud/cloud.js'] = (() => {
+const { readCloudConfig, isEmailAllowed } = __modules['cloud/config.js'];
+const { createSyncEngine } = __modules['cloud/sync.js'];
+const { loadFirebase } = __modules['cloud/firebase.js'];
+const { getState, replaceState, subscribe } = __modules['store.js'];
+// Glue between the app, Firebase and the sync engine. Present only in the online version (config.js).
+
+const META_KEY = 'budzet-domowy:sync';
+
+const STATUS_TEXT = {
+  off: 'Tylko na tym urządzeniu',
+  loading: 'Łączenie z chmurą…',
+  'signed-out': 'Nie zalogowano – dane tylko na tym urządzeniu',
+  syncing: 'Synchronizacja…',
+  pending: 'Zmiany czekają na wysłanie',
+  synced: 'Zsynchronizowano',
+  offline: 'Offline – zmiany wyślą się później',
+  error: 'Błąd synchronizacji – spróbuję ponownie',
+  denied: 'Brak dostępu do chmury',
+  forbidden: 'To konto Google nie ma dostępu',
+  unavailable: 'Nie udało się połączyć z chmurą',
+};
+
+const cloud = {
+  info: readCloudConfig(typeof window !== 'undefined' ? window.BUDZET_CONFIG : undefined),
+  kind: 'off',
+  detail: '',
+  user: null,
+  lastSync: null,
+};
+
+let fb = null;
+let engine = null;
+let changed = () => {};
+
+const metaStore = (householdId) => ({
+  load() {
+    try {
+      const m = JSON.parse(localStorage.getItem(META_KEY) || 'null');
+      return m && m.householdId === householdId ? m : null;
+    } catch { return null; }
+  },
+  save(m) { localStorage.setItem(META_KEY, JSON.stringify({ ...m, householdId })); },
+});
+
+function setStatus(kind, detail = '') {
+  cloud.kind = kind;
+  cloud.detail = detail;
+  if (kind === 'synced') cloud.lastSync = new Date();
+  changed();
+}
+
+const cloudStatusText = () => STATUS_TEXT[cloud.kind] || '';
+const cloudEnabled = () => cloud.info.present;
+
+function startEngine(user) {
+  engine?.stop();
+  engine = createSyncEngine({
+    adapter: fb.adapter,
+    meta: metaStore(cloud.info.config.householdId),
+    getLocal: getState,
+    applyRemote: (s) => replaceState(s, { origin: 'remote' }),
+    onStatus: ({ kind, detail }) => setStatus(kind, detail),
+    isOnline: () => navigator.onLine !== false,
+    author: user.email,
+  });
+  engine.start();
+}
+
+async function connect() {
+  if (fb) return;
+  setStatus('loading');
+  try {
+    fb = await loadFirebase(cloud.info.config);
+  } catch (err) {
+    fb = null;
+    setStatus('unavailable', navigator.onLine === false ? 'Brak internetu. Aplikacja działa na danych z tego urządzenia.' : String(err?.message || err));
+    return;
+  }
+  fb.onUser(async (user) => {
+    cloud.user = user;
+    if (!user) { engine?.stop(); engine = null; setStatus('signed-out'); return; }
+    if (!isEmailAllowed(cloud.info.config, user.email)) {
+      engine?.stop(); engine = null;
+      setStatus('forbidden', `Konto ${user.email} nie jest na liście allowedEmails w config.js.`);
+      return;
+    }
+    startEngine(user);
+  });
+}
+
+function initCloud({ onChange }) {
+  changed = onChange;
+  if (!cloud.info.present) return;
+  if (!cloud.info.ok) { setStatus('off'); return; }
+  subscribe((_state, origin) => { if (origin !== 'remote') engine?.localChanged(); });
+  window.addEventListener('online', () => { if (!fb) connect(); else engine?.syncNow(); });
+  window.addEventListener('offline', () => setStatus('offline'));
+  connect();
+}
+
+const cloudActions = {
+  async signIn() {
+    if (!fb) await connect();
+    if (!fb) return;
+    try {
+      await fb.signIn();
+    } catch (err) {
+      if (err?.code !== 'auth/popup-closed-by-user') setStatus('signed-out', `Nie udało się zalogować (${err?.code || err?.message}).`);
+    }
+  },
+  async signOut() {
+    engine?.stop();
+    engine = null;
+    await fb?.signOut();
+  },
+  syncNow: () => engine?.syncNow(),
+  /** Merge both copies again without deleting anything (use after a problem). */
+  resync() { engine?.reset(); return engine?.syncNow(); },
+};
+
+return { cloud, cloudStatusText, cloudEnabled, initCloud, cloudActions };
+})();
+
+// ---- views/cloud.js ----
+__modules['views/cloud.js'] = (() => {
+const { h, toast } = __modules['ui/dom.js'];
+const { cloud, cloudActions, cloudStatusText } = __modules['cloud/cloud.js'];
+const { buildRules, isValidEmail } = __modules['cloud/config.js'];
+const { section } = __modules['views/common.js'];
+// "Chmura" section of the "Plik i kopie" tab (online version only).
+
+const TIME = new Intl.DateTimeFormat('pl-PL', { hour: '2-digit', minute: '2-digit' });
+
+function rulesGenerator(ui) {
+  const out = h('textarea', { class: 'rules-output', id: 'rules-output', readonly: true, rows: 10, hidden: true, 'aria-label': 'Gotowe reguły Firestore' });
+  const inputs = [0, 1].map((i) => h('input', { type: 'email', id: `rules-email-${i}`, autocomplete: 'off', inputmode: 'email', value: ui.cloudEmails?.[i] || '', oninput: (e) => { ui.cloudEmails = [...(ui.cloudEmails || ['', ''])]; ui.cloudEmails[i] = e.target.value; } }));
+  const generate = () => {
+    const emails = inputs.map((el) => el.value.trim()).filter(Boolean);
+    const bad = emails.filter((e) => !isValidEmail(e));
+    if (emails.length === 0 || bad.length) { toast('Wpisz prawidłowe adresy Gmail.', 'error'); return; }
+    out.value = buildRules(emails);
+    out.hidden = false;
+  };
+  return h('details', { class: 'details' },
+    h('summary', {}, 'Generator reguł bezpieczeństwa Firestore'),
+    h('p', { class: 'muted' }, 'Wpisz adresy Gmail osób, które mają mieć dostęp, kliknij „Utwórz reguły”, skopiuj wynik i wklej w konsoli Firebase (Firestore → Reguły). Adresy nie są nigdzie zapisywane.'),
+    h('div', { class: 'form-grid' }, inputs.map((input, i) => h('div', { class: 'field' }, h('label', { for: input.id }, `E-mail osoby ${i + 1}`), input))),
+    h('div', { class: 'form-actions' },
+      h('button', { type: 'button', class: 'btn btn--primary', id: 'rules-generate', onclick: generate }, 'Utwórz reguły'),
+      h('button', { type: 'button', class: 'btn', onclick: async () => {
+        if (!out.value) generate();
+        if (!out.value) return;
+        try { await navigator.clipboard.writeText(out.value); toast('Skopiowano reguły.', 'success'); } catch { out.select(); toast('Zaznaczono – skopiuj ręcznie (Ctrl+C).'); }
+      } }, 'Kopiuj')),
+    out);
+}
+
+function cloudSection(ui) {
+  const { info } = cloud;
+  if (!info.ok) {
+    return section('Chmura (synchronizacja)',
+      h('div', { class: 'banner banner--warn', id: 'cloud-setup' },
+        h('span', {}, 'Synchronizacja jest wyłączona, bo plik config.js nie jest jeszcze uzupełniony. Aplikacja działa normalnie, tylko na tym urządzeniu.')),
+      h('ul', { class: 'muted' }, info.problems.map((p) => h('li', {}, p))),
+      rulesGenerator(ui));
+  }
+  const signedIn = cloud.user && !['signed-out', 'forbidden'].includes(cloud.kind);
+  const tone = { synced: 'ok', denied: 'bad', forbidden: 'bad', error: 'bad', unavailable: 'warn', offline: 'warn', pending: 'warn' }[cloud.kind] || 'info';
+  return section('Chmura (synchronizacja)',
+    h('p', { class: `cloud-status cloud-status--${tone}`, id: 'cloud-status', role: 'status' },
+      cloudStatusText(), cloud.lastSync && cloud.kind === 'synced' ? ` o ${TIME.format(cloud.lastSync)}` : ''),
+    cloud.detail ? h('p', { class: 'muted', id: 'cloud-detail' }, cloud.detail) : null,
+    cloud.user ? h('p', {}, 'Zalogowano jako ', h('strong', {}, cloud.user.email), '.') : h('p', { class: 'muted' }, 'Zaloguj się kontem Google, żeby dane były wspólne na telefonach i komputerze. Bez logowania wszystko działa, ale tylko na tym urządzeniu.'),
+    h('div', { class: 'form-actions' },
+      signedIn
+        ? [
+          h('button', { type: 'button', class: 'btn btn--primary', id: 'cloud-sync', onclick: () => cloudActions.syncNow() }, 'Synchronizuj teraz'),
+          h('button', { type: 'button', class: 'btn btn--danger-ghost', id: 'cloud-signout', onclick: () => cloudActions.signOut() }, 'Wyloguj')]
+        : h('button', { type: 'button', class: 'btn btn--primary', id: 'cloud-signin', onclick: () => cloudActions.signIn() }, 'Zaloguj przez Google')),
+    h('p', { class: 'muted' }, 'Zmiany zapisują się najpierw na tym urządzeniu, a do chmury wysyłają się same, gdy jest internet. Jeśli na dwóch urządzeniach zmienicie to samo, zostaje ostatnio wysłana wersja; nic innego nie ginie.'),
+    rulesGenerator(ui));
+}
+
+return { cloudSection };
+})();
+
 // ---- views/data.js ----
 __modules['views/data.js'] = (() => {
 const { h, confirmDialog, toast } = __modules['ui/dom.js'];
@@ -2977,8 +3529,10 @@ const { update, replaceState, getFileHandle, saveStatus } = __modules['store.js'
 const { supportsFileAccess, downloadBackup, parseFileText } = __modules['storage.js'];
 const { section } = __modules['views/common.js'];
 const { refreshRates } = __modules['rates.js'];
+const { cloudEnabled } = __modules['cloud/cloud.js'];
+const { cloudSection } = __modules['views/cloud.js'];
 function renderData(ctx) {
-  const { state, actions } = ctx;
+  const { state, actions, ui } = ctx;
   const handle = getFileHandle();
   const fileSupported = supportsFileAccess();
 
@@ -2998,7 +3552,7 @@ function renderData(ctx) {
   } });
 
   return h('div', { class: 'stack' },
-    section('Plik z danymi',
+    cloudEnabled() ? cloudSection(ui) : section('Plik z danymi',
       fileSupported
         ? [
           h('p', {}, handle ? ['Dane są zapisywane automatycznie w pliku ', h('strong', {}, handle.name), '.'] : 'Dane są teraz zapisywane tylko w tej przeglądarce. Połącz plik, aby mieć je też w pliku na dysku (zalecane).'),
@@ -3048,6 +3602,7 @@ const { renderBalances } = __modules['views/balances.js'];
 const { renderStats } = __modules['views/stats.js'];
 const { renderSummary } = __modules['views/summary.js'];
 const { renderData } = __modules['views/data.js'];
+const { initCloud, cloudEnabled, cloudStatusText, cloud } = __modules['cloud/cloud.js'];
 const TABS = [
   ['dashboard', 'Pulpit', renderDashboard],
   ['sheet', 'Arkusz', renderSheet],
@@ -3143,13 +3698,32 @@ function go(tab) {
   window.scrollTo(0, 0);
 }
 
-function renderHeader() {
+const CLOUD_TONE = { synced: 'cloud-ok', pending: 'cloud-warn', offline: 'cloud-warn', unavailable: 'cloud-warn', 'signed-out': 'cloud-warn', error: 'cloud-bad', denied: 'cloud-bad', forbidden: 'cloud-bad' };
+
+function statusPill() {
+  if (cloudEnabled()) return { cls: `save-status--${CLOUD_TONE[cloud.kind] || 'local'}`, text: cloudStatusText() };
   const handle = getFileHandle();
+  return {
+    cls: `save-status--${saveStatus.kind}`,
+    text: handle || saveStatus.kind === 'error' || saveStatus.kind === 'pending' ? saveStatus.text : 'Zapis w przeglądarce',
+  };
+}
+
+function updateStatusPill() {
+  const el = document.getElementById('save-status');
+  if (!el) return;
+  const { cls, text } = statusPill();
+  el.className = `save-status ${cls}`;
+  el.lastChild.textContent = text;
+}
+
+function renderHeader() {
+  const pill = statusPill();
   return h('header', { class: 'topbar' },
     h('div', { class: 'topbar__inner' },
       h('h1', { class: 'brand' }, h('span', { class: 'brand__mark', 'aria-hidden': 'true' }, '◆'), 'Budżet domowy'),
-      h('button', { type: 'button', class: `save-status save-status--${saveStatus.kind}`, id: 'save-status', title: 'Zobacz ustawienia zapisu', onclick: () => go('data') },
-        saveStatus.kind === 'error' ? '⚠ ' : '● ', handle || saveStatus.kind === 'error' || saveStatus.kind === 'pending' ? saveStatus.text : 'Zapis w przeglądarce')),
+      h('button', { type: 'button', class: `save-status ${pill.cls}`, id: 'save-status', title: 'Zobacz ustawienia zapisu', onclick: () => go('data') },
+        '● ', pill.text)),
     h('nav', { class: 'tabs', 'aria-label': 'Sekcje' },
       h('ul', {}, TABS.map(([id, label]) => h('li', {}, h('a', { href: `#${id}`, class: `tabs__link${ui.tab === id ? ' is-active' : ''}`, 'aria-current': ui.tab === id ? 'page' : null, onclick: (e) => { e.preventDefault(); go(id); } }, label))))));
 }
@@ -3173,11 +3747,11 @@ function render() {
     renderHeader(),
     h('main', { id: 'main', class: `container${ui.tab === 'sheet' ? ' container--wide' : ''}`, tabindex: '-1' },
       ui.reconnect ? h('div', { class: 'banner banner--info' }, h('span', {}, `Kliknij, aby ponownie połączyć plik danych „${ui.reconnect.name}”.`), h('button', { type: 'button', class: 'btn btn--small btn--primary', id: 'reconnect-btn', onclick: actions.reconnect }, 'Połącz plik')) : null,
-      !getFileHandle() && !ui.reconnect && supportsFileAccess() && state.transactions.length === 0 && ui.tab === 'dashboard'
+      !cloudEnabled() && !getFileHandle() && !ui.reconnect && supportsFileAccess() && state.transactions.length === 0 && ui.tab === 'dashboard'
         ? h('div', { class: 'banner banner--info' }, h('span', {}, 'Witaj! Wybierz plik, w którym będą zapisywane dane (albo zostaw zapis w przeglądarce).'), h('button', { type: 'button', class: 'btn btn--small btn--primary', onclick: actions.createFile }, 'Utwórz plik danych'), h('button', { type: 'button', class: 'btn btn--small', onclick: actions.openFile }, 'Otwórz istniejący'))
         : null,
       content),
-    h('footer', { class: 'footer container' }, 'Dane zostają na tym komputerze. Kursy walut: NBP (tabela A).'));
+    h('footer', { class: 'footer container' }, cloud.info.ok ? 'Dane są na tym urządzeniu i we wspólnej chmurze Firebase. Kursy walut: NBP (tabela A).' : 'Dane zostają na tym komputerze. Kursy walut: NBP (tabela A).'));
   if (active && document.getElementById(active)) document.getElementById(active).focus({ preventScroll: true });
   window.scrollTo(0, scrollY);
   const sheet = document.getElementById('sheet-wrap');
@@ -3189,23 +3763,22 @@ async function start() {
   initState(local.state || createDefaultState());
   if (local.error) toast(local.error, 'error');
 
-  try {
-    const restored = await restoreHandle();
-    if (restored?.permission === 'granted') await attachHandle(restored.handle);
-    else if (restored) ui.reconnect = restored.handle;
-  } catch (err) {
-    toast(`Nie udało się odczytać zapamiętanego pliku: ${err.message}`, 'error');
+  if (!cloudEnabled()) {
+    try {
+      const restored = await restoreHandle();
+      if (restored?.permission === 'granted') await attachHandle(restored.handle);
+      else if (restored) ui.reconnect = restored.handle;
+    } catch (err) {
+      toast(`Nie udało się odczytać zapamiętanego pliku: ${err.message}`, 'error');
+    }
   }
 
   const hash = location.hash.slice(1);
   if (TABS.some(([id]) => id === hash)) ui.tab = hash;
   window.addEventListener('hashchange', () => go(location.hash.slice(1)));
-  document.addEventListener('savestatus', () => {
-    const el = document.getElementById('save-status');
-    if (el) el.lastChild.textContent = getFileHandle() || saveStatus.kind !== 'local' ? saveStatus.text : 'Zapis w przeglądarce';
-    if (el) el.className = `save-status save-status--${saveStatus.kind}`;
-  });
+  document.addEventListener('savestatus', updateStatusPill);
   subscribe(render);
+  initCloud({ onChange: () => { if (ui.tab === 'data') render(); else updateStatusPill(); } });
   installChartTooltip();
   render();
 
@@ -3213,7 +3786,14 @@ async function start() {
   if (navigator.onLine !== false && (fx.USD.fetchedDate !== todayISO() || fx.EUR.fetchedDate !== todayISO())) refreshRates({ silent: true });
 }
 
+/** Online version only: offline support (service workers do not run from file://). */
+function registerServiceWorker() {
+  if (document.documentElement.dataset.build !== 'web' || !('serviceWorker' in navigator)) return;
+  navigator.serviceWorker.register('sw.js').catch((err) => console.warn('Service worker:', err.message));
+}
+
 start();
+registerServiceWorker();
 
 return {  };
 })();

@@ -5,9 +5,11 @@ import { update, replaceState, getFileHandle, saveStatus } from '../store.js';
 import { supportsFileAccess, downloadBackup, parseFileText } from '../storage.js';
 import { section } from './common.js';
 import { refreshRates } from '../rates.js';
+import { cloudEnabled } from '../cloud/cloud.js';
+import { cloudSection } from './cloud.js';
 
 export function renderData(ctx) {
-  const { state, actions } = ctx;
+  const { state, actions, ui } = ctx;
   const handle = getFileHandle();
   const fileSupported = supportsFileAccess();
 
@@ -27,7 +29,7 @@ export function renderData(ctx) {
   } });
 
   return h('div', { class: 'stack' },
-    section('Plik z danymi',
+    cloudEnabled() ? cloudSection(ui) : section('Plik z danymi',
       fileSupported
         ? [
           h('p', {}, handle ? ['Dane są zapisywane automatycznie w pliku ', h('strong', {}, handle.name), '.'] : 'Dane są teraz zapisywane tylko w tej przeglądarce. Połącz plik, aby mieć je też w pliku na dysku (zalecane).'),

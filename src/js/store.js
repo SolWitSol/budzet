@@ -29,8 +29,8 @@ export function subscribe(fn) {
   return () => listeners.delete(fn);
 }
 
-function notify() {
-  for (const fn of listeners) fn(current);
+function notify(origin) {
+  for (const fn of listeners) fn(current, origin);
 }
 
 /** Applies `mutator` to a copy of the state, saves it and notifies listeners. */
@@ -40,11 +40,12 @@ export function update(mutator) {
   replaceState(draft);
 }
 
-export function replaceState(next) {
-  next.savedAt = new Date().toISOString();
+/** origin 'remote' = change that came from the cloud: keep its savedAt and do not send it back. */
+export function replaceState(next, { origin = 'local' } = {}) {
+  if (origin !== 'remote') next.savedAt = new Date().toISOString();
   current = next;
   persist();
-  notify();
+  notify(origin);
 }
 
 function setStatus(kind, text) {

@@ -1,0 +1,3331 @@
+'use strict';
+(() => {
+const __modules = {};
+// ---- ui/dom.js ----
+__modules['ui/dom.js'] = (() => {
+// Minimal DOM helpers. User text is always inserted as text nodes or escaped, never as raw HTML.
+
+function esc(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+}
+
+/**
+ * h('button', { class: 'btn', onclick: fn, disabled: true }, 'Tekst', childNode)
+ * Attributes with value false/null/undefined are skipped. `html` inserts trusted markup (only used for SVG we generate).
+ */
+function h(tag, attrs = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs || {})) {
+    if (value === false || value === null || value === undefined) continue;
+    if (key.startsWith('on') && typeof value === 'function') el.addEventListener(key.slice(2), value);
+    else if (key === 'html') el.innerHTML = value;
+    else if (key === 'value') el.value = value;
+    else if (key === 'checked') el.checked = Boolean(value);
+    else if (key === 'dataset') Object.assign(el.dataset, value);
+    else el.setAttribute(key, value === true ? '' : String(value));
+  }
+  append(el, children);
+  return el;
+}
+
+function append(el, children) {
+  for (const child of children.flat(Infinity)) {
+    if (child === null || child === undefined || child === false) continue;
+    el.append(child instanceof Node ? child : document.createTextNode(String(child)));
+  }
+}
+
+function clear(el) {
+  while (el.firstChild) el.removeChild(el.firstChild);
+  return el;
+}
+
+/** Labeled form field with an optional hint and error slot linked via aria-describedby. */
+function field({ label, id, input, hint, error }) {
+  const hintId = hint ? `${id}-hint` : null;
+  const errId = `${id}-err`;
+  input.id = id;
+  const describedBy = [hintId, errId].filter(Boolean).join(' ');
+  input.setAttribute('aria-describedby', describedBy);
+  if (error) input.setAttribute('aria-invalid', 'true');
+  return h('div', { class: 'field' },
+    h('label', { for: id }, label),
+    input,
+    hint ? h('p', { class: 'field__hint', id: hintId }, hint) : null,
+    h('p', { class: 'field__error', id: errId, role: error ? 'alert' : null }, error || ''));
+}
+
+function select(options, value, attrs = {}) {
+  return h('select', attrs, options.map(([v, label]) => h('option', { value: v, selected: v === value }, label)));
+}
+
+let toastTimer = null;
+/** Short status message in a polite live region. */
+function toast(message, kind = 'info') {
+  const el = document.getElementById('toast');
+  if (!el) return;
+  el.textContent = message;
+  el.className = `toast toast--${kind} is-visible`;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('is-visible'), 4000);
+}
+
+/** Native confirm dialog replacement built on <dialog>, resolves to true/false. */
+function confirmDialog(message, confirmLabel = 'Usuń') {
+  return new Promise((resolve) => {
+    const dlg = h('dialog', { class: 'dialog', 'aria-labelledby': 'dlg-msg' },
+      h('p', { id: 'dlg-msg' }, message),
+      h('div', { class: 'dialog__actions' },
+        h('button', { class: 'btn', type: 'button', onclick: () => close(false) }, 'Anuluj'),
+        h('button', { class: 'btn btn--danger', type: 'button', onclick: () => close(true) }, confirmLabel)));
+    function close(result) {
+      dlg.close();
+      dlg.remove();
+      resolve(result);
+    }
+    dlg.addEventListener('cancel', (e) => { e.preventDefault(); close(false); });
+    document.body.append(dlg);
+    dlg.showModal();
+  });
+}
+
+return { esc, h, clear, field, select, toast, confirmDialog };
+})();
+
+// ---- ui/charts.js ----
+__modules['ui/charts.js'] = (() => {
+const { esc, h } = __modules['ui/dom.js'];
+// Lightweight SVG charts (no external libraries). Values are in cents; `fmt` formats them for labels.
+
+const W = 640;
+const PAD = { top: 16, right: 16, bottom: 28, left: 64 };
+
+function niceTicks(min, max, count = 4) {
+  if (min === max) { max = min + 1; }
+  const raw = (max - min) / count;
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw) || raw;
+  const lo = Math.floor(min / step) * step;
+  const hi = Math.ceil(max / step) * step;
+  const ticks = [];
+  for (let v = lo; v <= hi + step / 2; v += step) ticks.push(Math.round(v));
+  return ticks;
+}
+
+function shortMoney(cents) {
+  const zl = cents / 100;
+  const abs = Math.abs(zl);
+  if (abs >= 1e6) return `${(zl / 1e6).toFixed(1).replace('.', ',')} mln`;
+  if (abs >= 1e3) return `${(zl / 1e3).toFixed(abs >= 1e4 ? 0 : 1).replace('.', ',')} tys.`;
+  return String(Math.round(zl));
+}
+
+function frame(height, ticks, y, labels, x, bandWidth) {
+  let s = '';
+  for (const t of ticks) {
+    const yy = y(t);
+    s += `<line class="chart__grid${t === 0 ? ' chart__grid--zero' : ''}" x1="${PAD.left}" x2="${W - PAD.right}" y1="${yy}" y2="${yy}"/>`;
+    s += `<text class="chart__axis" x="${PAD.left - 8}" y="${yy + 4}" text-anchor="end">${esc(shortMoney(t))}</text>`;
+  }
+  labels.forEach((l, i) => {
+    s += `<text class="chart__axis" x="${x(i) + bandWidth / 2}" y="${height - 8}" text-anchor="middle">${esc(l)}</text>`;
+  });
+  return s;
+}
+
+function legend(series) {
+  if (series.length < 2) return null;
+  return h('ul', { class: 'chart-legend' }, series.map((s) => h('li', {}, h('span', { class: 'chart-legend__swatch', style: `background:${s.color}` }), s.name)));
+}
+
+function wrap(svg, height, title, series, tableRows) {
+  const box = h('figure', { class: 'chart' },
+    h('figcaption', { class: 'chart__title' }, title),
+    legend(series),
+    h('div', { class: 'chart__canvas', html: `<svg viewBox="0 0 ${W} ${height}" role="img" aria-label="${esc(title)}" preserveAspectRatio="xMidYMid meet">${svg}</svg>` }));
+  if (tableRows) {
+    box.append(h('details', { class: 'chart__table' }, h('summary', {}, 'Pokaż dane w tabeli'), tableRows));
+  }
+  return box;
+}
+
+function dataTable(labels, series, fmt) {
+  return h('div', { class: 'table-wrap' }, h('table', { class: 'table' },
+    h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, ''), series.map((s) => h('th', { scope: 'col', class: 'num' }, s.name)))),
+    h('tbody', {}, labels.map((l, i) => h('tr', {}, h('th', { scope: 'row' }, l), series.map((s) => h('td', { class: 'num' }, s.values[i] === null ? '—' : fmt(s.values[i]))))))));
+}
+
+/** Grouped vertical bars. series: [{ name, color, values: number[] }] */
+function barChart({ title, labels, series, fmt, height = 240 }) {
+  const all = series.flatMap((s) => s.values).filter((v) => v !== null);
+  const ticks = niceTicks(Math.min(0, ...all), Math.max(0, ...all));
+  const [min, max] = [ticks[0], ticks[ticks.length - 1]];
+  const plotH = height - PAD.top - PAD.bottom;
+  const y = (v) => PAD.top + plotH - ((v - min) / (max - min)) * plotH;
+  const band = (W - PAD.left - PAD.right) / labels.length;
+  const x = (i) => PAD.left + i * band;
+  const barW = Math.max(4, Math.min(28, (band - 8) / series.length - 2));
+  let svg = frame(height, ticks, y, labels, x, band);
+  labels.forEach((label, i) => {
+    const groupW = series.length * (barW + 2) - 2;
+    series.forEach((s, j) => {
+      const v = s.values[i];
+      if (v === null || v === 0) return;
+      const bx = x(i) + (band - groupW) / 2 + j * (barW + 2);
+      const top = Math.min(y(v), y(0));
+      const hgt = Math.max(1, Math.abs(y(v) - y(0)));
+      svg += `<rect class="chart__bar" x="${bx}" y="${top}" width="${barW}" height="${hgt}" rx="3" fill="${s.color}" data-tip="${esc(`${label} · ${s.name}: ${fmt(v)}`)}"/>`;
+    });
+  });
+  return wrap(svg, height, title, series, dataTable(labels, series, fmt));
+}
+
+/** Multi-series line chart with point markers. null values break the line. */
+function lineChart({ title, labels, series, fmt, height = 260 }) {
+  const all = series.flatMap((s) => s.values).filter((v) => v !== null);
+  if (!all.length) return emptyChart(title);
+  const ticks = niceTicks(Math.min(0, ...all), Math.max(0, ...all));
+  const [min, max] = [ticks[0], ticks[ticks.length - 1]];
+  const plotH = height - PAD.top - PAD.bottom;
+  const y = (v) => PAD.top + plotH - ((v - min) / (max - min)) * plotH;
+  const band = (W - PAD.left - PAD.right) / labels.length;
+  const x = (i) => PAD.left + i * band;
+  let svg = frame(height, ticks, y, labels, x, band);
+  for (const s of series) {
+    let d = '';
+    let pen = false;
+    s.values.forEach((v, i) => {
+      if (v === null) { pen = false; return; }
+      d += `${pen ? 'L' : 'M'}${x(i) + band / 2},${y(v)} `;
+      pen = true;
+    });
+    svg += `<path class="chart__line" d="${d}" stroke="${s.color}" style="color:${s.color}"/>`;
+    s.values.forEach((v, i) => {
+      if (v === null) return;
+      svg += `<circle class="chart__dot" cx="${x(i) + band / 2}" cy="${y(v)}" r="4" fill="${s.color}" data-tip="${esc(`${labels[i]} · ${s.name}: ${fmt(v)}`)}"/>`;
+    });
+  }
+  return wrap(svg, height, title, series, dataTable(labels, series, fmt));
+}
+
+/** Horizontal bars sorted by value, for category structure. items: [{ label, value, color }] */
+function hBarChart({ title, items, fmt }) {
+  const list = items.filter((i) => i.value > 0).sort((a, b) => b.value - a.value);
+  if (!list.length) return emptyChart(title);
+  const total = list.reduce((s, i) => s + i.value, 0);
+  const max = list[0].value;
+  return h('figure', { class: 'chart' },
+    h('figcaption', { class: 'chart__title' }, title),
+    h('ul', { class: 'hbars' }, list.map((i) => h('li', { class: 'hbars__row' },
+      h('span', { class: 'hbars__label' }, i.label),
+      h('span', { class: 'hbars__track' }, h('span', { class: 'hbars__fill', style: `width:${Math.max(1, (i.value / max) * 100)}%;background:${i.color};color:${i.color}` })),
+      h('span', { class: 'hbars__value' }, `${fmt(i.value)} · ${Math.round((i.value / total) * 100)}%`)))));
+}
+
+function emptyChart(title) {
+  return h('figure', { class: 'chart chart--empty' }, h('figcaption', { class: 'chart__title' }, title), h('p', { class: 'muted' }, 'Brak danych do wykresu. Dodaj wpisy, a wykres pojawi się automatycznie.'));
+}
+
+/** One tooltip element for all charts, driven by data-tip attributes. */
+function installChartTooltip() {
+  const tip = h('div', { class: 'chart-tip', role: 'status', 'aria-live': 'polite' });
+  document.body.append(tip);
+  const show = (target, cx, cy) => {
+    tip.textContent = target.getAttribute('data-tip');
+    tip.style.left = `${Math.min(cx + 12, window.innerWidth - tip.offsetWidth - 8)}px`;
+    tip.style.top = `${cy - 36}px`;
+    tip.classList.add('is-visible');
+  };
+  document.addEventListener('pointermove', (e) => {
+    const t = e.target.closest?.('[data-tip]');
+    if (t) show(t, e.clientX, e.clientY);
+    else tip.classList.remove('is-visible');
+  });
+}
+
+return { barChart, lineChart, hBarChart, emptyChart, installChartTooltip };
+})();
+
+// ---- core/dates.js ----
+__modules['core/dates.js'] = (() => {
+const MONTH_NAMES = ['Styczeń', 'Luty', 'Marzec', 'Kwiecień', 'Maj', 'Czerwiec', 'Lipiec', 'Sierpień', 'Wrzesień', 'Październik', 'Listopad', 'Grudzień'];
+const MONTH_SHORT = ['sty', 'lut', 'mar', 'kwi', 'maj', 'cze', 'lip', 'sie', 'wrz', 'paź', 'lis', 'gru'];
+
+function pad2(n) {
+  return String(n).padStart(2, '0');
+}
+
+/** Local date as YYYY-MM-DD (not UTC, so late-evening entries keep the right day). */
+function todayISO(now = new Date()) {
+  return `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
+}
+
+function isValidDate(iso) {
+  if (typeof iso !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return false;
+  const [y, m, d] = iso.split('-').map(Number);
+  if (y < 1900 || y > 2200) return false;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
+function isValidMonth(key) {
+  return typeof key === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(key);
+}
+
+function monthKey(iso) {
+  return iso.slice(0, 7);
+}
+
+function monthIndex(key) {
+  return Number(key.slice(5, 7)) - 1;
+}
+
+function monthLabel(key) {
+  return `${MONTH_NAMES[monthIndex(key)]} ${key.slice(0, 4)}`;
+}
+
+function monthsOfYear(year) {
+  return MONTH_NAMES.map((_, i) => `${year}-${pad2(i + 1)}`);
+}
+
+function lastDayOfMonth(key) {
+  const [y, m] = key.split('-').map(Number);
+  const d = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return `${key}-${pad2(d)}`;
+}
+
+function addMonths(key, delta) {
+  const [y, m] = key.split('-').map(Number);
+  const total = y * 12 + (m - 1) + delta;
+  return `${Math.floor(total / 12)}-${pad2((total % 12) + 1)}`;
+}
+
+function addDays(iso, days) {
+  const [y, m, d] = iso.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + days));
+  return dt.toISOString().slice(0, 10);
+}
+
+function formatDate(iso) {
+  if (!isValidDate(iso)) return iso;
+  const [y, m, d] = iso.split('-');
+  return `${d}.${m}.${y}`;
+}
+
+return { MONTH_NAMES, MONTH_SHORT, pad2, todayISO, isValidDate, isValidMonth, monthKey, monthIndex, monthLabel, monthsOfYear, lastDayOfMonth, addMonths, addDays, formatDate };
+})();
+
+// ---- core/model.js ----
+__modules['core/model.js'] = (() => {
+const { isValidDate, isValidMonth } = __modules['core/dates.js'];
+const SCHEMA_VERSION = 1;
+
+/** Where the money of a virtual account physically sits. */
+const LOCATIONS = {
+  oko: 'Na koncie OKO Adam (oszczędności)',
+  ing: 'Na koncie Adam ING',
+  own: 'Na osobnym koncie',
+};
+
+const TX_TYPES = {
+  income: 'Przychód',
+  deposit: 'Wpłata na konto wirtualne',
+  spend: 'Wydatek z konta wirtualnego',
+  expense: 'Wydatek stały / poza kontami',
+  transfer: 'Przeniesienie między kontami',
+};
+
+/** Balance correction: sets an account's balance at the start of a day. Not income, not spending. */
+const SET_BALANCE = 'setbalance';
+const SET_BALANCE_LABEL = 'Ustawienie salda';
+
+const PEOPLE = ['Adam', 'Ada'];
+const CURRENCIES = ['USD', 'EUR'];
+const SNAPSHOT_FIELDS = ['ing', 'oko', 'zr', 'usd', 'eur'];
+const DEFAULT_THRESHOLD = 20000; // 200 zł
+
+let idCounter = 0;
+function newId(prefix) {
+  idCounter += 1;
+  return `${prefix}_${Date.now().toString(36)}${idCounter.toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+}
+
+const DEFAULT_ACCOUNTS = [
+  ['acc_food', 'Żarcie', 'oko', '#22d3ee'],
+  ['acc_health', 'Zdrowie', 'oko', '#2dd4bf'],
+  ['acc_dates', 'Randki', 'oko', '#f472b6'],
+  ['acc_car', 'Auto', 'oko', '#fb923c'],
+  ['acc_subs', 'Subskrypcje', 'own', '#a78bfa'],
+  ['acc_free_adam', 'Wolne środki Adam', 'own', '#60a5fa'],
+  ['acc_free_ada', 'Wolne środki Ada', 'own', '#facc15'],
+];
+
+const DEFAULT_CATEGORIES = [
+  ['cat_loan_adam', 'Rata Adam', true],
+  ['cat_loan_ada', 'Rata Ada', true],
+  ['cat_loan_medlinker', 'Rata Medlinker', true],
+  ['cat_loan_dacia', 'Rata Dacia', true],
+  ['cat_power', 'Prąd', false],
+  ['cat_rent', 'Czynsz', false],
+  ['cat_zus', 'ZUS', false],
+  ['cat_accounting', 'Księgowość', false],
+  ['cat_play', 'PLAY', false],
+  ['cat_overpay', 'Nadpłata', false],
+  ['cat_outside', 'Poza budżetem', false],
+];
+
+const ACCOUNT_COLORS = ['#22d3ee', '#fb923c', '#2dd4bf', '#facc15', '#f472b6', '#60a5fa', '#a78bfa', '#e879f9'];
+
+function createDefaultState() {
+  return {
+    version: SCHEMA_VERSION,
+    savedAt: null,
+    accounts: DEFAULT_ACCOUNTS.map(([id, name, location, color]) => ({
+      id, name, location, color, opening: 0, threshold: DEFAULT_THRESHOLD, archived: false,
+    })),
+    categories: DEFAULT_CATEGORIES.map(([id, name, loan]) => ({ id, name, loan, archived: false })),
+    transactions: [],
+    snapshots: [],
+    fx: {
+      USD: { mode: 'auto', manual: null, fetched: null, fetchedDate: null },
+      EUR: { mode: 'auto', manual: null, fetched: null, fetchedDate: null },
+    },
+    settings: {},
+  };
+}
+
+// ---------- validation helpers ----------
+
+const isInt = (v) => Number.isSafeInteger(v);
+const isIntOrNull = (v) => v === null || isInt(v);
+const isRateOrNull = (v) => v === null || (typeof v === 'number' && v > 0 && v < 1000);
+const isNonEmptyString = (v, max = 60) => typeof v === 'string' && v.trim().length > 0 && v.length <= max;
+
+function fail(msg) {
+  throw new Error(msg);
+}
+
+/** Validates a single transaction against the state's accounts/categories. Returns an error message or null. */
+function validateTransaction(tx, state) {
+  if (!tx || typeof tx !== 'object') return 'Nieprawidłowy wpis.';
+  if (!Object.hasOwn(TX_TYPES, tx.type) && tx.type !== SET_BALANCE) return 'Wybierz rodzaj wpisu.';
+  if (!isValidDate(tx.date)) return 'Podaj prawidłową datę.';
+  if (typeof tx.note !== 'string' || tx.note.length > 200) return 'Opis może mieć maks. 200 znaków.';
+  const accountIds = new Set(state.accounts.map((a) => a.id));
+  if (tx.type === SET_BALANCE) {
+    if (!isInt(tx.amount) || Math.abs(tx.amount) > 1e13) return 'Saldo jest nieprawidłowe.';
+    return accountIds.has(tx.accountId) ? null : 'Wybierz konto wirtualne.';
+  }
+  if (!isInt(tx.amount) || tx.amount <= 0) return 'Kwota musi być większa od zera.';
+  const categoryIds = new Set(state.categories.map((c) => c.id));
+  switch (tx.type) {
+    case 'income':
+      if (!PEOPLE.includes(tx.person)) return 'Wybierz, czyj to przychód.';
+      break;
+    case 'deposit':
+    case 'spend':
+      if (!accountIds.has(tx.accountId)) return 'Wybierz konto wirtualne.';
+      break;
+    case 'expense':
+      if (!categoryIds.has(tx.categoryId)) return 'Wybierz kategorię wydatku.';
+      break;
+    case 'transfer':
+      if (!accountIds.has(tx.accountId)) return 'Wybierz konto, z którego przenosisz.';
+      if (!accountIds.has(tx.toAccountId)) return 'Wybierz konto docelowe.';
+      if (tx.accountId === tx.toAccountId) return 'Konto źródłowe i docelowe muszą być różne.';
+      break;
+    default:
+      return 'Nieznany rodzaj wpisu.';
+  }
+  return null;
+}
+
+/** Keeps only the fields relevant for the transaction type, so stale ids never leak into calculations. */
+function cleanTransaction(tx) {
+  const base = { id: tx.id, type: tx.type, date: tx.date, amount: tx.amount, note: (tx.note || '').trim() };
+  if (tx.type === 'income') return { ...base, person: tx.person };
+  if (tx.type === 'deposit' || tx.type === 'spend' || tx.type === SET_BALANCE) return { ...base, accountId: tx.accountId };
+  if (tx.type === 'expense') return { ...base, categoryId: tx.categoryId };
+  return { ...base, accountId: tx.accountId, toAccountId: tx.toAccountId };
+}
+
+/**
+ * Validates and normalizes data loaded from a file, localStorage or an import.
+ * Throws an Error with a user-readable Polish message on invalid input.
+ */
+function normalizeState(input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) fail('Plik nie zawiera danych budżetu.');
+  if (input.version !== SCHEMA_VERSION) fail(`Nieobsługiwana wersja danych (${String(input.version)}).`);
+  const s = createDefaultState();
+
+  if (!Array.isArray(input.accounts)) fail('Brak listy kont.');
+  s.accounts = input.accounts.map((a, i) => {
+    if (!a || !isNonEmptyString(a.id) || !isNonEmptyString(a.name)) fail(`Konto #${i + 1} jest nieprawidłowe.`);
+    if (!Object.hasOwn(LOCATIONS, a.location)) fail(`Konto „${a.name}” ma nieprawidłową lokalizację.`);
+    if (!isInt(a.opening) || !isInt(a.threshold) || a.threshold < 0) fail(`Konto „${a.name}” ma nieprawidłowe kwoty.`);
+    return {
+      id: a.id, name: a.name.trim(), location: a.location,
+      color: typeof a.color === 'string' && /^#[0-9a-f]{6}$/i.test(a.color) ? a.color : ACCOUNT_COLORS[i % ACCOUNT_COLORS.length],
+      opening: a.opening, threshold: a.threshold, archived: a.archived === true,
+    };
+  });
+  if (!Array.isArray(input.categories)) fail('Brak listy kategorii.');
+  s.categories = input.categories.map((c, i) => {
+    if (!c || !isNonEmptyString(c.id) || !isNonEmptyString(c.name)) fail(`Kategoria #${i + 1} jest nieprawidłowa.`);
+    return { id: c.id, name: c.name.trim(), loan: c.loan === true, archived: c.archived === true };
+  });
+  const ids = [...s.accounts.map((a) => a.id), ...s.categories.map((c) => c.id)];
+  if (new Set(ids).size !== ids.length) fail('Zduplikowane identyfikatory kont lub kategorii.');
+
+  if (!Array.isArray(input.transactions)) fail('Brak listy wpisów.');
+  const txIds = new Set();
+  s.transactions = input.transactions.map((t, i) => {
+    const tx = { note: '', ...t };
+    if (!isNonEmptyString(tx.id, 100) || txIds.has(tx.id)) fail(`Wpis #${i + 1} ma nieprawidłowy identyfikator.`);
+    txIds.add(tx.id);
+    const err = validateTransaction(tx, s);
+    if (err) fail(`Wpis #${i + 1} (${String(tx.date)}): ${err}`);
+    return cleanTransaction(tx);
+  });
+
+  if (!Array.isArray(input.snapshots)) fail('Brak listy sald.');
+  const months = new Set();
+  s.snapshots = input.snapshots.map((sn, i) => {
+    if (!sn || !isValidMonth(sn.month) || months.has(sn.month)) fail(`Saldo #${i + 1} ma nieprawidłowy miesiąc.`);
+    months.add(sn.month);
+    for (const f of SNAPSHOT_FIELDS) {
+      if (!isIntOrNull(sn[f] ?? null)) fail(`Saldo ${sn.month}: pole ${f} jest nieprawidłowe.`);
+    }
+    for (const f of ['zr', 'usd', 'eur']) if ((sn[f] ?? 0) < 0) fail(`Saldo ${sn.month}: gotówka nie może być ujemna.`);
+    if (!isRateOrNull(sn.usdRate ?? null) || !isRateOrNull(sn.eurRate ?? null)) fail(`Saldo ${sn.month}: nieprawidłowy kurs.`);
+    return {
+      month: sn.month, ing: sn.ing ?? null, oko: sn.oko ?? null, zr: sn.zr ?? null,
+      usd: sn.usd ?? null, eur: sn.eur ?? null, usdRate: sn.usdRate ?? null, eurRate: sn.eurRate ?? null,
+    };
+  }).sort((a, b) => a.month.localeCompare(b.month));
+
+  if (input.fx && typeof input.fx === 'object') {
+    for (const cur of CURRENCIES) {
+      const f = input.fx[cur];
+      if (!f) continue;
+      if (!['auto', 'manual'].includes(f.mode)) fail(`Nieprawidłowy tryb kursu ${cur}.`);
+      if (!isRateOrNull(f.manual ?? null) || !isRateOrNull(f.fetched ?? null)) fail(`Nieprawidłowy kurs ${cur}.`);
+      s.fx[cur] = {
+        mode: f.mode, manual: f.manual ?? null, fetched: f.fetched ?? null,
+        fetchedDate: isValidDate(f.fetchedDate) ? f.fetchedDate : null,
+      };
+    }
+  }
+  s.savedAt = typeof input.savedAt === 'string' ? input.savedAt : null;
+  return s;
+}
+
+// ---------- accounts & categories ----------
+
+function validateAccountInput({ name, location, threshold, opening }, state, ignoreId = null) {
+  if (!isNonEmptyString(name, 40)) return 'Nazwa konta jest wymagana (maks. 40 znaków).';
+  const clash = state.accounts.some((a) => a.id !== ignoreId && a.name.trim().toLowerCase() === name.trim().toLowerCase());
+  if (clash) return 'Konto o tej nazwie już istnieje.';
+  if (!Object.hasOwn(LOCATIONS, location)) return 'Wybierz, gdzie leżą pieniądze tego konta.';
+  if (!isInt(threshold) || threshold < 0) return 'Próg ostrzeżenia musi być liczbą nieujemną.';
+  if (!isInt(opening)) return 'Saldo początkowe jest nieprawidłowe.';
+  return null;
+}
+
+function validateCategoryInput({ name }, state, ignoreId = null) {
+  if (!isNonEmptyString(name, 40)) return 'Nazwa kategorii jest wymagana (maks. 40 znaków).';
+  const clash = state.categories.some((c) => c.id !== ignoreId && c.name.trim().toLowerCase() === name.trim().toLowerCase());
+  return clash ? 'Kategoria o tej nazwie już istnieje.' : null;
+}
+
+function accountUsage(state, accountId) {
+  return state.transactions.filter((t) => t.accountId === accountId || t.toAccountId === accountId).length;
+}
+
+function categoryUsage(state, categoryId) {
+  return state.transactions.filter((t) => t.categoryId === categoryId).length;
+}
+
+/**
+ * Removing an account with history would silently change past balances,
+ * so it is only allowed when nothing references it. Otherwise archive it.
+ */
+function canDeleteAccount(state, accountId) {
+  const acc = state.accounts.find((a) => a.id === accountId);
+  return Boolean(acc) && accountUsage(state, accountId) === 0 && acc.opening === 0;
+}
+
+function canDeleteCategory(state, categoryId) {
+  return categoryUsage(state, categoryId) === 0;
+}
+
+function nextAccountColor(state) {
+  const used = new Set(state.accounts.map((a) => a.color));
+  return ACCOUNT_COLORS.find((c) => !used.has(c)) || ACCOUNT_COLORS[state.accounts.length % ACCOUNT_COLORS.length];
+}
+
+return { SCHEMA_VERSION, LOCATIONS, TX_TYPES, SET_BALANCE, SET_BALANCE_LABEL, PEOPLE, CURRENCIES, SNAPSHOT_FIELDS, DEFAULT_THRESHOLD, newId, ACCOUNT_COLORS, createDefaultState, validateTransaction, cleanTransaction, normalizeState, validateAccountInput, validateCategoryInput, accountUsage, categoryUsage, canDeleteAccount, canDeleteCategory, nextAccountColor };
+})();
+
+// ---- storage.js ----
+__modules['storage.js'] = (() => {
+const { normalizeState } = __modules['core/model.js'];
+const { todayISO } = __modules['core/dates.js'];
+// Persistence: always mirrored to localStorage; optionally to a JSON file chosen by the user
+// (File System Access API, Chrome/Edge). The file handle is remembered in IndexedDB.
+
+const LS_KEY = 'budzet-domowy:v1';
+const LS_BROKEN_KEY = 'budzet-domowy:broken-backup';
+const IDB_NAME = 'budzet-domowy';
+const IDB_STORE = 'handles';
+
+const supportsFileAccess = () => typeof window !== 'undefined' && 'showSaveFilePicker' in window && 'indexedDB' in window;
+
+function loadLocal() {
+  const raw = localStorage.getItem(LS_KEY);
+  if (!raw) return { state: null };
+  try {
+    return { state: normalizeState(JSON.parse(raw)) };
+  } catch (err) {
+    // Keep the unreadable copy so nothing is lost silently.
+    localStorage.setItem(LS_BROKEN_KEY, raw);
+    return { state: null, error: `Nie udało się odczytać danych z przeglądarki (${err.message}). Kopia została zachowana.` };
+  }
+}
+
+function saveLocal(state) {
+  localStorage.setItem(LS_KEY, JSON.stringify(state));
+}
+
+function serialize(state) {
+  return JSON.stringify(state, null, 2);
+}
+
+function parseFileText(text) {
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new Error('To nie jest prawidłowy plik JSON.');
+  }
+  return normalizeState(data);
+}
+
+// ---------- IndexedDB (stores the file handle only) ----------
+
+function idb(mode, fn) {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(IDB_NAME, 1);
+    req.onupgradeneeded = () => req.result.createObjectStore(IDB_STORE);
+    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const tx = req.result.transaction(IDB_STORE, mode);
+      const r = fn(tx.objectStore(IDB_STORE));
+      tx.oncomplete = () => resolve(r?.result);
+      tx.onerror = () => reject(tx.error);
+    };
+  });
+}
+
+const getStoredHandle = () => idb('readonly', (s) => s.get('file')).catch(() => null);
+const storeHandle = (handle) => idb('readwrite', (s) => s.put(handle, 'file'));
+const forgetHandle = () => idb('readwrite', (s) => s.delete('file')).catch(() => null);
+
+// ---------- file operations ----------
+
+const PICKER_TYPES = [{ description: 'Dane budżetu (JSON)', accept: { 'application/json': ['.json'] } }];
+
+async function writeToHandle(handle, state) {
+  const writable = await handle.createWritable();
+  await writable.write(serialize(state));
+  await writable.close();
+}
+
+async function readFromHandle(handle) {
+  const file = await handle.getFile();
+  const text = await file.text();
+  if (!text.trim()) return null; // freshly created empty file
+  return parseFileText(text);
+}
+
+/** Creates a new data file and writes the current state into it. */
+async function createDataFile(state) {
+  const handle = await window.showSaveFilePicker({ suggestedName: 'budzet-domowy.json', types: PICKER_TYPES });
+  await writeToHandle(handle, state);
+  await storeHandle(handle);
+  return handle;
+}
+
+/** Opens an existing data file and returns { handle, state }. */
+async function openDataFile() {
+  const [handle] = await window.showOpenFilePicker({ types: PICKER_TYPES, multiple: false });
+  const state = await readFromHandle(handle);
+  await storeHandle(handle);
+  return { handle, state };
+}
+
+/** Returns { handle, permission } for the remembered file, or null. */
+async function restoreHandle() {
+  if (!supportsFileAccess()) return null;
+  const handle = await getStoredHandle();
+  if (!handle) return null;
+  const permission = await handle.queryPermission({ mode: 'readwrite' });
+  return { handle, permission };
+}
+
+/** Must run inside a user gesture (click). */
+async function requestHandlePermission(handle) {
+  return (await handle.requestPermission({ mode: 'readwrite' })) === 'granted';
+}
+
+/** Newer of two states by savedAt; ties prefer the file (source of truth). */
+function pickNewer(fileState, localState) {
+  if (!fileState) return { state: localState, from: 'local' };
+  if (!localState) return { state: fileState, from: 'file' };
+  return (localState.savedAt || '') > (fileState.savedAt || '') ? { state: localState, from: 'local' } : { state: fileState, from: 'file' };
+}
+
+function downloadBackup(state) {
+  const blob = new Blob([serialize(state)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `budzet-kopia-${todayISO()}.json`;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+return { supportsFileAccess, loadLocal, saveLocal, serialize, parseFileText, forgetHandle, writeToHandle, readFromHandle, createDataFile, openDataFile, restoreHandle, requestHandlePermission, pickNewer, downloadBackup };
+})();
+
+// ---- store.js ----
+__modules['store.js'] = (() => {
+const { saveLocal, writeToHandle } = __modules['storage.js'];
+// Single source of truth. Every change goes through update(), which persists and re-renders.
+
+let current = null;
+let fileHandle = null;
+let fileTimer = null;
+const listeners = new Set();
+const saveStatus = { kind: 'local', text: 'Zapisano w przeglądarce', at: null };
+
+function getState() {
+  return current;
+}
+
+function initState(state) {
+  current = state;
+}
+
+function setFileHandle(handle) {
+  fileHandle = handle;
+}
+
+function getFileHandle() {
+  return fileHandle;
+}
+
+function subscribe(fn) {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+function notify(origin) {
+  for (const fn of listeners) fn(current, origin);
+}
+
+/** Applies `mutator` to a copy of the state, saves it and notifies listeners. */
+function update(mutator) {
+  const draft = structuredClone(current);
+  mutator(draft);
+  replaceState(draft);
+}
+
+/** origin 'remote' = change that came from the cloud: keep its savedAt and do not send it back. */
+function replaceState(next, { origin = 'local' } = {}) {
+  if (origin !== 'remote') next.savedAt = new Date().toISOString();
+  current = next;
+  persist();
+  notify(origin);
+}
+
+function setStatus(kind, text) {
+  saveStatus.kind = kind;
+  saveStatus.text = text;
+  saveStatus.at = new Date();
+  document.dispatchEvent(new CustomEvent('savestatus'));
+}
+
+function persist() {
+  try {
+    saveLocal(current);
+    if (!fileHandle) setStatus('local', 'Zapisano w przeglądarce');
+  } catch {
+    setStatus('error', 'Nie udało się zapisać w przeglądarce');
+  }
+  if (fileHandle) {
+    clearTimeout(fileTimer);
+    setStatus('pending', 'Zapisywanie do pliku…');
+    fileTimer = setTimeout(flushToFile, 400);
+  }
+}
+
+async function flushToFile() {
+  if (!fileHandle) return;
+  try {
+    await writeToHandle(fileHandle, current);
+    setStatus('file', `Zapisano w pliku ${fileHandle.name}`);
+  } catch (err) {
+    setStatus('error', `Błąd zapisu pliku (${err.message}). Dane są w przeglądarce.`);
+  }
+}
+
+return { saveStatus, getState, initState, setFileHandle, getFileHandle, subscribe, update, replaceState, flushToFile };
+})();
+
+// ---- core/fx.js ----
+__modules['core/fx.js'] = (() => {
+const NBP_URL = (code) => `https://api.nbp.pl/api/exchangerates/rates/a/${code.toLowerCase()}/?format=json`;
+
+/**
+ * Picks the rate to use for a currency.
+ * Manual mode uses the typed rate; auto mode uses the last NBP rate and falls back to the manual one (offline).
+ */
+function effectiveRate(fxEntry) {
+  if (!fxEntry) return { rate: null, source: null, date: null };
+  const { mode, manual, fetched, fetchedDate } = fxEntry;
+  if (mode === 'manual' && manual) return { rate: manual, source: 'manual', date: null };
+  if (fetched) return { rate: fetched, source: 'nbp', date: fetchedDate };
+  if (manual) return { rate: manual, source: 'manual', date: null };
+  return { rate: null, source: null, date: null };
+}
+
+/** Extracts { rate, date } from an NBP table A response; throws on unexpected shape. */
+function parseNbpResponse(json) {
+  const entry = json && Array.isArray(json.rates) ? json.rates[0] : null;
+  const rate = entry ? Number(entry.mid) : NaN;
+  if (!Number.isFinite(rate) || rate <= 0 || rate > 1000) throw new Error('Nieprawidłowa odpowiedź NBP.');
+  const date = typeof entry.effectiveDate === 'string' ? entry.effectiveDate : null;
+  return { rate: Math.round(rate * 10000) / 10000, date };
+}
+
+/** Fetches the current mid rate from NBP. `fetchImpl` is injectable for tests. */
+async function fetchNbpRate(code, fetchImpl = fetch, timeoutMs = 8000) {
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    const res = await fetchImpl(NBP_URL(code), { signal: controller?.signal, headers: { Accept: 'application/json' } });
+    if (!res.ok) throw new Error(`NBP odpowiedział kodem ${res.status}.`);
+    return parseNbpResponse(await res.json());
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+return { NBP_URL, effectiveRate, parseNbpResponse, fetchNbpRate };
+})();
+
+// ---- rates.js ----
+__modules['rates.js'] = (() => {
+const { fetchNbpRate } = __modules['core/fx.js'];
+const { CURRENCIES } = __modules['core/model.js'];
+const { update } = __modules['store.js'];
+const { toast } = __modules['ui/dom.js'];
+let inFlight = null;
+
+/** Downloads USD and EUR from NBP and stores them. Errors keep the previous/manual rates. */
+function refreshRates({ silent = false } = {}) {
+  if (inFlight) return inFlight;
+  inFlight = Promise.allSettled(CURRENCIES.map((c) => fetchNbpRate(c)))
+    .then((results) => {
+      const ok = results.every((r) => r.status === 'fulfilled');
+      if (results.some((r) => r.status === 'fulfilled')) {
+        update((s) => {
+          results.forEach((r, i) => {
+            if (r.status === 'fulfilled') Object.assign(s.fx[CURRENCIES[i]], { fetched: r.value.rate, fetchedDate: r.value.date });
+          });
+        });
+      }
+      if (!silent || !ok) {
+        toast(ok ? 'Pobrano aktualne kursy NBP.' : 'Nie udało się pobrać kursów NBP (brak internetu?). Używam ostatnich zapisanych lub ręcznych kursów.', ok ? 'success' : 'error');
+      }
+      return ok;
+    })
+    .finally(() => { inFlight = null; });
+  return inFlight;
+}
+
+return { refreshRates };
+})();
+
+// ---- core/money.js ----
+__modules['core/money.js'] = (() => {
+// Money is stored as integer grosze (cents) to avoid floating point drift.
+
+const AMOUNT_RE = /^-?\d+(\.\d+)?$/;
+
+/**
+ * Parses user input ("1 234,56", "1234.5", "-20") into integer cents.
+ * Returns { ok: true, value } or { ok: false, error } with a Polish message.
+ * Empty input returns { ok: true, value: null }.
+ */
+function parseAmount(input, { allowNegative = false, maxDecimals = 2 } = {}) {
+  if (input === null || input === undefined) return { ok: true, value: null };
+  if (typeof input === 'number') {
+    if (!Number.isFinite(input)) return { ok: false, error: 'Nieprawidłowa liczba.' };
+    input = String(input);
+  }
+  const raw = String(input).replace(/[\s  ]/g, '').replace(/zł$/i, '');
+  if (raw === '') return { ok: true, value: null };
+  const normalized = raw.replace(',', '.');
+  if ((raw.match(/[.,]/g) || []).length > 1 || !AMOUNT_RE.test(normalized)) {
+    return { ok: false, error: 'Wpisz liczbę, np. 1234,56.' };
+  }
+  const negative = normalized.startsWith('-');
+  if (negative && !allowNegative) return { ok: false, error: 'Kwota nie może być ujemna.' };
+  const [intPart, fracPart = ''] = normalized.replace('-', '').split('.');
+  if (fracPart.length > maxDecimals) {
+    return { ok: false, error: `Maksymalnie ${maxDecimals} miejsca po przecinku.` };
+  }
+  const cents = Number(intPart) * 100 + Number((fracPart + '00').slice(0, 2));
+  if (!Number.isSafeInteger(cents) || cents > 1e13) return { ok: false, error: 'Kwota jest za duża.' };
+  return { ok: true, value: negative ? -cents : cents };
+}
+
+/** Parses an exchange rate such as "3,9512" into a positive number with max 4 decimals. */
+function parseRate(input) {
+  const raw = String(input ?? '').replace(/[\s ]/g, '').replace(',', '.');
+  if (raw === '') return { ok: true, value: null };
+  if (!/^\d+(\.\d{1,4})?$/.test(raw)) return { ok: false, error: 'Kurs wpisz jako liczbę z maks. 4 miejscami po przecinku, np. 3,9512.' };
+  const value = Number(raw);
+  if (!(value > 0) || value > 1000) return { ok: false, error: 'Kurs musi być większy od zera.' };
+  return { ok: true, value };
+}
+
+/** Converts foreign cents to PLN cents using a rate with up to 4 decimals, rounding half away from zero. */
+function convertCents(cents, rate) {
+  if (!Number.isFinite(cents) || !Number.isFinite(rate)) return 0;
+  const rateInt = Math.round(rate * 10000);
+  const product = cents * rateInt;
+  const sign = product < 0 ? -1 : 1;
+  return sign * Math.round(Math.abs(product) / 10000);
+}
+
+function sumCents(values) {
+  return values.reduce((acc, v) => acc + (Number.isFinite(v) ? v : 0), 0);
+}
+
+const plnFormatter = new Intl.NumberFormat('pl-PL', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: true });
+
+/** Formats cents as "1 234,56 zł". Uses a regular space for grouping so output is predictable. */
+function formatMoney(cents, currency = 'zł') {
+  if (cents === null || cents === undefined || !Number.isFinite(cents)) return '—';
+  const text = plnFormatter.format(cents / 100).replace(/[  ]/g, ' ');
+  // pl-PL skips grouping for 4-digit numbers; group consistently for readability in tables.
+  const grouped = text.replace(/^(-?)(\d)(\d{3}),/, '$1$2 $3,');
+  return `${grouped} ${currency}`;
+}
+
+/** Value for <input> fields: "1234,56" or "" for null. */
+function centsToInput(cents) {
+  if (cents === null || cents === undefined) return '';
+  const sign = cents < 0 ? '-' : '';
+  const abs = Math.abs(cents);
+  return `${sign}${Math.floor(abs / 100)},${String(abs % 100).padStart(2, '0')}`;
+}
+
+function formatRate(rate) {
+  if (!Number.isFinite(rate)) return '—';
+  return rate.toFixed(4).replace('.', ',');
+}
+
+function formatPercent(ratio, digits = 0) {
+  if (!Number.isFinite(ratio)) return '—';
+  return `${(ratio * 100).toFixed(digits).replace('.', ',')}%`;
+}
+
+return { parseAmount, parseRate, convertCents, sumCents, formatMoney, centsToInput, formatRate, formatPercent };
+})();
+
+// ---- core/calc.js ----
+__modules['core/calc.js'] = (() => {
+const { convertCents } = __modules['core/money.js'];
+const { lastDayOfMonth, monthKey, monthsOfYear } = __modules['core/dates.js'];
+const { SNAPSHOT_FIELDS, SET_BALANCE } = __modules['core/model.js'];
+const { effectiveRate } = __modules['core/fx.js'];
+/** Balance of every virtual account after all transactions dated on or before `uptoDate` (null = all). */
+function accountBalances(state, uptoDate = null) {
+  const balances = new Map(state.accounts.map((a) => [a.id, a.opening]));
+  for (const t of chronological(state.transactions)) {
+    if (uptoDate && t.date > uptoDate) continue;
+    if (t.type === SET_BALANCE) {
+      if (balances.has(t.accountId)) balances.set(t.accountId, t.amount);
+    } else if (t.type === 'deposit') add(balances, t.accountId, t.amount);
+    else if (t.type === 'spend') add(balances, t.accountId, -t.amount);
+    else if (t.type === 'transfer') {
+      add(balances, t.accountId, -t.amount);
+      add(balances, t.toAccountId, t.amount);
+    }
+  }
+  return balances;
+}
+
+/**
+ * Date order; a balance setting applies at the START of its day (before other entries that day),
+ * so "saldo na 1.01.2027" is the opening state and January entries change it.
+ */
+function chronological(transactions) {
+  return [...transactions].sort((a, b) => (a.date === b.date
+    ? Number(b.type === SET_BALANCE) - Number(a.type === SET_BALANCE)
+    : a.date.localeCompare(b.date)));
+}
+
+/** Latest balance setting for an account on exactly `date`, if any. */
+function balanceSettingOn(state, accountId, date) {
+  return state.transactions.find((t) => t.type === SET_BALANCE && t.accountId === accountId && t.date === date) || null;
+}
+
+function add(map, key, value) {
+  if (map.has(key)) map.set(key, map.get(key) + value);
+}
+
+/** 'negative' below zero, 'low' at or under the warning threshold, otherwise 'ok'. Threshold 0 turns the low-balance warning off. */
+function accountStatus(balance, threshold) {
+  if (balance < 0) return 'negative';
+  if (threshold > 0 && balance <= threshold) return 'low';
+  return 'ok';
+}
+
+/** Income, outflow and the rest for one month (YYYY-MM). */
+function monthStats(state, key) {
+  const stats = {
+    month: key, income: 0, incomeByPerson: { Adam: 0, Ada: 0 }, deposits: 0, fixed: 0, loans: 0,
+    accountSpend: 0, outflow: 0, left: 0, entries: 0,
+    byCategory: new Map(), depositsByAccount: new Map(), spendByAccount: new Map(),
+  };
+  const loanIds = new Set(state.categories.filter((c) => c.loan).map((c) => c.id));
+  for (const t of state.transactions) {
+    if (monthKey(t.date) !== key) continue;
+    if (t.type === SET_BALANCE) continue; // corrections are not budget activity
+    stats.entries += 1;
+    switch (t.type) {
+      case 'income':
+        stats.income += t.amount;
+        stats.incomeByPerson[t.person] = (stats.incomeByPerson[t.person] || 0) + t.amount;
+        break;
+      case 'deposit':
+        stats.deposits += t.amount;
+        inc(stats.depositsByAccount, t.accountId, t.amount);
+        break;
+      case 'spend':
+        stats.accountSpend += t.amount;
+        inc(stats.spendByAccount, t.accountId, t.amount);
+        break;
+      case 'expense':
+        stats.fixed += t.amount;
+        if (loanIds.has(t.categoryId)) stats.loans += t.amount;
+        inc(stats.byCategory, t.categoryId, t.amount);
+        break;
+      default:
+        break; // transfers move money between accounts, they are not spending
+    }
+  }
+  // Two views that must never be added together (that would count the same złoty twice):
+  // outflow  = money leaving the monthly budget: deposits to virtual accounts + fixed expenses;
+  // spending = money actually spent on things: fixed expenses + purchases paid from virtual accounts.
+  stats.outflow = stats.deposits + stats.fixed;
+  stats.spending = stats.fixed + stats.accountSpend;
+  stats.left = stats.income - stats.outflow;
+  // Deposits to virtual accounts may only come from the shared income, after fixed expenses.
+  stats.toDistribute = stats.income - stats.fixed - stats.deposits;
+  return stats;
+}
+
+function inc(map, key, value) {
+  map.set(key, (map.get(key) || 0) + value);
+}
+
+/**
+ * Bank/cash balances for a month. Each field carries forward the latest value entered
+ * in that month or earlier, so a forgotten field does not drop to zero.
+ */
+function resolveSnapshot(state, key) {
+  const result = {};
+  for (const f of [...SNAPSHOT_FIELDS, 'usdRate', 'eurRate']) result[f] = { value: null, from: null };
+  for (const sn of state.snapshots) {
+    if (sn.month > key) break; // snapshots are kept sorted by month
+    for (const f of Object.keys(result)) {
+      if (sn[f] !== null && sn[f] !== undefined) result[f] = { value: sn[f], from: sn.month };
+    }
+  }
+  return result;
+}
+
+/**
+ * Full money position at the end of `key` month, or "now" when `uptoDate` is today.
+ * razem = ING + OKO + accounts kept elsewhere + ŻR + cash in USD/EUR (in PLN).
+ * Accounts on OKO/ING are already inside those bank balances, so they are not added twice.
+ */
+function position(state, { month, uptoDate = null, useSnapshotRates = false }) {
+  const date = uptoDate || lastDayOfMonth(month);
+  const balances = accountBalances(state, date);
+  const sums = { oko: 0, ing: 0, own: 0 };
+  for (const a of state.accounts) sums[a.location] += balances.get(a.id);
+  const snap = resolveSnapshot(state, month);
+  const val = (f) => snap[f].value ?? 0;
+
+  const rates = {};
+  for (const cur of ['USD', 'EUR']) {
+    const snapRate = snap[`${cur.toLowerCase()}Rate`].value;
+    const current = effectiveRate(state.fx[cur]);
+    rates[cur] = useSnapshotRates && snapRate ? { rate: snapRate, source: 'snapshot', date: null } : current;
+  }
+  const usdPLN = rates.USD.rate ? convertCents(val('usd'), rates.USD.rate) : 0;
+  const eurPLN = rates.EUR.rate ? convertCents(val('eur'), rates.EUR.rate) : 0;
+  const missingRates = ['USD', 'EUR'].filter((c) => !rates[c].rate && val(c.toLowerCase()) > 0);
+
+  const oko = val('oko');
+  const ing = val('ing');
+  const zr = val('zr');
+  const virtualTotal = sums.oko + sums.ing + sums.own;
+  return {
+    month, date, balances, snapshot: snap, rates, missingRates,
+    oko, ing, zr, usd: val('usd'), eur: val('eur'), usdPLN, eurPLN,
+    virtualOnOko: sums.oko, virtualOnIng: sums.ing, virtualOwn: sums.own, virtualTotal,
+    savings: oko - sums.oko,
+    ingFree: ing - sums.ing,
+    cash: zr + usdPLN + eurPLN,
+    total: ing + oko + sums.own + zr + usdPLN + eurPLN,
+    hasSnapshot: SNAPSHOT_FIELDS.some((f) => snap[f].value !== null),
+  };
+}
+
+/** Aggregated stats for a calendar year. */
+function yearStats(state, year) {
+  const months = monthsOfYear(year).map((k) => monthStats(state, k));
+  const totals = {
+    income: 0, incomeAdam: 0, incomeAda: 0, deposits: 0, fixed: 0, loans: 0, accountSpend: 0, outflow: 0, spending: 0, left: 0,
+    byCategory: new Map(), depositsByAccount: new Map(), spendByAccount: new Map(),
+  };
+  for (const m of months) {
+    totals.income += m.income;
+    totals.incomeAdam += m.incomeByPerson.Adam || 0;
+    totals.incomeAda += m.incomeByPerson.Ada || 0;
+    totals.deposits += m.deposits;
+    totals.fixed += m.fixed;
+    totals.loans += m.loans;
+    totals.accountSpend += m.accountSpend;
+    totals.outflow += m.outflow;
+    totals.spending += m.spending;
+    totals.left += m.left;
+    for (const [k, v] of m.byCategory) inc(totals.byCategory, k, v);
+    for (const [k, v] of m.depositsByAccount) inc(totals.depositsByAccount, k, v);
+    for (const [k, v] of m.spendByAccount) inc(totals.spendByAccount, k, v);
+  }
+  return { year, months, totals };
+}
+
+/** Years that have any transaction or snapshot, plus the current year. */
+function availableYears(state, currentYear) {
+  const years = new Set([currentYear]);
+  for (const t of state.transactions) years.add(Number(t.date.slice(0, 4)));
+  for (const s of state.snapshots) years.add(Number(s.month.slice(0, 4)));
+  return [...years].sort((a, b) => b - a);
+}
+
+return { accountBalances, balanceSettingOn, accountStatus, monthStats, resolveSnapshot, position, yearStats, availableYears };
+})();
+
+// ---- views/common.js ----
+__modules['views/common.js'] = (() => {
+const { h } = __modules['ui/dom.js'];
+const { formatMoney } = __modules['core/money.js'];
+const { accountStatus } = __modules['core/calc.js'];
+const { LOCATIONS } = __modules['core/model.js'];
+const STATUS_LABEL = { negative: 'Na minusie', low: 'Kończą się środki', ok: 'OK' };
+const STATUS_ICON = { negative: '⛔', low: '⚠', ok: '✓' };
+
+function section(title, ...children) {
+  return h('section', { class: 'card' }, title ? h('h2', { class: 'card__title' }, title) : null, ...children);
+}
+
+// Meaning color of a KPI, so income/expenses/savings look the same on every screen.
+const KPI_KINDS = [
+  [/do rozdysponowania|zostało/i, 'free'],
+  [/przych|wspólnie/i, 'income'],
+  [/wpłaty na konta/i, 'deposit'],
+  [/wydane z kont|faktycznie/i, 'spend'],
+  [/wydatki|kredyty/i, 'fixed'],
+];
+
+function kpi(label, cents, { hint, tone, big = false, id, kind } = {}) {
+  const toneClass = tone || (cents < 0 ? 'neg' : '');
+  const k = kind || KPI_KINDS.find(([re]) => re.test(label))?.[1] || 'balance';
+  return h('div', { class: `kpi kpi--${k}${big ? ' kpi--big' : ''}`, id },
+    h('span', { class: 'kpi__label' }, label),
+    h('span', { class: `kpi__value ${toneClass ? `is-${toneClass}` : ''}`, 'data-cents': cents }, formatMoney(cents)),
+    hint ? h('span', { class: 'kpi__hint' }, hint) : null);
+}
+
+/** Card with balance and a colored warning. `used` = account has history; an unused empty account is not a warning. */
+function accountCard(account, balance, used = true) {
+  const status = !used && balance === 0 ? 'empty' : accountStatus(balance, account.threshold);
+  return h('article', { class: `acc-card acc-card--${status}`, 'data-account': account.id },
+    h('span', { class: 'acc-card__dot', style: `background:${account.color};color:${account.color}`, 'aria-hidden': 'true' }),
+    h('h3', { class: 'acc-card__name' }, account.name),
+    h('span', { class: 'acc-card__balance', 'data-cents': balance }, formatMoney(balance)),
+    h('p', { class: 'acc-card__where' }, LOCATIONS[account.location]),
+    status === 'low' || status === 'negative' ? h('span', { class: `badge badge--${status} acc-card__badge` }, `${STATUS_ICON[status]} ${STATUS_LABEL[status]}`) : null);
+}
+
+const activeAccounts = (state) => state.accounts.filter((a) => !a.archived);
+const activeCategories = (state) => state.categories.filter((c) => !c.archived);
+
+function emptyState(text, action) {
+  return h('div', { class: 'empty' }, h('p', {}, text), action || null);
+}
+
+/** Radio buttons shown as clickable chips – every option visible at once, no dropdown. options: [[value, label, color?]] */
+function chipGroup({ legend, id, name, options, value, onchange, error }) {
+  return h('fieldset', { class: 'chips', id, 'aria-describedby': `${id}-err`, 'aria-invalid': error ? 'true' : null },
+    h('legend', {}, legend),
+    h('div', { class: 'chips__list' }, options.map(([v, label, color]) => h('label', { class: `chip${v === value ? ' is-active' : ''}` },
+      h('input', { type: 'radio', name, value: v, checked: v === value, onchange: () => onchange(v) }),
+      color ? h('span', { class: 'acc-card__dot', style: `background:${color};color:${color}`, 'aria-hidden': 'true' }) : null,
+      label))),
+    h('p', { class: 'field__error', id: `${id}-err`, role: error ? 'alert' : null }, error || ''));
+}
+
+return { STATUS_LABEL, STATUS_ICON, section, kpi, accountCard, activeAccounts, activeCategories, emptyState, chipGroup };
+})();
+
+// ---- core/bulk.js ----
+__modules['core/bulk.js'] = (() => {
+const { parseAmount } = __modules['core/money.js'];
+const { isValidDate } = __modules['core/dates.js'];
+const { newId, cleanTransaction, validateTransaction, SET_BALANCE } = __modules['core/model.js'];
+/**
+ * Turns the quick-entry form (one amount field per income source, category and account) into transactions.
+ * rows: [{ key, kind: 'income'|'expense'|'deposit'|'spend', target, text }]. Empty fields are skipped.
+ * Returns { txs, errors } where errors maps row key (or 'date') to a Polish message. Nothing is valid if errors exist.
+ */
+function buildBulkTransactions(state, { date, note = '', rows }) {
+  const errors = {};
+  const txs = [];
+  if (!isValidDate(date)) errors.date = 'Podaj prawidłową datę.';
+  for (const row of rows) {
+    const parsed = parseAmount(row.text);
+    if (!parsed.ok) { errors[row.key] = parsed.error; continue; }
+    if (!parsed.value) continue; // empty or 0
+    const tx = cleanTransaction({
+      id: newId('tx'), type: row.kind, date, amount: parsed.value, note,
+      person: row.kind === 'income' ? row.target : undefined,
+      accountId: row.kind === 'deposit' || row.kind === 'spend' ? row.target : undefined,
+      categoryId: row.kind === 'expense' ? row.target : undefined,
+    });
+    if (!errors.date) {
+      const err = validateTransaction(tx, state);
+      if (err) { errors[row.key] = err; continue; }
+    }
+    txs.push(tx);
+  }
+  return { txs: Object.keys(errors).length ? [] : txs, errors };
+}
+
+/** Effect of the typed (not yet saved) amounts on the money left to distribute. */
+function pendingDelta(rows) {
+  let delta = 0;
+  for (const row of rows) {
+    const p = parseAmount(row.text);
+    if (!p.ok || !p.value) continue;
+    if (row.kind === 'income') delta += p.value;
+    else if (row.kind === 'expense' || row.kind === 'deposit') delta -= p.value;
+  }
+  return delta;
+}
+
+/**
+ * Balance settings for many accounts at once. Empty fields leave the account alone;
+ * an existing setting on the same day for that account is replaced (not duplicated).
+ * Mutates `state` only when there are no errors. Returns { count, errors }.
+ */
+function applyBalanceSettings(state, { date, rows }) {
+  const errors = {};
+  if (!isValidDate(date)) errors.date = 'Podaj prawidłową datę.';
+  const changes = [];
+  for (const row of rows) {
+    const parsed = parseAmount(row.text, { allowNegative: true });
+    if (!parsed.ok) { errors[row.accountId] = parsed.error; continue; }
+    if (parsed.value === null) continue;
+    if (!state.accounts.some((a) => a.id === row.accountId)) { errors[row.accountId] = 'Nieznane konto.'; continue; }
+    changes.push({ accountId: row.accountId, amount: parsed.value });
+  }
+  if (Object.keys(errors).length) return { count: 0, errors };
+  for (const c of changes) {
+    state.transactions = state.transactions.filter((t) => !(t.type === SET_BALANCE && t.accountId === c.accountId && t.date === date));
+    state.transactions.push({ id: newId('bal'), type: SET_BALANCE, date, amount: c.amount, note: '', accountId: c.accountId });
+  }
+  return { count: changes.length, errors };
+}
+
+/** Fresh start: removes all entries and bank balances, keeps accounts (opening 0), categories and rates. */
+function clearHistory(state) {
+  state.transactions = [];
+  state.snapshots = [];
+  for (const a of state.accounts) a.opening = 0;
+}
+
+return { buildBulkTransactions, pendingDelta, applyBalanceSettings, clearHistory };
+})();
+
+// ---- views/bulkForm.js ----
+__modules['views/bulkForm.js'] = (() => {
+const { h, toast } = __modules['ui/dom.js'];
+const { formatMoney } = __modules['core/money.js'];
+const { todayISO, isValidDate, monthKey, monthLabel } = __modules['core/dates.js'];
+const { PEOPLE } = __modules['core/model.js'];
+const { monthStats } = __modules['core/calc.js'];
+const { buildBulkTransactions, pendingDelta } = __modules['core/bulk.js'];
+const { update, getState } = __modules['store.js'];
+const { activeAccounts, activeCategories } = __modules['views/common.js'];
+// Quick entry: every income source, category and account has its own amount field, all visible at once.
+
+const safeId = (key) => `q-${key.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+
+function bulkForm() {
+  const state = getState();
+  const groups = [
+    { title: 'Przychody', kind: 'income', items: PEOPLE.map((p) => ({ target: p, label: p })) },
+    { title: 'Wydatki stałe', kind: 'expense', items: activeCategories(state).map((c) => ({ target: c.id, label: c.name })) },
+    { title: 'Wpłaty na konta wirtualne', kind: 'deposit', items: activeAccounts(state).map((a) => ({ target: a.id, label: a.name, color: a.color })) },
+    { title: 'Wydatki z kont wirtualnych', kind: 'spend', items: activeAccounts(state).map((a) => ({ target: a.id, label: a.name, color: a.color })) },
+  ].filter((g) => g.items.length);
+
+  const rows = [];
+  const dateInput = h('input', { type: 'date', id: 'q-date', value: todayISO(), required: true, 'aria-describedby': 'q-date-err' });
+  const noteInput = h('input', { type: 'text', id: 'q-note', maxlength: 200, placeholder: 'np. wypłata, rachunki za grudzień' });
+  const dateErr = h('p', { class: 'field__error', id: 'q-date-err' });
+  const availEls = [];
+  const makeAvail = (id) => { const el = h('div', { class: 'avail', id, 'aria-live': 'polite' }); availEls.push(el); return el; };
+
+  function refreshAvail() {
+    const date = dateInput.value;
+    const entered = rows.map((r) => ({ kind: r.kind, text: r.input.value }));
+    for (const el of availEls) {
+      if (!isValidDate(date)) { el.replaceChildren(); continue; }
+      const key = monthKey(date);
+      const now = monthStats(getState(), key).toDistribute;
+      const after = now + pendingDelta(entered);
+      el.className = `avail${after < 0 ? ' avail--over' : ''}`;
+      el.replaceChildren(...[
+        h('span', {}, `Do rozdysponowania (${monthLabel(key)}): `), h('strong', { 'data-cents': now }, formatMoney(now)),
+        after !== now ? h('span', {}, ' → po zapisie: ', h('strong', { 'data-cents': after, class: 'avail__after' }, formatMoney(after))) : null,
+        after < 0 ? h('span', { class: 'avail__warn' }, ' ⚠ Więcej niż zostało z przychodów wspólnych.') : null].filter(Boolean));
+    }
+  }
+
+  const sections = groups.map((g) => h('fieldset', { class: 'quick__group', 'data-kind': g.kind },
+    h('legend', {}, g.title),
+    g.kind === 'deposit' ? makeAvail('q-avail-deposit') : null,
+    g.items.map((item) => {
+      const key = `${g.kind}:${item.target}`;
+      const id = safeId(key);
+      const input = h('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', id, class: 'quick__input', placeholder: '0,00', 'aria-describedby': `${id}-err`, oninput: refreshAvail });
+      const err = h('p', { class: 'field__error', id: `${id}-err` });
+      rows.push({ key, kind: g.kind, target: item.target, input, err });
+      return h('div', { class: 'quick__row' },
+        h('label', { for: id }, item.color ? h('span', { class: 'acc-card__dot', style: `background:${item.color};color:${item.color}`, 'aria-hidden': 'true' }) : null, item.label),
+        input, err);
+    })));
+
+  dateInput.addEventListener('input', refreshAvail);
+  const form = h('form', { class: 'quick', id: 'quick-form', novalidate: true, 'aria-label': 'Szybki wpis' },
+    h('div', { class: 'quick__meta' },
+      h('div', { class: 'field' }, h('label', { for: 'q-date' }, 'Data wpisów'), dateInput, dateErr),
+      h('div', { class: 'field' }, h('label', { for: 'q-note' }, 'Opis (opcjonalnie, dla wszystkich)'), noteInput)),
+    sections,
+    makeAvail('q-avail-total'),
+    h('div', { class: 'form-actions quick__actions' },
+      h('button', { type: 'submit', class: 'btn btn--primary' }, 'Zapisz wszystko'),
+      h('button', { type: 'reset', class: 'btn' }, 'Wyczyść pola')),
+    h('p', { class: 'muted' }, 'Wypełnij tylko potrzebne pola – puste są pomijane. Enter zapisuje. Każda kwota tworzy osobny wpis z wybraną datą. Przeniesienia między kontami dodasz w zakładce „Wpisy”.'));
+
+  form.addEventListener('reset', () => setTimeout(() => { for (const r of rows) { r.err.textContent = ''; r.input.removeAttribute('aria-invalid'); } refreshAvail(); }, 0));
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const { txs, errors } = buildBulkTransactions(getState(), {
+      date: dateInput.value, note: noteInput.value.trim(),
+      rows: rows.map((r) => ({ key: r.key, kind: r.kind, target: r.target, text: r.input.value })),
+    });
+    dateErr.textContent = errors.date || '';
+    if (errors.date) dateInput.setAttribute('aria-invalid', 'true'); else dateInput.removeAttribute('aria-invalid');
+    for (const r of rows) {
+      r.err.textContent = errors[r.key] || '';
+      if (errors[r.key]) r.input.setAttribute('aria-invalid', 'true'); else r.input.removeAttribute('aria-invalid');
+    }
+    if (Object.keys(errors).length) {
+      form.querySelector('[aria-invalid="true"]')?.focus();
+      toast('Popraw zaznaczone pola – nic nie zostało zapisane.', 'error');
+      return;
+    }
+    if (!txs.length) { toast('Wpisz przynajmniej jedną kwotę.', 'error'); return; }
+    update((s) => { s.transactions.push(...txs); });
+    toast(`Zapisano ${txs.length} ${txs.length === 1 ? 'wpis' : txs.length < 5 ? 'wpisy' : 'wpisów'}.`, 'success');
+  });
+
+  refreshAvail();
+  return form;
+}
+
+return { bulkForm };
+})();
+
+// ---- views/dashboard.js ----
+__modules['views/dashboard.js'] = (() => {
+const { h } = __modules['ui/dom.js'];
+const { formatMoney, formatRate } = __modules['core/money.js'];
+const { monthKey, monthLabel, formatDate } = __modules['core/dates.js'];
+const { position, monthStats, accountStatus } = __modules['core/calc.js'];
+const { section, kpi, accountCard } = __modules['views/common.js'];
+const { bulkForm } = __modules['views/bulkForm.js'];
+/** Breakdown of the current money position, shared by the dashboard and the balances view. */
+function positionBreakdown(p) {
+  const fxLine = (cur, amount) => {
+    const r = p.rates[cur];
+    const src = r.source === 'manual' ? 'kurs ręczny' : r.source === 'nbp' ? `NBP ${r.date ? formatDate(r.date) : ''}` : r.source === 'snapshot' ? 'kurs z miesiąca' : 'brak kursu';
+    return `${formatMoney(amount, cur === 'USD' ? '$' : '€')} × ${r.rate ? formatRate(r.rate) : '—'} (${src})`;
+  };
+  return h('div', { class: 'kpi-grid' },
+    kpi('Adam ING', p.ing, { id: 'kpi-ing', hint: p.virtualOnIng ? `w tym konta wirtualne: ${formatMoney(p.virtualOnIng)}` : null }),
+    kpi('OKO Adam', p.oko, { id: 'kpi-oko', hint: 'oszczędności + konta wirtualne na OKO' }),
+    kpi('Oszczędności', p.savings, { id: 'kpi-savings', hint: 'OKO minus konta wirtualne na OKO' }),
+    kpi('Na kontach wirtualnych', p.virtualTotal, { id: 'kpi-virtual', hint: `na OKO ${formatMoney(p.virtualOnOko)} · osobno ${formatMoney(p.virtualOwn)}${p.virtualOnIng ? ` · na ING ${formatMoney(p.virtualOnIng)}` : ''}` }),
+    kpi('ŻR – żelazna rezerwa', p.zr, { id: 'kpi-zr', hint: 'gotówka w PLN' }),
+    kpi('Gotówka $ w PLN', p.usdPLN, { id: 'kpi-usd', hint: fxLine('USD', p.usd) }),
+    kpi('Gotówka € w PLN', p.eurPLN, { id: 'kpi-eur', hint: fxLine('EUR', p.eur) }));
+}
+
+function renderDashboard(ctx) {
+  const { state, today, go } = ctx;
+  const month = monthKey(today);
+  const p = position(state, { month, uptoDate: today });
+  const m = monthStats(state, month);
+  const visible = state.accounts.filter((a) => !a.archived || p.balances.get(a.id) !== 0);
+  const used = (a) => a.opening !== 0 || state.transactions.some((t) => t.accountId === a.id || t.toAccountId === a.id);
+  const alerts = visible.filter((a) => used(a) && accountStatus(p.balances.get(a.id), a.threshold) !== 'ok');
+
+  return h('div', { class: 'stack' },
+    today.slice(5, 7) === '12' || today.slice(5, 7) === '01'
+      ? h('div', { class: 'banner banner--info' }, h('span', {}, `Koniec roku – podsumowanie ${today.slice(5, 7) === '12' ? today.slice(0, 4) : Number(today.slice(0, 4)) - 1} roku jest gotowe.`), h('button', { class: 'btn btn--small', type: 'button', onclick: () => go('summary') }, 'Zobacz podsumowanie'))
+      : null,
+    section(null,
+      h('div', { class: 'hero' },
+        h('span', { class: 'hero__label' }, 'Razem do dyspozycji'),
+        h('span', { class: `hero__value${p.total < 0 ? ' is-neg' : ''}`, id: 'total-now', 'data-cents': p.total }, formatMoney(p.total)),
+        h('span', { class: 'hero__hint' }, 'Adam ING + OKO Adam (oszczędności i konta wirtualne) + konta osobne + ŻR + gotówka w walutach')),
+      !p.hasSnapshot ? h('div', { class: 'banner banner--warn' }, h('span', {}, 'Nie wpisano jeszcze sald kont i gotówki.'), h('button', { class: 'btn btn--small', type: 'button', onclick: () => go('balances') }, 'Wpisz salda')) : null,
+      p.missingRates.length ? h('div', { class: 'banner banner--warn' }, h('span', {}, `Brak kursu ${p.missingRates.join(' i ')} – gotówka w tej walucie nie jest liczona.`), h('button', { class: 'btn btn--small', type: 'button', onclick: () => go('balances') }, 'Ustaw kurs')) : null,
+      positionBreakdown(p)),
+    section(`Bieżący miesiąc – ${monthLabel(month)}`,
+      h('div', { class: 'kpi-grid' },
+        kpi('Przychody Adam', m.incomeByPerson.Adam || 0),
+        kpi('Przychody Ada', m.incomeByPerson.Ada || 0),
+        kpi('Wspólnie', m.income, { id: 'kpi-month-income' }),
+        kpi('Wydatki z budżetu', m.outflow, { id: 'kpi-month-outflow', hint: `wpłaty na konta ${formatMoney(m.deposits)} + stałe ${formatMoney(m.fixed)}` }),
+        kpi('Do rozdysponowania', m.toDistribute, { id: 'kpi-month-free', hint: 'wspólne przychody − wydatki stałe − wpłaty na konta' }),
+        kpi('Faktycznie wydane', m.spending, { id: 'kpi-month-spending', hint: `stałe ${formatMoney(m.fixed)} + z kont wirtualnych ${formatMoney(m.accountSpend)}` }))),
+    section('Konta wirtualne',
+      h('div', { class: 'form-actions' }, h('button', { type: 'button', class: 'btn btn--small', id: 'go-set-balances', onclick: () => go('accounts') }, 'Ustaw aktualne salda kont')),
+      alerts.length ? h('p', { class: 'banner banner--danger', role: 'status' }, `Uwaga: ${alerts.map((a) => a.name).join(', ')} – kończą się pieniądze lub saldo jest ujemne.`) : null,
+      h('div', { class: 'acc-grid' }, visible.map((a) => accountCard(a, p.balances.get(a.id), used(a))))),
+    section('Szybki wpis', bulkForm()));
+}
+
+return { positionBreakdown, renderDashboard };
+})();
+
+// ---- views/entryForm.js ----
+__modules['views/entryForm.js'] = (() => {
+const { h, field, toast } = __modules['ui/dom.js'];
+const { parseAmount, centsToInput, formatMoney } = __modules['core/money.js'];
+const { todayISO, isValidDate, monthKey, monthLabel } = __modules['core/dates.js'];
+const { monthStats } = __modules['core/calc.js'];
+const { TX_TYPES, PEOPLE, validateTransaction, cleanTransaction, newId } = __modules['core/model.js'];
+const { update, getState } = __modules['store.js'];
+const { activeAccounts, activeCategories, chipGroup } = __modules['views/common.js'];
+// Remember the last type/date so adding several entries in a row is quick.
+const lastAdd = { type: null, date: null };
+
+const TYPE_SHORT = { income: 'Przychód', deposit: 'Wpłata na konto', spend: 'Wydatek z konta', expense: 'Wydatek stały', transfer: 'Przeniesienie' };
+
+/**
+ * Form for adding or editing a transaction.
+ * opts: { tx (for editing), idPrefix, onDone, defaultType }
+ */
+function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultType = 'spend' } = {}) {
+  const state = getState();
+  const values = tx
+    ? { ...tx, amountText: centsToInput(tx.amount) }
+    : { type: lastAdd.type || defaultType, date: lastAdd.date || todayISO(), amountText: '', person: 'Adam', accountId: '', toAccountId: '', categoryId: '', note: '' };
+  const errors = {};
+  const root = h('form', { class: 'entry-form', novalidate: true, 'aria-label': tx ? 'Edycja wpisu' : 'Nowy wpis' });
+
+  // Accounts that are archived stay selectable when editing an old entry that uses them.
+  const accountOpts = () => {
+    const list = state.accounts.filter((a) => !a.archived || a.id === values.accountId || a.id === values.toAccountId);
+    return list.map((a) => [a.id, a.name, a.color]);
+  };
+  const categoryOpts = () => {
+    const list = state.categories.filter((c) => !c.archived || c.id === values.categoryId);
+    return list.map((c) => [c.id, c.name]);
+  };
+
+  function render() {
+    root.replaceChildren(...[
+      h('fieldset', { class: 'segmented' },
+        h('legend', { class: 'sr-only' }, 'Rodzaj wpisu'),
+        Object.keys(TX_TYPES).map((type) => h('label', { class: `segmented__opt${values.type === type ? ' is-active' : ''}`, title: TX_TYPES[type] },
+          h('input', { type: 'radio', name: `${idPrefix}-type`, value: type, checked: values.type === type, onchange: () => { values.type = type; clearErrors(); render(); root.querySelector(`input[name="${idPrefix}-type"][value="${type}"]`)?.focus(); } }),
+          TYPE_SHORT[type]))),
+      ...typeFields(),
+      h('div', { class: 'form-grid' },
+        field({ label: 'Data', id: `${idPrefix}-date`, error: errors.date, input: h('input', { type: 'date', value: values.date, required: true, oninput: (e) => { values.date = e.target.value; updateAvail(); } }) }),
+        field({ label: 'Kwota (zł)', id: `${idPrefix}-amount`, error: errors.amount, input: h('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', placeholder: 'np. 250,00', value: values.amountText, required: true, oninput: (e) => { values.amountText = e.target.value; updateAvail(); } }) }),
+        field({ label: 'Opis (opcjonalnie)', id: `${idPrefix}-note`, input: h('input', { type: 'text', maxlength: 200, placeholder: values.type === 'spend' ? 'np. paliwo, naprawa' : '', value: values.note, oninput: (e) => { values.note = e.target.value; } }) })),
+      availEl,
+      errors.form ? h('p', { class: 'form-error', role: 'alert' }, errors.form) : null,
+      h('div', { class: 'form-actions' },
+        h('button', { type: 'submit', class: 'btn btn--primary' }, tx ? 'Zapisz zmiany' : 'Dodaj wpis'),
+        tx ? h('button', { type: 'button', class: 'btn', onclick: () => onDone && onDone() }, 'Anuluj') : null),
+    ].filter(Boolean));
+    updateAvail();
+  }
+
+  // Re-render after picking a chip and keep keyboard focus on the chosen option.
+  const pick = (key, name) => (v) => {
+    values[key] = v;
+    render();
+    root.querySelector(`input[name="${name}"][value="${CSS.escape(v)}"]`)?.focus();
+  };
+
+  /** How much shared income is still free in the entry's month (deposits come only from shared income). */
+  function available() {
+    if (!isValidDate(values.date)) return null;
+    const key = monthKey(values.date);
+    let free = monthStats(state, key).toDistribute;
+    if (tx && tx.type === 'deposit' && monthKey(tx.date) === key) free += tx.amount; // editing: don't count itself
+    return { key, free };
+  }
+
+  const availEl = h('div', { class: 'avail', id: `${idPrefix}-avail`, 'aria-live': 'polite' });
+  function updateAvail() {
+    const a = available();
+    if (values.type !== 'deposit' || !a) { availEl.replaceChildren(); return; }
+    const amount = parseAmount(values.amountText);
+    const after = a.free - (amount.ok && amount.value ? amount.value : 0);
+    availEl.className = `avail${after < 0 ? ' avail--over' : ''}`;
+    availEl.replaceChildren(...[
+      h('span', {}, `Do rozdysponowania (${monthLabel(a.key)}): `), h('strong', { 'data-cents': a.free }, formatMoney(a.free)),
+      amount.ok && amount.value ? h('span', {}, ` · po tej wpłacie: `, h('strong', { 'data-cents': after }, formatMoney(after))) : null,
+      after < 0 ? h('span', { class: 'avail__warn' }, ' ⚠ Wpłacasz więcej niż zostało z przychodów wspólnych.') : null].filter(Boolean));
+  }
+
+  function typeFields() {
+    const p = idPrefix;
+    switch (values.type) {
+      case 'income':
+        return [chipGroup({ legend: 'Czyj przychód', id: `${p}-person`, name: `${p}-person`, options: PEOPLE.map((x) => [x, x]), value: values.person, onchange: pick('person', `${p}-person`) })];
+      case 'deposit':
+      case 'spend':
+        if (!activeAccounts(state).length) return [h('p', { class: 'form-error' }, 'Najpierw dodaj konto wirtualne w zakładce „Konta”.')];
+        return [chipGroup({ legend: values.type === 'deposit' ? 'Na konto' : 'Z konta', id: `${p}-account`, name: `${p}-account`, options: accountOpts(), value: values.accountId, error: errors.account, onchange: pick('accountId', `${p}-account`) })];
+      case 'expense':
+        if (!activeCategories(state).length) return [h('p', { class: 'form-error' }, 'Najpierw dodaj kategorię w zakładce „Konta”.')];
+        return [chipGroup({ legend: 'Kategoria', id: `${p}-category`, name: `${p}-category`, options: categoryOpts(), value: values.categoryId, error: errors.category, onchange: pick('categoryId', `${p}-category`) })];
+      case 'transfer':
+        return [
+          chipGroup({ legend: 'Z konta', id: `${p}-from`, name: `${p}-from`, options: accountOpts(), value: values.accountId, error: errors.account, onchange: pick('accountId', `${p}-from`) }),
+          chipGroup({ legend: 'Na konto', id: `${p}-to`, name: `${p}-to`, options: accountOpts(), value: values.toAccountId, error: errors.toAccount, onchange: pick('toAccountId', `${p}-to`) }),
+        ];
+      default:
+        return [];
+    }
+  }
+
+  function clearErrors() {
+    for (const k of Object.keys(errors)) delete errors[k];
+  }
+
+  root.addEventListener('submit', (e) => {
+    e.preventDefault();
+    clearErrors();
+    const amount = parseAmount(values.amountText);
+    if (!amount.ok) errors.amount = amount.error;
+    else if (amount.value === null || amount.value === 0) errors.amount = 'Podaj kwotę większą od zera.';
+    const candidate = cleanTransaction({
+      id: tx ? tx.id : newId('tx'), type: values.type, date: values.date, amount: amount.value,
+      person: values.person, accountId: values.accountId, toAccountId: values.toAccountId, categoryId: values.categoryId, note: values.note,
+    });
+    if (!errors.amount) {
+      const err = validateTransaction(candidate, getState());
+      if (err) {
+        if (/dat/i.test(err)) errors.date = err;
+        else if (/przychód/.test(err)) errors.form = err;
+        else if (/docelowe/.test(err)) errors.toAccount = err;
+        else if (/konto|Konto/.test(err)) errors.account = err;
+        else if (/kategori/i.test(err)) errors.category = err;
+        else errors.form = err;
+      }
+    }
+    if (Object.keys(errors).length) {
+      render();
+      const bad = root.querySelector('[aria-invalid="true"]');
+      (bad?.matches('input') ? bad : bad?.querySelector('input'))?.focus();
+      return;
+    }
+    if (!tx) Object.assign(lastAdd, { type: candidate.type, date: candidate.date });
+    update((s) => {
+      if (tx) s.transactions = s.transactions.map((t) => (t.id === tx.id ? candidate : t));
+      else s.transactions.push(candidate);
+    });
+    toast(tx ? 'Zapisano zmiany.' : 'Dodano wpis.', 'success');
+    if (onDone) onDone();
+  });
+
+  render();
+  return root;
+}
+
+return { entryForm };
+})();
+
+// ---- views/entries.js ----
+__modules['views/entries.js'] = (() => {
+const { h, select, confirmDialog, toast } = __modules['ui/dom.js'];
+const { formatMoney } = __modules['core/money.js'];
+const { monthKey, monthLabel, formatDate, addMonths } = __modules['core/dates.js'];
+const { TX_TYPES, SET_BALANCE, SET_BALANCE_LABEL } = __modules['core/model.js'];
+const TYPE_LABELS = { ...TX_TYPES, [SET_BALANCE]: SET_BALANCE_LABEL };
+const { update } = __modules['store.js'];
+const { section, emptyState } = __modules['views/common.js'];
+const { entryForm } = __modules['views/entryForm.js'];
+const TYPE_SHORT = { income: 'Przychód', deposit: 'Wpłata na konto', spend: 'Wydatek z konta', expense: 'Wydatek stały', transfer: 'Przeniesienie', [SET_BALANCE]: 'Ustawienie salda' };
+const SIGN = { income: 1, deposit: -1, expense: -1, spend: -1, transfer: 0, [SET_BALANCE]: 0 };
+
+function describeTarget(state, t) {
+  const acc = (id) => state.accounts.find((a) => a.id === id)?.name ?? '?';
+  switch (t.type) {
+    case 'income': return t.person;
+    case 'deposit': return `→ ${acc(t.accountId)}`;
+    case 'spend': return `${acc(t.accountId)} →`;
+    case 'expense': return state.categories.find((c) => c.id === t.categoryId)?.name ?? '?';
+    case 'transfer': return `${acc(t.accountId)} → ${acc(t.toAccountId)}`;
+    case SET_BALANCE: return `${acc(t.accountId)} = saldo`;
+    default: return '';
+  }
+}
+
+function renderEntries(ctx) {
+  const { state, ui, rerender, today } = ctx;
+  const f = ui.entries;
+  if (!f.month) f.month = monthKey(today);
+
+  const months = new Set([monthKey(today), ...state.transactions.map((t) => monthKey(t.date))]);
+  const monthOpts = [['all', 'Wszystkie miesiące'], ...[...months].sort().reverse().map((k) => [k, monthLabel(k)])];
+  const targetOpts = [['all', 'Wszystkie konta i kategorie'], ...state.accounts.map((a) => [a.id, `Konto: ${a.name}`]), ...state.categories.map((c) => [c.id, `Kategoria: ${c.name}`])];
+
+  const list = state.transactions
+    .filter((t) => f.month === 'all' || monthKey(t.date) === f.month)
+    .filter((t) => f.type === 'all' || t.type === f.type)
+    .filter((t) => f.target === 'all' || t.accountId === f.target || t.toAccountId === f.target || t.categoryId === f.target)
+    .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
+
+  const filters = h('div', { class: 'filters' },
+    h('div', { class: 'filters__group' },
+    h('button', { class: 'btn btn--icon', type: 'button', 'aria-label': 'Poprzedni miesiąc', disabled: f.month === 'all', onclick: () => { f.month = addMonths(f.month, -1); rerender(); } }, '‹'),
+    h('label', { class: 'sr-only', for: 'flt-month' }, 'Miesiąc'),
+    select(monthOpts, f.month, { id: 'flt-month', onchange: (e) => { f.month = e.target.value; rerender(); } }),
+    h('button', { class: 'btn btn--icon', type: 'button', 'aria-label': 'Następny miesiąc', disabled: f.month === 'all', onclick: () => { f.month = addMonths(f.month, 1); rerender(); } }, '›')),
+    h('label', { class: 'sr-only', for: 'flt-type' }, 'Rodzaj'),
+    select([['all', 'Wszystkie rodzaje'], ...Object.entries(TYPE_LABELS)], f.type, { id: 'flt-type', onchange: (e) => { f.type = e.target.value; rerender(); } }),
+    h('label', { class: 'sr-only', for: 'flt-target' }, 'Konto lub kategoria'),
+    select(targetOpts, f.target, { id: 'flt-target', onchange: (e) => { f.target = e.target.value; rerender(); } }));
+
+  const editing = ui.entries.editingId ? state.transactions.find((t) => t.id === ui.entries.editingId) : null;
+
+  const rows = list.map((t) => h('tr', { class: t.date > today ? 'is-future' : '' },
+    h('td', {}, formatDate(t.date), t.date > today ? h('span', { class: 'badge badge--info' }, 'przyszła data') : null),
+    h('td', {}, TYPE_SHORT[t.type]),
+    h('td', {}, describeTarget(state, t)),
+    h('td', { class: 'note' }, t.note),
+    h('td', { class: `num amount amount--${SIGN[t.type] > 0 ? 'in' : SIGN[t.type] < 0 ? 'out' : 'neutral'}` }, `${t.type === SET_BALANCE ? '= ' : SIGN[t.type] > 0 ? '+' : SIGN[t.type] < 0 ? '−' : ''}${formatMoney(t.amount)}`),
+    h('td', { class: 'actions' },
+      t.type === SET_BALANCE ? null : h('button', { class: 'btn btn--small', type: 'button', 'aria-label': `Edytuj wpis z ${formatDate(t.date)}`, onclick: () => { ui.entries.editingId = t.id; rerender(); document.getElementById('edit-form')?.scrollIntoView({ block: 'center' }); } }, 'Edytuj'),
+      h('button', { class: 'btn btn--small btn--danger-ghost', type: 'button', 'aria-label': `Usuń wpis z ${formatDate(t.date)}`, onclick: async () => {
+        if (!(await confirmDialog(`Usunąć wpis „${TYPE_LABELS[t.type]}” na ${formatMoney(t.amount)} z dnia ${formatDate(t.date)}?`))) return;
+        update((s) => { s.transactions = s.transactions.filter((x) => x.id !== t.id); });
+        toast('Usunięto wpis.');
+      } }, 'Usuń'))));
+
+  return h('div', { class: 'stack' },
+    section('Dodaj wpis', entryForm({ idPrefix: 'add' })),
+    editing ? section('Edytuj wpis', h('div', { id: 'edit-form' }, entryForm({ tx: editing, idPrefix: 'edit', onDone: () => { ui.entries.editingId = null; rerender(); } }))) : null,
+    section('Wpisy', filters,
+      list.length
+        ? h('div', { class: 'table-wrap' }, h('table', { class: 'table', id: 'entries-table' },
+          h('thead', {}, h('tr', {}, ['Data', 'Rodzaj', 'Konto / kategoria', 'Opis', 'Kwota', ''].map((c, i) => h('th', { scope: 'col', class: i === 4 ? 'num' : '' }, c)))),
+          h('tbody', {}, rows)))
+        : emptyState('Brak wpisów dla wybranych filtrów.'),
+      list.length ? h('p', { class: 'muted' }, `Liczba wpisów: ${list.length}`) : null));
+}
+
+return { describeTarget, renderEntries };
+})();
+
+// ---- core/grid.js ----
+__modules['core/grid.js'] = (() => {
+const { monthKey } = __modules['core/dates.js'];
+const { newId, cleanTransaction, validateTransaction } = __modules['core/model.js'];
+// Spreadsheet-style editing: one cell = the total of one kind of entry for one month and one target.
+
+/** kind: 'income' (target = person), 'deposit' | 'spend' (target = account id), 'expense' (target = category id). */
+function cellEntries(state, month, kind, target) {
+  return state.transactions.filter((t) => t.type === kind && monthKey(t.date) === month
+    && (kind === 'income' ? t.person === target : kind === 'expense' ? t.categoryId === target : t.accountId === target));
+}
+
+function cellValue(state, month, kind, target) {
+  return cellEntries(state, month, kind, target).reduce((s, t) => s + t.amount, 0);
+}
+
+/** Date for an entry typed into the sheet: today in the current month (so it counts "now"), otherwise the 1st. */
+function gridDate(month, today) {
+  return monthKey(today) === month ? today : `${month}-01`;
+}
+
+/**
+ * Sets a cell to `cents` (null or 0 clears it). Mutates `state`.
+ * A cell made of several dated entries is not overwritten – those are edited in the entry list.
+ * Returns null on success or a Polish error message.
+ */
+function applyCellEdit(state, { month, kind, target, cents, today }) {
+  const entries = cellEntries(state, month, kind, target);
+  const current = entries.reduce((s, t) => s + t.amount, 0);
+  if ((cents ?? 0) === current) return null;
+  if (entries.length > 1) return 'Ta komórka składa się z kilku wpisów – zmień je w zakładce „Wpisy”.';
+  if (cents !== null && (!Number.isSafeInteger(cents) || cents < 0)) return 'Kwota nie może być ujemna.';
+  if (!cents) {
+    state.transactions = state.transactions.filter((t) => t !== entries[0]);
+    return null;
+  }
+  const base = entries[0] || { id: newId('tx'), date: gridDate(month, today), note: '' };
+  const tx = cleanTransaction({
+    ...base, type: kind, amount: cents,
+    person: kind === 'income' ? target : undefined,
+    accountId: kind === 'deposit' || kind === 'spend' ? target : undefined,
+    categoryId: kind === 'expense' ? target : undefined,
+  });
+  const err = validateTransaction(tx, state);
+  if (err) return err;
+  if (entries[0]) state.transactions = state.transactions.map((t) => (t === entries[0] ? tx : t));
+  else state.transactions.push(tx);
+  return null;
+}
+
+return { cellEntries, cellValue, gridDate, applyCellEdit };
+})();
+
+// ---- views/sheet.js ----
+__modules['views/sheet.js'] = (() => {
+const { h, select, toast } = __modules['ui/dom.js'];
+const { parseAmount, centsToInput, formatMoney } = __modules['core/money.js'];
+const { monthsOfYear, monthKey, MONTH_NAMES, monthIndex } = __modules['core/dates.js'];
+const { monthStats, availableYears } = __modules['core/calc.js'];
+const { cellValue, cellEntries, applyCellEdit } = __modules['core/grid.js'];
+const { PEOPLE } = __modules['core/model.js'];
+const { update } = __modules['store.js'];
+// Spreadsheet view: months in rows, every income source, category and account in its own column.
+
+function usedInYear(state, year, pred) {
+  return state.transactions.some((t) => t.date.startsWith(`${year}-`) && pred(t));
+}
+
+function cellInput(state, { month, kind, target, label, today }) {
+  const entries = cellEntries(state, month, kind, target);
+  const value = entries.reduce((s, t) => s + t.amount, 0);
+  const id = `c-${kind}-${target}-${month}`;
+  const locked = entries.length > 1;
+  const input = h('input', {
+    id, type: 'text', inputmode: 'decimal', autocomplete: 'off', class: `cell${locked ? ' cell--locked' : ''}`,
+    value: value ? centsToInput(value) : '', readonly: locked,
+    title: locked ? `Suma ${entries.length} wpisów – edytuj je w zakładce „Wpisy”` : null,
+    'aria-label': `${label}, ${MONTH_NAMES[monthIndex(month)]}`,
+    'data-cents': value,
+  });
+  if (locked) return input;
+  const commit = () => {
+    const parsed = parseAmount(input.value);
+    if (!parsed.ok) {
+      input.setAttribute('aria-invalid', 'true');
+      toast(`${label}: ${parsed.error}`, 'error');
+      return;
+    }
+    if ((parsed.value ?? 0) === value) return;
+    // Defer so the focus has already moved to the next cell (Tab) before the table re-renders.
+    setTimeout(() => {
+      let error = null;
+      update((s) => { error = applyCellEdit(s, { month, kind, target, cents: parsed.value, today }); });
+      if (error) toast(error, 'error');
+    }, 0);
+  };
+  input.addEventListener('change', commit);
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); input.blur(); } });
+  return input;
+}
+
+function renderSheet(ctx) {
+  const { state, ui, rerender, today } = ctx;
+  const years = availableYears(state, Number(today.slice(0, 4)));
+  if (!ui.sheet.year) ui.sheet.year = years[0];
+  const year = ui.sheet.year;
+  const months = monthsOfYear(year);
+  const nowKey = monthKey(today);
+
+  const categories = state.categories.filter((c) => !c.archived || usedInYear(state, year, (t) => t.categoryId === c.id));
+  const depAccounts = state.accounts.filter((a) => !a.archived || usedInYear(state, year, (t) => t.type === 'deposit' && t.accountId === a.id));
+  const spendAccounts = state.accounts.filter((a) => !a.archived || usedInYear(state, year, (t) => t.type === 'spend' && t.accountId === a.id));
+
+  const groups = [
+    { title: 'Przychody', cls: 'grp-income', cols: [
+      ...PEOPLE.map((p) => ({ label: p, kind: 'income', target: p })),
+      { label: 'Wspólnie', calc: (m) => m.income, cls: 'calc' }] },
+    { title: 'Wydatki stałe', cls: 'grp-fixed', cols: categories.map((c) => ({ label: c.name, kind: 'expense', target: c.id })) },
+    { title: 'Wpłaty na konta wirtualne', cls: 'grp-deposit', cols: [
+      ...depAccounts.map((a) => ({ label: a.name, kind: 'deposit', target: a.id, color: a.color })),
+      { label: 'Do rozdysponowania', calc: (m) => m.toDistribute, cls: 'calc calc--key', id: 'to-distribute' }] },
+    { title: 'Wydatki z kont wirtualnych', cls: 'grp-spend', cols: spendAccounts.map((a) => ({ label: a.name, kind: 'spend', target: a.id, color: a.color })) },
+    { title: 'Razem', cls: 'grp-total', cols: [{ label: 'Wydatki', calc: (m) => m.outflow, cls: 'calc' }] },
+  ].filter((g) => g.cols.length);
+  const cols = groups.flatMap((g) => g.cols.map((c) => ({ ...c, group: g.cls })));
+  const stats = months.map((k) => monthStats(state, k));
+
+  const head = h('thead', {},
+    h('tr', {}, h('th', { scope: 'col', rowspan: 2, class: 'sheet__corner' }, 'Miesiąc'),
+      groups.map((g) => h('th', { scope: 'colgroup', colspan: g.cols.length, class: `sheet__group ${g.cls}` }, g.title))),
+    h('tr', {}, cols.map((c) => h('th', { scope: 'col', class: `sheet__col ${c.group}${c.cls ? ` ${c.cls}` : ''}` },
+      c.color ? h('span', { class: 'acc-card__dot', style: `background:${c.color};color:${c.color}`, 'aria-hidden': 'true' }) : null, c.label))));
+
+  const body = h('tbody', {}, months.map((k, i) => h('tr', { class: k === nowKey ? 'is-current' : '' },
+    h('th', { scope: 'row' }, MONTH_NAMES[i]),
+    cols.map((c) => {
+      if (c.calc) {
+        const v = c.calc(stats[i]);
+        return h('td', { class: `num ${c.cls}${v < 0 ? ' is-neg' : ''}`, id: c.id && k === nowKey ? 'to-distribute-now' : null, 'data-cents': v }, v ? formatMoney(v) : '—');
+      }
+      return h('td', { class: c.group }, cellInput(state, { month: k, kind: c.kind, target: c.target, label: c.label, today }));
+    }))));
+
+  const sum = (c) => (c.calc ? stats.reduce((s, m) => s + c.calc(m), 0) : months.reduce((s, k) => s + cellValue(state, k, c.kind, c.target), 0));
+  const foot = h('tfoot', {}, h('tr', {}, h('th', { scope: 'row' }, 'Suma'), cols.map((c) => { const v = sum(c); return h('td', { class: `num${v < 0 ? ' is-neg' : ''}` }, formatMoney(v)); })));
+
+  return h('div', { class: 'stack' },
+    h('div', { class: 'filters' }, h('label', { for: 'sheet-year' }, 'Rok'),
+      select(years.map((y) => [String(y), String(y)]), String(year), { id: 'sheet-year', onchange: (e) => { ui.sheet.year = Number(e.target.value); rerender(); } })),
+    h('section', { class: 'card' },
+      h('h2', { class: 'card__title' }, `Arkusz ${year}`),
+      h('p', { class: 'muted' }, 'Wpisz kwotę w komórce i naciśnij Enter lub Tab – zapisuje się od razu. Puste pole = 0. „Do rozdysponowania” = przychody wspólne − wydatki stałe − wpłaty na konta. Komórki z kilkoma wpisami (z datami i opisami) zmienia się w zakładce „Wpisy”.'),
+      h('div', { class: 'table-wrap sheet-wrap', id: 'sheet-wrap' }, h('table', { class: 'table sheet', id: 'sheet' }, head, body, foot))));
+}
+
+return { renderSheet };
+})();
+
+// ---- views/setBalances.js ----
+__modules['views/setBalances.js'] = (() => {
+const { h, toast } = __modules['ui/dom.js'];
+const { formatMoney } = __modules['core/money.js'];
+const { todayISO, formatDate, isValidDate, addDays } = __modules['core/dates.js'];
+const { accountBalances, balanceSettingOn } = __modules['core/calc.js'];
+const { applyBalanceSettings } = __modules['core/bulk.js'];
+const { update, getState } = __modules['store.js'];
+const { section } = __modules['views/common.js'];
+// "Set current balances": corrects every virtual account at once without fake income or expenses.
+
+function setBalancesSection(ui, rerender) {
+  const state = getState();
+  if (!ui.setBalances.date) ui.setBalances.date = todayISO();
+  const date = ui.setBalances.date;
+  const nextYear = Number(todayISO().slice(0, 4)) + 1;
+  const accounts = state.accounts.filter((a) => !a.archived);
+  // Balance just before the setting of that day, so the user sees what is being corrected.
+  const dayBefore = isValidDate(date) ? addDays(date, -1) : null;
+  const before = dayBefore ? accountBalances(state, dayBefore) : new Map();
+  const after = isValidDate(date) ? accountBalances(state, date) : new Map();
+
+  const rows = [];
+  const dateErr = h('p', { class: 'field__error', id: 'sb-date-err' });
+  const form = h('form', { class: 'quick', id: 'set-balances', novalidate: true, 'aria-label': 'Ustaw salda kont' },
+    h('div', { class: 'quick__meta' },
+      h('div', { class: 'field' }, h('label', { for: 'sb-date' }, 'Saldo na dzień (początek dnia)'),
+        h('input', { type: 'date', id: 'sb-date', value: date, 'aria-describedby': 'sb-date-err', onchange: (e) => { ui.setBalances.date = e.target.value; rerender(); } }), dateErr),
+      h('div', { class: 'field' }, h('span', { class: 'field__label' }, 'Szybki wybór'),
+        h('div', { class: 'form-actions' },
+          h('button', { type: 'button', class: 'btn btn--small', onclick: () => { ui.setBalances.date = `${nextYear}-01-01`; rerender(); } }, `1 stycznia ${nextYear}`),
+          h('button', { type: 'button', class: 'btn btn--small', onclick: () => { ui.setBalances.date = todayISO(); rerender(); } }, 'Dziś')))),
+    h('fieldset', { class: 'quick__group', 'data-kind': 'balance' },
+      h('legend', {}, 'Konta wirtualne'),
+      accounts.map((a) => {
+        const id = `sb-${a.id}`;
+        const existing = isValidDate(date) ? balanceSettingOn(state, a.id, date) : null;
+        const input = h('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', id, class: 'quick__input', placeholder: formatMoney(before.get(a.id) ?? 0).replace(' zł', ''), 'aria-describedby': `${id}-hint ${id}-err` });
+        const err = h('p', { class: 'field__error', id: `${id}-err` });
+        rows.push({ accountId: a.id, input, err });
+        return h('div', { class: 'quick__row' },
+          h('label', { for: id }, h('span', { class: 'acc-card__dot', style: `background:${a.color};color:${a.color}`, 'aria-hidden': 'true' }), a.name),
+          input,
+          h('p', { class: 'field__hint quick__hint', id: `${id}-hint` },
+            existing ? `ustawione na ${formatDate(date)}: ${formatMoney(existing.amount)} · ` : '',
+            `stan dzień wcześniej: ${formatMoney(before.get(a.id) ?? 0)} · na koniec tego dnia: ${formatMoney(after.get(a.id) ?? 0)}`),
+          err);
+      })),
+    h('div', { class: 'form-actions quick__actions' }, h('button', { type: 'submit', class: 'btn btn--primary' }, 'Ustaw salda')),
+    h('p', { class: 'muted' }, 'Wpisz aktualny stan tylko tych kont, które chcesz zmienić – puste pola zostają bez zmian. To nie jest przychód ani wydatek: nie zmienia statystyk, wydatków ani kwoty do rozdysponowania, zmienia tylko saldo (a przez nie oszczędności i „Razem do dyspozycji”). Wpisy z tego dnia i późniejsze liczą się od nowego salda. Ustawienie można usunąć w zakładce „Wpisy”. Salda ING, OKO, ŻR i walut ustawiasz w „Salda i waluty”.'));
+
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    // Validate on a copy first so a typo never saves half of the balances.
+    const draft = structuredClone(getState());
+    const result = applyBalanceSettings(draft, { date: form.querySelector('#sb-date').value, rows: rows.map((r) => ({ accountId: r.accountId, text: r.input.value })) });
+    dateErr.textContent = result.errors.date || '';
+    for (const r of rows) {
+      r.err.textContent = result.errors[r.accountId] || '';
+      if (result.errors[r.accountId]) r.input.setAttribute('aria-invalid', 'true'); else r.input.removeAttribute('aria-invalid');
+    }
+    if (Object.keys(result.errors).length) { toast('Popraw zaznaczone pola – nic nie zostało zapisane.', 'error'); return; }
+    if (!result.count) { toast('Wpisz saldo przynajmniej jednego konta.', 'error'); return; }
+    update((s) => { s.transactions = draft.transactions; });
+    toast(`Ustawiono saldo ${result.count} ${result.count === 1 ? 'konta' : 'kont'} na ${formatDate(form.querySelector('#sb-date').value)}.`, 'success');
+  });
+
+  return section('Ustaw salda kont wirtualnych', form);
+}
+
+return { setBalancesSection };
+})();
+
+// ---- views/accounts.js ----
+__modules['views/accounts.js'] = (() => {
+const { h, select, confirmDialog, toast } = __modules['ui/dom.js'];
+const { parseAmount, centsToInput, formatMoney } = __modules['core/money.js'];
+const { LOCATIONS, DEFAULT_THRESHOLD, validateAccountInput, validateCategoryInput, canDeleteAccount, canDeleteCategory, accountUsage, categoryUsage, newId, nextAccountColor } = __modules['core/model.js'];
+const { accountBalances } = __modules['core/calc.js'];
+const { update } = __modules['store.js'];
+const { section } = __modules['views/common.js'];
+const { setBalancesSection } = __modules['views/setBalances.js'];
+const LOCATION_OPTS = Object.entries(LOCATIONS);
+
+function readAccountForm(form) {
+  const data = new FormData(form);
+  const opening = parseAmount(data.get('opening'), { allowNegative: true });
+  const threshold = parseAmount(data.get('threshold'));
+  if (!opening.ok) return { error: `Saldo początkowe: ${opening.error}` };
+  if (!threshold.ok) return { error: `Próg ostrzeżenia: ${threshold.error}` };
+  return {
+    value: {
+      name: String(data.get('name') || '').trim(),
+      location: String(data.get('location')),
+      opening: opening.value ?? 0,
+      threshold: threshold.value ?? 0,
+      color: String(data.get('color') || '#257de0'),
+    },
+  };
+}
+
+function accountFields(prefix, a) {
+  return [
+    h('div', { class: 'field' }, h('label', { for: `${prefix}-name` }, 'Nazwa'), h('input', { id: `${prefix}-name`, name: 'name', type: 'text', maxlength: 40, required: true, value: a.name })),
+    h('div', { class: 'field' }, h('label', { for: `${prefix}-loc` }, 'Gdzie leżą pieniądze'), select(LOCATION_OPTS, a.location, { id: `${prefix}-loc`, name: 'location' })),
+    h('div', { class: 'field' }, h('label', { for: `${prefix}-open` }, 'Saldo początkowe (zł)'), h('input', { id: `${prefix}-open`, name: 'opening', type: 'text', inputmode: 'decimal', value: centsToInput(a.opening) })),
+    h('div', { class: 'field' }, h('label', { for: `${prefix}-thr` }, 'Ostrzegaj poniżej (zł)'), h('input', { id: `${prefix}-thr`, name: 'threshold', type: 'text', inputmode: 'decimal', value: centsToInput(a.threshold), 'aria-describedby': `${prefix}-thr-hint` }), h('p', { class: 'field__hint', id: `${prefix}-thr-hint` }, '0 = bez ostrzeżenia (minus i tak będzie czerwony)')),
+    h('div', { class: 'field field--color' }, h('label', { for: `${prefix}-color` }, 'Kolor'), h('input', { id: `${prefix}-color`, name: 'color', type: 'color', value: a.color })),
+  ];
+}
+
+function accountRow(state, a, balance) {
+  const usage = accountUsage(state, a.id);
+  const errEl = h('p', { class: 'form-error', role: 'alert' });
+  const form = h('form', { class: `row-form${a.archived ? ' is-archived' : ''}`, 'data-account': a.id, novalidate: true },
+    h('div', { class: 'row-form__head' },
+      h('span', { class: 'acc-card__dot', style: `background:${a.color};color:${a.color}`, 'aria-hidden': 'true' }),
+      h('strong', {}, a.name), a.archived ? h('span', { class: 'badge badge--info' }, 'zarchiwizowane') : null,
+      h('span', { class: 'row-form__meta' }, `saldo ${formatMoney(balance)} · wpisów: ${usage}`)),
+    h('div', { class: 'form-grid' }, accountFields(`acc-${a.id}`, a)),
+    errEl,
+    h('div', { class: 'form-actions' },
+      h('button', { type: 'submit', class: 'btn btn--primary btn--small' }, 'Zapisz'),
+      h('button', { type: 'button', class: 'btn btn--small', onclick: () => {
+        update((s) => { const x = s.accounts.find((y) => y.id === a.id); x.archived = !x.archived; });
+        toast(a.archived ? 'Przywrócono konto.' : 'Zarchiwizowano konto. Jego saldo nadal wlicza się do sum.');
+      } }, a.archived ? 'Przywróć' : 'Archiwizuj'),
+      h('button', { type: 'button', class: 'btn btn--small btn--danger-ghost', onclick: async () => {
+        if (!canDeleteAccount(state, a.id)) {
+          errEl.textContent = `Nie można usunąć – konto ma ${usage} wpisów lub saldo początkowe. Zarchiwizuj je, aby ukryć je w formularzach bez zmiany historii.`;
+          return;
+        }
+        if (!(await confirmDialog(`Usunąć konto „${a.name}”?`))) return;
+        update((s) => { s.accounts = s.accounts.filter((x) => x.id !== a.id); });
+        toast('Usunięto konto.');
+      } }, 'Usuń')));
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const { value, error } = readAccountForm(form);
+    const err = error || validateAccountInput(value, state, a.id);
+    if (err) { errEl.textContent = err; return; }
+    update((s) => { Object.assign(s.accounts.find((x) => x.id === a.id), value); });
+    toast('Zapisano konto.', 'success');
+  });
+  return form;
+}
+
+function newAccountForm(state) {
+  const blank = { name: '', location: 'oko', opening: 0, threshold: DEFAULT_THRESHOLD, color: nextAccountColor(state) };
+  const errEl = h('p', { class: 'form-error', role: 'alert' });
+  const form = h('form', { class: 'row-form row-form--new', id: 'new-account', novalidate: true },
+    h('div', { class: 'form-grid' }, accountFields('acc-new', blank)), errEl,
+    h('div', { class: 'form-actions' }, h('button', { type: 'submit', class: 'btn btn--primary' }, 'Dodaj konto')));
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const { value, error } = readAccountForm(form);
+    const err = error || validateAccountInput(value, state);
+    if (err) { errEl.textContent = err; return; }
+    update((s) => { s.accounts.push({ id: newId('acc'), archived: false, ...value }); });
+    toast(`Dodano konto „${value.name}”.`, 'success');
+  });
+  return form;
+}
+
+function categoryRow(state, c) {
+  const usage = categoryUsage(state, c.id);
+  const errEl = h('p', { class: 'form-error', role: 'alert' });
+  const form = h('form', { class: `cat-row${c.archived ? ' is-archived' : ''}`, 'data-category': c.id, novalidate: true },
+    h('label', { class: 'sr-only', for: `cat-${c.id}-name` }, 'Nazwa kategorii'),
+    h('input', { id: `cat-${c.id}-name`, name: 'name', type: 'text', maxlength: 40, value: c.name }),
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'loan', checked: c.loan }), 'kredyt'),
+    h('span', { class: 'muted' }, `wpisów: ${usage}`),
+    h('button', { type: 'submit', class: 'btn btn--small' }, 'Zapisz'),
+    h('button', { type: 'button', class: 'btn btn--small', onclick: () => update((s) => { const x = s.categories.find((y) => y.id === c.id); x.archived = !x.archived; }) }, c.archived ? 'Przywróć' : 'Archiwizuj'),
+    h('button', { type: 'button', class: 'btn btn--small btn--danger-ghost', onclick: async () => {
+      if (!canDeleteCategory(state, c.id)) { errEl.textContent = `Kategoria ma ${usage} wpisów – zarchiwizuj ją zamiast usuwać.`; return; }
+      if (!(await confirmDialog(`Usunąć kategorię „${c.name}”?`))) return;
+      update((s) => { s.categories = s.categories.filter((x) => x.id !== c.id); });
+    } }, 'Usuń'),
+    errEl);
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const data = new FormData(form);
+    const name = String(data.get('name') || '').trim();
+    const err = validateCategoryInput({ name }, state, c.id);
+    if (err) { errEl.textContent = err; return; }
+    update((s) => { Object.assign(s.categories.find((x) => x.id === c.id), { name, loan: data.get('loan') === 'on' }); });
+    toast('Zapisano kategorię.', 'success');
+  });
+  return form;
+}
+
+function newCategoryForm(state) {
+  const errEl = h('p', { class: 'form-error', role: 'alert' });
+  const form = h('form', { class: 'cat-row cat-row--new', id: 'new-category', novalidate: true },
+    h('label', { class: 'sr-only', for: 'cat-new-name' }, 'Nazwa nowej kategorii'),
+    h('input', { id: 'cat-new-name', name: 'name', type: 'text', maxlength: 40, placeholder: 'Nowa kategoria, np. Internet' }),
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'loan' }), 'kredyt'),
+    h('button', { type: 'submit', class: 'btn btn--primary btn--small' }, 'Dodaj kategorię'),
+    errEl);
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const data = new FormData(form);
+    const name = String(data.get('name') || '').trim();
+    const err = validateCategoryInput({ name }, state);
+    if (err) { errEl.textContent = err; return; }
+    update((s) => { s.categories.push({ id: newId('cat'), name, loan: data.get('loan') === 'on', archived: false }); });
+    toast(`Dodano kategorię „${name}”.`, 'success');
+  });
+  return form;
+}
+
+function renderAccounts(ctx) {
+  const { state, today, ui, rerender } = ctx;
+  const balances = accountBalances(state, today);
+  return h('div', { class: 'stack' },
+    setBalancesSection(ui, rerender),
+    section('Konta wirtualne',
+      h('p', { class: 'muted' }, 'Konta „na OKO” to podział pieniędzy leżących na koncie OKO Adam – odejmują się od oszczędności. Konta „osobne” leżą na innych kontach i dodają się do sumy „Razem do dyspozycji”. Konta „na ING” są już wliczone w saldo Adam ING.'),
+      state.accounts.map((a) => accountRow(state, a, balances.get(a.id)))),
+    section('Nowe konto wirtualne', newAccountForm(state)),
+    section('Kategorie wydatków stałych (poza kontami)',
+      h('p', { class: 'muted' }, 'Zaznacz „kredyt”, aby kategoria liczyła się do sumy „Kredyty ogółem”.'),
+      h('div', { class: 'stack stack--tight' }, state.categories.map((c) => categoryRow(state, c))),
+      newCategoryForm(state)));
+}
+
+return { renderAccounts };
+})();
+
+// ---- views/balances.js ----
+__modules['views/balances.js'] = (() => {
+const { h, select, toast } = __modules['ui/dom.js'];
+const { parseAmount, parseRate, centsToInput, formatMoney, formatRate } = __modules['core/money.js'];
+const { monthKey, monthLabel, monthsOfYear, formatDate, addMonths, MONTH_SHORT } = __modules['core/dates.js'];
+const { CURRENCIES, SNAPSHOT_FIELDS } = __modules['core/model.js'];
+const { effectiveRate } = __modules['core/fx.js'];
+const { position, resolveSnapshot, availableYears } = __modules['core/calc.js'];
+const { update } = __modules['store.js'];
+const { refreshRates } = __modules['rates.js'];
+const { section } = __modules['views/common.js'];
+const FIELD_INFO = {
+  ing: { label: 'Adam ING (zł)', hint: 'saldo konta w innym banku', negative: true },
+  oko: { label: 'OKO Adam (zł)', hint: 'całe konto oszczędnościowe, razem z kontami wirtualnymi', negative: true },
+  zr: { label: 'ŻR – żelazna rezerwa (zł)', hint: 'gotówka w domu', negative: false },
+  usd: { label: 'Gotówka w dolarach ($)', hint: 'liczba dolarów, przeliczana na zł', negative: false },
+  eur: { label: 'Gotówka w euro (€)', hint: 'liczba euro, przeliczana na zł', negative: false },
+};
+
+function fxPanel(state) {
+  return h('div', { class: 'fx-grid' }, CURRENCIES.map((cur) => {
+    const fx = state.fx[cur];
+    const eff = effectiveRate(fx);
+    const errEl = h('p', { class: 'form-error', role: 'alert' });
+    const form = h('form', { class: 'fx-card', 'data-currency': cur, novalidate: true },
+      h('h3', {}, cur === 'USD' ? 'Dolar ($)' : 'Euro (€)'),
+      h('p', { class: 'fx-card__rate' }, `Używany kurs: `, h('strong', { 'data-rate': eff.rate ?? '' }, eff.rate ? `${formatRate(eff.rate)} zł` : 'brak'),
+        ' ', h('span', { class: 'muted' }, eff.source === 'manual' ? '(ręczny)' : eff.source === 'nbp' ? `(NBP z ${formatDate(eff.date || '')})` : '')),
+      h('p', { class: 'muted' }, fx.fetched ? `Ostatni kurs NBP: ${formatRate(fx.fetched)} (${formatDate(fx.fetchedDate || '')})` : 'Kurs NBP nie został jeszcze pobrany.'),
+      h('fieldset', { class: 'radio-row' }, h('legend', {}, 'Źródło kursu'),
+        h('label', { class: 'check' }, h('input', { type: 'radio', name: 'mode', value: 'auto', checked: fx.mode === 'auto' }), 'Automatycznie z NBP'),
+        h('label', { class: 'check' }, h('input', { type: 'radio', name: 'mode', value: 'manual', checked: fx.mode === 'manual' }), 'Ręcznie')),
+      h('div', { class: 'field' }, h('label', { for: `fx-${cur}-manual` }, 'Kurs ręczny (zł)'),
+        h('input', { id: `fx-${cur}-manual`, name: 'manual', type: 'text', inputmode: 'decimal', placeholder: 'np. 3,8400', value: fx.manual ? formatRate(fx.manual) : '' }),
+        h('p', { class: 'field__hint' }, 'Używany w trybie ręcznym oraz gdy nie ma kursu z NBP (np. offline).')),
+      errEl,
+      h('button', { type: 'submit', class: 'btn btn--small btn--primary' }, 'Zapisz kurs'));
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const data = new FormData(form);
+      const mode = data.get('mode');
+      const manual = parseRate(data.get('manual'));
+      if (!manual.ok) { errEl.textContent = manual.error; return; }
+      if (mode === 'manual' && !manual.value) { errEl.textContent = 'W trybie ręcznym wpisz kurs.'; return; }
+      update((s) => { Object.assign(s.fx[cur], { mode, manual: manual.value }); });
+      toast(`Zapisano kurs ${cur}.`, 'success');
+    });
+    return form;
+  }));
+}
+
+function snapshotForm(state, ui, rerender) {
+  const month = ui.balances.month;
+  const existing = state.snapshots.find((s) => s.month === month);
+  const carried = resolveSnapshot(state, month);
+  const errEl = h('p', { class: 'form-error', role: 'alert' });
+  const monthOpts = [];
+  for (let i = 1; i >= -24; i--) monthOpts.push([addMonths(ui.balances.base, i), monthLabel(addMonths(ui.balances.base, i))]);
+  const form = h('form', { class: 'snapshot-form', id: 'snapshot-form', novalidate: true },
+    h('div', { class: 'field field--inline' }, h('label', { for: 'snap-month' }, 'Miesiąc'),
+      select(monthOpts, month, { id: 'snap-month', onchange: (e) => { ui.balances.month = e.target.value; rerender(); } })),
+    h('div', { class: 'form-grid' }, SNAPSHOT_FIELDS.map((f) => {
+      const own = existing ? existing[f] : null;
+      const c = carried[f];
+      const hint = own === null && c.value !== null ? `${FIELD_INFO[f].hint}. Puste = przeniesione z ${monthLabel(c.from)}: ${centsToInput(c.value)}` : FIELD_INFO[f].hint;
+      return h('div', { class: 'field' }, h('label', { for: `snap-${f}` }, FIELD_INFO[f].label),
+        h('input', { id: `snap-${f}`, name: f, type: 'text', inputmode: 'decimal', value: centsToInput(own), placeholder: c.value !== null ? centsToInput(c.value) : '' }),
+        h('p', { class: 'field__hint' }, hint));
+    })),
+    errEl,
+    h('div', { class: 'form-actions' },
+      h('button', { type: 'submit', class: 'btn btn--primary' }, 'Zapisz salda'),
+      existing ? h('button', { type: 'button', class: 'btn btn--danger-ghost', onclick: () => {
+        update((s) => { s.snapshots = s.snapshots.filter((x) => x.month !== month); });
+        toast(`Wyczyszczono salda za ${monthLabel(month)}.`);
+      } }, 'Wyczyść ten miesiąc') : null));
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const data = new FormData(form);
+    const snap = { month };
+    for (const f of SNAPSHOT_FIELDS) {
+      const r = parseAmount(data.get(f), { allowNegative: FIELD_INFO[f].negative });
+      if (!r.ok) { errEl.textContent = `${FIELD_INFO[f].label}: ${r.error}`; form.querySelector(`[name="${f}"]`).focus(); return; }
+      snap[f] = r.value;
+    }
+    update((s) => {
+      const prev = s.snapshots.find((x) => x.month === month);
+      // Keep the exchange rate from the moment the cash amounts were recorded (for history charts).
+      snap.usdRate = prev?.usdRate ?? effectiveRate(s.fx.USD).rate;
+      snap.eurRate = prev?.eurRate ?? effectiveRate(s.fx.EUR).rate;
+      s.snapshots = [...s.snapshots.filter((x) => x.month !== month), snap].sort((a, b) => a.month.localeCompare(b.month));
+      if (SNAPSHOT_FIELDS.every((f) => snap[f] === null)) s.snapshots = s.snapshots.filter((x) => x.month !== month);
+    });
+    toast(`Zapisano salda za ${monthLabel(month)}.`, 'success');
+  });
+  return form;
+}
+
+function historyTable(state, year, today) {
+  const rows = monthsOfYear(year).filter((k) => k <= monthKey(today)).map((k) => ({ k, p: position(state, { month: k, useSnapshotRates: true }) }));
+  const cols = [
+    ['ING', (p) => p.ing], ['OKO', (p) => p.oko], ['Oszczędności', (p) => p.savings], ['Konta wirt.', (p) => p.virtualTotal],
+    ['ŻR', (p) => p.zr], ['$ w zł', (p) => p.usdPLN], ['€ w zł', (p) => p.eurPLN], ['Razem', (p) => p.total],
+  ];
+  if (!rows.length) return h('p', { class: 'muted' }, 'Ten rok jeszcze się nie zaczął.');
+  return h('div', { class: 'table-wrap' }, h('table', { class: 'table table--compact', id: 'history-table' },
+    h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Miesiąc'), cols.map(([c]) => h('th', { scope: 'col', class: 'num' }, c)))),
+    h('tbody', {}, rows.map(({ k, p }) => h('tr', {}, h('th', { scope: 'row' }, MONTH_SHORT[Number(k.slice(5)) - 1]),
+      cols.map(([, fn]) => h('td', { class: `num${fn(p) < 0 ? ' is-neg' : ''}` }, p.hasSnapshot || fn === cols[3][1] ? formatMoney(fn(p)) : '—')))))));
+}
+
+function renderBalances(ctx) {
+  const { state, ui, rerender, today } = ctx;
+  if (!ui.balances.month) ui.balances.month = monthKey(today);
+  ui.balances.base = monthKey(today);
+  const years = availableYears(state, Number(today.slice(0, 4)));
+  if (!ui.balances.year) ui.balances.year = years[0];
+  return h('div', { class: 'stack' },
+    section('Salda kont i gotówki',
+      h('p', { class: 'muted' }, 'Wpisz stan kont i gotówki na koniec miesiąca (albo na dziś). Pole pozostawione puste przyjmuje ostatnią wpisaną wartość.'),
+      snapshotForm(state, ui, rerender)),
+    section('Kursy walut',
+      h('div', { class: 'form-actions' }, h('button', { type: 'button', class: 'btn', id: 'fetch-rates', onclick: () => refreshRates() }, 'Pobierz kursy z NBP')),
+      fxPanel(state)),
+    section('Historia sald',
+      h('div', { class: 'filters' }, h('label', { for: 'hist-year' }, 'Rok'),
+        select(years.map((y) => [String(y), String(y)]), String(ui.balances.year), { id: 'hist-year', onchange: (e) => { ui.balances.year = Number(e.target.value); rerender(); } })),
+      historyTable(state, ui.balances.year, today),
+      h('p', { class: 'muted' }, 'Waluty w historii liczone po kursie zapisanym razem z saldem danego miesiąca.')));
+}
+
+return { renderBalances };
+})();
+
+// ---- views/stats.js ----
+__modules['views/stats.js'] = (() => {
+const { h, select } = __modules['ui/dom.js'];
+const { formatMoney } = __modules['core/money.js'];
+const { monthKey, monthsOfYear, lastDayOfMonth, MONTH_SHORT } = __modules['core/dates.js'];
+const { yearStats, accountBalances, position, availableYears } = __modules['core/calc.js'];
+const { barChart, lineChart, hBarChart } = __modules['ui/charts.js'];
+const { section, kpi } = __modules['views/common.js'];
+// Same meaning colors as the --k-* tokens in tokens.css.
+const C = { income: '#38bdf8', outflow: '#f472b6', left: '#22d3ee', savings: '#a78bfa', total: '#e2e8f0', category: '#f472b6', spend: '#fb923c' };
+
+function renderStats(ctx) {
+  const { state, ui, rerender, today } = ctx;
+  const years = availableYears(state, Number(today.slice(0, 4)));
+  if (!ui.stats.year) ui.stats.year = years[0];
+  const year = ui.stats.year;
+  const { months, totals } = yearStats(state, year);
+  const labels = MONTH_SHORT;
+  const nowKey = monthKey(today);
+  const keys = monthsOfYear(year);
+  const pastOrNow = (k) => k <= nowKey;
+  const activeMonths = months.filter((m) => m.income > 0 || m.outflow > 0).length || 1;
+
+  const accountSeries = state.accounts
+    .filter((a) => !a.archived || state.transactions.some((t) => t.accountId === a.id || t.toAccountId === a.id))
+    .map((a) => ({ name: a.name, color: a.color, values: keys.map((k) => (pastOrNow(k) ? accountBalances(state, lastDayOfMonth(k)).get(a.id) : null)) }));
+
+  const positions = keys.map((k) => (pastOrNow(k) ? position(state, { month: k, useSnapshotRates: true }) : null));
+  const posSeries = [
+    { name: 'Razem do dyspozycji', color: C.total, values: positions.map((p) => (p && p.hasSnapshot ? p.total : null)) },
+    { name: 'Oszczędności', color: C.savings, values: positions.map((p) => (p && p.hasSnapshot ? p.savings : null)) },
+  ];
+
+  const expenseItems = [
+    ...[...totals.byCategory].map(([id, v]) => ({ label: state.categories.find((c) => c.id === id)?.name ?? '?', value: v, color: C.category })),
+    ...[...totals.spendByAccount].map(([id, v]) => { const a = state.accounts.find((x) => x.id === id); return { label: a?.name ?? '?', value: v, color: a?.color ?? C.category }; }),
+  ];
+  const depositItems = [...totals.depositsByAccount].map(([id, v]) => { const a = state.accounts.find((x) => x.id === id); return { label: a?.name ?? '?', value: v, color: a?.color ?? C.category }; });
+
+  return h('div', { class: 'stack' },
+    h('div', { class: 'filters' }, h('label', { for: 'stats-year' }, 'Rok'),
+      select(years.map((y) => [String(y), String(y)]), String(year), { id: 'stats-year', onchange: (e) => { ui.stats.year = Number(e.target.value); rerender(); } })),
+    section(`Rok ${year} w liczbach`,
+      h('div', { class: 'kpi-grid' },
+        kpi('Przychody', totals.income, { hint: `Adam ${formatMoney(totals.incomeAdam)} · Ada ${formatMoney(totals.incomeAda)}` }),
+        kpi('Wydatki z budżetu', totals.outflow, { id: 'stats-outflow', hint: `wpłaty na konta + stałe · śr. ${formatMoney(Math.round(totals.outflow / activeMonths))} / mies.` }),
+        kpi('Faktycznie wydane', totals.spending, { id: 'stats-spending', hint: 'stałe + zakupy z kont wirtualnych' }),
+        kpi('Zostało', totals.left),
+        kpi('Kredyty ogółem', totals.loans, { hint: 'suma rat z kategorii oznaczonych jako kredyt' }),
+        kpi('Wpłaty na konta wirtualne', totals.deposits),
+        kpi('Wydane z kont wirtualnych', totals.accountSpend))),
+    h('div', { class: 'chart-grid' },
+      section(null, barChart({ title: 'Przychody i wydatki w miesiącach', labels, series: [
+        { name: 'Przychody', color: C.income, values: months.map((m) => m.income) },
+        { name: 'Wydatki', color: C.outflow, values: months.map((m) => m.outflow) }], fmt: formatMoney })),
+      section(null, barChart({ title: 'Zostało do rozdysponowania w miesiącu', labels, series: [{ name: 'Zostało', color: C.left, values: months.map((m) => m.left) }], fmt: formatMoney })),
+      section(null, barChart({ title: 'Faktycznie wydane w miesiącach', labels, series: [
+        { name: 'Wydatki stałe', color: C.category, values: months.map((m) => m.fixed) },
+        { name: 'Z kont wirtualnych', color: C.spend, values: months.map((m) => m.accountSpend) }], fmt: formatMoney })),
+      section(null, hBarChart({ title: 'Na co faktycznie idą pieniądze (stałe + zakupy z kont)', items: expenseItems, fmt: formatMoney })),
+      section(null, hBarChart({ title: 'Wpłaty na konta wirtualne', items: depositItems, fmt: formatMoney })),
+      section(null, lineChart({ title: 'Salda kont wirtualnych na koniec miesiąca', labels, series: accountSeries, fmt: formatMoney })),
+      section(null, lineChart({ title: 'Oszczędności i wszystkie pieniądze (miesiące z wpisanymi saldami)', labels, series: posSeries, fmt: formatMoney }))),
+    section('Ile wydajemy na poszczególne rzeczy – miesiąc po miesiącu', spendingTable(state, months, totals)));
+}
+
+/** Rows: each fixed category and each virtual account (purchases paid from it); columns: months. */
+function spendingTable(state, months, totals) {
+  const rows = [
+    ...state.accounts.filter((a) => totals.spendByAccount.get(a.id)).map((a) => ({ label: a.name, color: a.color, values: months.map((m) => m.spendByAccount.get(a.id) || 0), total: totals.spendByAccount.get(a.id) })),
+    ...state.categories.filter((c) => totals.byCategory.get(c.id)).map((c) => ({ label: c.name, values: months.map((m) => m.byCategory.get(c.id) || 0), total: totals.byCategory.get(c.id) })),
+  ].sort((a, b) => b.total - a.total);
+  if (!rows.length) return h('p', { class: 'muted' }, 'Brak wydatków w tym roku.');
+  const active = months.filter((m) => m.income > 0 || m.outflow > 0 || m.spending > 0).length || 1;
+  return h('div', { class: 'table-wrap' }, h('table', { class: 'table table--compact', id: 'spending-table' },
+    h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Na co'), MONTH_SHORT.map((m) => h('th', { scope: 'col', class: 'num' }, m)), h('th', { scope: 'col', class: 'num' }, 'Razem'), h('th', { scope: 'col', class: 'num' }, 'Śr./mies.'))),
+    h('tbody', {}, rows.map((r) => h('tr', {},
+      h('th', { scope: 'row' }, r.color ? h('span', { class: 'acc-card__dot', style: `background:${r.color};color:${r.color};width:8px;height:8px;margin-right:6px`, 'aria-hidden': 'true' }) : null, r.label),
+      r.values.map((v) => h('td', { class: 'num' }, v ? formatMoney(v) : '—')),
+      h('td', { class: 'num', 'data-thing': r.label, 'data-cents': r.total }, h('strong', {}, formatMoney(r.total))),
+      h('td', { class: 'num' }, formatMoney(Math.round(r.total / active))))))));
+}
+
+return { renderStats };
+})();
+
+// ---- core/summary.js ----
+__modules['core/summary.js'] = (() => {
+const { formatMoney, formatPercent } = __modules['core/money.js'];
+const { MONTH_NAMES, monthIndex, todayISO } = __modules['core/dates.js'];
+const { yearStats, position, accountBalances, accountStatus } = __modules['core/calc.js'];
+const nameOf = (list, id) => list.find((x) => x.id === id)?.name ?? 'Nieznane';
+const monthName = (key) => MONTH_NAMES[monthIndex(key)];
+
+/**
+ * Rule-based year summary (no AI). Every conclusion is derived from simple, explainable comparisons.
+ * Returns { year, isComplete, lastMonth, months, totals, kpis, topExpenses, insights: [{ level, text }] }.
+ */
+function yearSummary(state, year, today = todayISO()) {
+  const { months, totals } = yearStats(state, year);
+  // A month counts when money came in or went out; a lone correction entry does not make it a budget month.
+  const active = months.filter((m) => m.income > 0 || m.outflow > 0);
+  const currentYear = Number(today.slice(0, 4));
+  const isComplete = year < currentYear;
+  const lastMonth = active.length ? active[active.length - 1].month : null;
+  const insights = [];
+  const add = (level, text) => insights.push({ level, text });
+
+  if (!active.length) {
+    return { year, isComplete, lastMonth, months, totals, kpis: null, topExpenses: [], insights: [{ level: 'info', text: `Brak wpisów w roku ${year}. Dodaj przychody i wydatki, a podsumowanie pojawi się automatycznie.` }] };
+  }
+
+  const n = active.length;
+  const savingsRate = totals.income > 0 ? totals.left / totals.income : null;
+  const kpis = {
+    months: n,
+    avgIncome: Math.round(totals.income / n),
+    avgOutflow: Math.round(totals.outflow / n),
+    avgSpending: Math.round(totals.spending / n),
+    savingsRate,
+  };
+
+  // 1. Overall balance of the year
+  if (totals.income === 0) {
+    add('warn', 'W tym roku nie wpisano żadnych przychodów, więc nie da się policzyć stopy oszczędności.');
+  } else if (totals.left >= 0) {
+    add('good', `Po opłaceniu wydatków i wpłatach na konta wirtualne zostało ${formatMoney(totals.left)}, czyli ${formatPercent(savingsRate)} przychodów.`);
+  } else {
+    add('bad', `Wydatki i wpłaty na konta przekroczyły przychody o ${formatMoney(-totals.left)}. Różnica musiała zostać pokryta z oszczędności.`);
+  }
+
+  // 2. Biggest expenses (fixed categories + spending from virtual accounts)
+  const expenseItems = [
+    ...[...totals.byCategory].map(([id, v]) => ({ name: nameOf(state.categories, id), value: v, kind: 'Wydatek stały' })),
+    ...[...totals.spendByAccount].map(([id, v]) => ({ name: nameOf(state.accounts, id), value: v, kind: 'Z konta wirtualnego' })),
+  ].sort((a, b) => b.value - a.value);
+  const expenseTotal = expenseItems.reduce((s, x) => s + x.value, 0);
+  const topExpenses = expenseItems.slice(0, 5).map((x) => ({ ...x, share: expenseTotal ? x.value / expenseTotal : 0 }));
+  if (topExpenses.length) {
+    const top3 = topExpenses.slice(0, 3).map((x) => `${x.name} (${formatMoney(x.value)}, ${formatPercent(x.share)})`).join(', ');
+    add('info', `Najwięcej pieniędzy poszło na: ${top3}.`);
+  }
+
+  // 2b. Spending per virtual account (what we really spend on the car, health, dates…)
+  const perAccount = state.accounts
+    .map((a) => ({ name: a.name, value: totals.spendByAccount.get(a.id) || 0 }))
+    .filter((x) => x.value > 0)
+    .sort((a, b) => b.value - a.value);
+  if (perAccount.length) {
+    add('info', `Zakupy z kont wirtualnych: ${perAccount.map((x) => `${x.name} ${formatMoney(x.value)} (śr. ${formatMoney(Math.round(x.value / n))}/mies.)`).join(', ')}.`);
+  }
+
+  // 3. Loans
+  if (totals.loans > 0) {
+    const share = totals.income > 0 ? ` – to ${formatPercent(totals.loans / totals.income)} przychodów` : '';
+    add(totals.income > 0 && totals.loans / totals.income > 0.35 ? 'warn' : 'info',
+      `Raty kredytów kosztowały łącznie ${formatMoney(totals.loans)}${share}.`);
+  }
+
+  // 4. Record months
+  if (n >= 2) {
+    const byOutflow = [...active].sort((a, b) => b.outflow - a.outflow);
+    const top = byOutflow[0];
+    const low = byOutflow[byOutflow.length - 1];
+    if (top.outflow !== low.outflow) {
+      add('info', `Najdroższy miesiąc: ${monthName(top.month)} (${formatMoney(top.outflow)}), najtańszy: ${monthName(low.month)} (${formatMoney(low.outflow)}).`);
+    }
+    const avg = totals.outflow / n;
+    const spikes = active.filter((m) => avg > 0 && m.outflow > avg * 1.3);
+    if (spikes.length) {
+      add('warn', `Wydatki wyraźnie powyżej średniej (o ponad 30%) w: ${spikes.map((m) => monthName(m.month)).join(', ')}.`);
+    }
+    const best = [...active].sort((a, b) => b.left - a.left)[0];
+    if (best.left > 0) add('good', `Najlepszy miesiąc pod względem oszczędzania: ${monthName(best.month)} (zostało ${formatMoney(best.left)}).`);
+  }
+  const negative = active.filter((m) => m.left < 0);
+  if (negative.length) {
+    add('bad', `Miesiące na minusie (${negative.length}): ${negative.map((m) => `${monthName(m.month)} ${formatMoney(m.left)}`).join(', ')}.`);
+  } else if (totals.income > 0) {
+    add('good', 'Żaden miesiąc nie zamknął się na minusie.');
+  }
+
+  // 5. Income split
+  if (totals.incomeAdam > 0 && totals.incomeAda > 0) {
+    add('info', `Przychody: Adam ${formatMoney(totals.incomeAdam)} (${formatPercent(totals.incomeAdam / totals.income)}), Ada ${formatMoney(totals.incomeAda)} (${formatPercent(totals.incomeAda / totals.income)}).`);
+  }
+  const half1 = active.filter((m) => monthIndex(m.month) < 6);
+  const half2 = active.filter((m) => monthIndex(m.month) >= 6);
+  if (half1.length && half2.length) {
+    const a1 = half1.reduce((s, m) => s + m.outflow, 0) / half1.length;
+    const a2 = half2.reduce((s, m) => s + m.outflow, 0) / half2.length;
+    if (a1 > 0) {
+      const change = (a2 - a1) / a1;
+      if (Math.abs(change) >= 0.1) {
+        add(change > 0 ? 'warn' : 'good', `Średnie miesięczne wydatki w drugim półroczu ${change > 0 ? 'wzrosły' : 'spadły'} o ${formatPercent(Math.abs(change))} względem pierwszego.`);
+      }
+    }
+  }
+
+  // 6. Virtual accounts: drained or growing
+  const endDate = isComplete ? `${year}-12-31` : today;
+  const balances = accountBalances(state, endDate);
+  for (const acc of state.accounts) {
+    const dep = totals.depositsByAccount.get(acc.id) || 0;
+    const sp = totals.spendByAccount.get(acc.id) || 0;
+    const bal = balances.get(acc.id);
+    const status = accountStatus(bal, acc.threshold);
+    if (status === 'negative') add('bad', `Konto „${acc.name}” jest na minusie (${formatMoney(bal)}). Warto zwiększyć wpłaty.`);
+    else if (sp > dep && dep + sp > 0) add('warn', `Z konta „${acc.name}” wydano ${formatMoney(sp)}, a wpłacono ${formatMoney(dep)} – saldo malało.`);
+    else if (status === 'low' && bal !== 0 && dep + sp > 0) add('warn', `Konto „${acc.name}” kończy rok blisko zera (${formatMoney(bal)}).`);
+  }
+
+  // 7. Year-over-year comparison
+  const prev = yearStats(state, year - 1).totals;
+  if (prev.outflow > 0 && totals.outflow > 0 && isComplete) {
+    const ch = (totals.outflow - prev.outflow) / prev.outflow;
+    add(ch > 0 ? 'warn' : 'good', `W porównaniu z ${year - 1} rokiem wydatki ${ch > 0 ? 'wzrosły' : 'spadły'} o ${formatPercent(Math.abs(ch))}.`);
+  }
+  for (const [id, v] of totals.byCategory) {
+    const pv = prev.byCategory.get(id) || 0;
+    if (pv > 0 && isComplete && v > pv * 1.25 && v - pv >= 50000) {
+      add('warn', `Kategoria „${nameOf(state.categories, id)}” podrożała o ${formatPercent((v - pv) / pv)} r/r (${formatMoney(pv)} → ${formatMoney(v)}).`);
+    }
+  }
+
+  // 8. Savings and total money trend from entered balances
+  const snaps = state.snapshots.filter((s) => s.month.startsWith(`${year}-`));
+  if (snaps.length >= 2) {
+    const first = position(state, { month: snaps[0].month, useSnapshotRates: true });
+    const last = position(state, { month: snaps[snaps.length - 1].month, useSnapshotRates: true });
+    const dTotal = last.total - first.total;
+    add(dTotal >= 0 ? 'good' : 'bad', `Wszystkie pieniądze do dyspozycji ${dTotal >= 0 ? 'wzrosły' : 'spadły'} o ${formatMoney(Math.abs(dTotal))} (${monthName(snaps[0].month)} → ${monthName(snaps[snaps.length - 1].month)}).`);
+    const dSav = last.savings - first.savings;
+    add(dSav >= 0 ? 'good' : 'warn', `Wolne oszczędności (OKO bez kont wirtualnych) ${dSav >= 0 ? 'wzrosły' : 'spadły'} o ${formatMoney(Math.abs(dSav))}.`);
+  } else {
+    add('info', 'Wpisz salda kont (OKO, ING, ŻR, waluty) w co najmniej dwóch miesiącach, aby zobaczyć trend oszczędności.');
+  }
+
+  if (!isComplete) {
+    add('info', `To podsumowanie wstępne – rok ${year} jeszcze trwa (dane do: ${lastMonth ? monthName(lastMonth) : '—'}).`);
+  }
+  return { year, isComplete, lastMonth, months, totals, kpis, topExpenses, insights };
+}
+
+return { yearSummary };
+})();
+
+// ---- views/summary.js ----
+__modules['views/summary.js'] = (() => {
+const { h, select } = __modules['ui/dom.js'];
+const { formatMoney, formatPercent } = __modules['core/money.js'];
+const { MONTH_NAMES, monthIndex } = __modules['core/dates.js'];
+const { availableYears } = __modules['core/calc.js'];
+const { yearSummary } = __modules['core/summary.js'];
+const { section, kpi } = __modules['views/common.js'];
+const LEVEL = { good: ['✓', 'Dobrze'], warn: ['⚠', 'Uwaga'], bad: ['⛔', 'Problem'], info: ['ℹ', 'Informacja'] };
+
+function renderSummary(ctx) {
+  const { state, ui, rerender, today } = ctx;
+  const years = availableYears(state, Number(today.slice(0, 4)));
+  if (!ui.summary.year) {
+    // In January the previous year is the interesting one.
+    const prev = Number(today.slice(0, 4)) - 1;
+    ui.summary.year = today.slice(5, 7) === '01' && years.includes(prev) ? prev : years[0];
+  }
+  const r = yearSummary(state, ui.summary.year, today);
+
+  return h('div', { class: 'stack' },
+    h('div', { class: 'filters no-print' }, h('label', { for: 'summary-year' }, 'Rok'),
+      select(years.map((y) => [String(y), String(y)]), String(ui.summary.year), { id: 'summary-year', onchange: (e) => { ui.summary.year = Number(e.target.value); rerender(); } }),
+      h('button', { type: 'button', class: 'btn', onclick: () => window.print() }, 'Drukuj / zapisz PDF')),
+    section(`Podsumowanie roku ${r.year}${r.isComplete ? '' : ' (wstępne)'}`,
+      r.kpis ? h('div', { class: 'kpi-grid' },
+        kpi('Przychody', r.totals.income),
+        kpi('Wydatki z budżetu', r.totals.outflow, { hint: 'wpłaty na konta + stałe' }),
+        kpi('Faktycznie wydane', r.totals.spending, { hint: 'stałe + zakupy z kont wirtualnych' }),
+        kpi('Zostało', r.totals.left, { hint: r.kpis.savingsRate !== null ? `${formatPercent(r.kpis.savingsRate)} przychodów` : null }),
+        kpi('Średni przychód / mies.', r.kpis.avgIncome, { hint: `z ${r.kpis.months} mies. z wpisami` }),
+        kpi('Średnie wydatki / mies.', r.kpis.avgOutflow),
+        kpi('Kredyty ogółem', r.totals.loans)) : null,
+      h('h3', { class: 'subhead' }, 'Wnioski'),
+      h('ul', { class: 'insights', id: 'insights' }, r.insights.map((i) => h('li', { class: `insight insight--${i.level}` },
+        h('span', { class: 'insight__icon', 'aria-hidden': 'true' }, LEVEL[i.level][0]),
+        h('span', { class: 'sr-only' }, `${LEVEL[i.level][1]}: `),
+        h('span', {}, i.text)))),
+      r.topExpenses.length ? [h('h3', { class: 'subhead' }, 'Największe wydatki'),
+        h('div', { class: 'table-wrap' }, h('table', { class: 'table' },
+          h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Pozycja'), h('th', { scope: 'col' }, 'Rodzaj'), h('th', { scope: 'col', class: 'num' }, 'Kwota'), h('th', { scope: 'col', class: 'num' }, 'Udział'))),
+          h('tbody', {}, r.topExpenses.map((x) => h('tr', {}, h('td', {}, x.name), h('td', {}, x.kind), h('td', { class: 'num' }, formatMoney(x.value)), h('td', { class: 'num' }, formatPercent(x.share)))))))] : null,
+      r.kpis ? [h('h3', { class: 'subhead' }, 'Miesiąc po miesiącu'), monthTable(r)] : null),
+    h('p', { class: 'muted' }, 'Wnioski są wyliczane według stałych reguł (porównania, średnie, progi) – bez sztucznej inteligencji.'));
+}
+
+function monthTable(r) {
+  const rows = r.months.filter((m) => m.income > 0 || m.outflow > 0);
+  return h('div', { class: 'table-wrap' }, h('table', { class: 'table table--compact', id: 'summary-months' },
+    h('thead', {}, h('tr', {}, ['Miesiąc', 'Przychody', 'Wydatki', 'Zostało', 'Raty'].map((c, i) => h('th', { scope: 'col', class: i ? 'num' : '' }, c)))),
+    h('tbody', {}, rows.map((m) => h('tr', {},
+      h('th', { scope: 'row' }, MONTH_NAMES[monthIndex(m.month)]),
+      h('td', { class: 'num' }, formatMoney(m.income)),
+      h('td', { class: 'num' }, formatMoney(m.outflow)),
+      h('td', { class: `num${m.left < 0 ? ' is-neg' : ''}` }, formatMoney(m.left)),
+      h('td', { class: 'num' }, formatMoney(m.loans)))))));
+}
+
+return { renderSummary };
+})();
+
+// ---- cloud/config.js ----
+__modules['cloud/config.js'] = (() => {
+// Reads window.BUDZET_CONFIG (file config.js in the web version) and checks that it was filled in.
+// The Firebase web config is public by design; access is guarded by Firestore rules (buildRules).
+
+const FIREBASE_SDK_VERSION = '13.4.0';
+const FIREBASE_KEYS = ['apiKey', 'authDomain', 'projectId', 'appId'];
+const EMAIL_RE = /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/;
+const HOUSEHOLD_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const PLACEHOLDER_RE = /wklej|example\.com|TU_|xxx/i;
+
+/** @returns {{ present: boolean, ok: boolean, problems: string[], config: object|null }} */
+function readCloudConfig(raw) {
+  if (raw === undefined || raw === null) return { present: false, ok: false, problems: [], config: null };
+  const problems = [];
+  if (typeof raw !== 'object') return { present: true, ok: false, problems: ['Plik config.js ma nieprawidłowy format.'], config: null };
+
+  const fb = raw.firebase && typeof raw.firebase === 'object' ? raw.firebase : {};
+  for (const key of FIREBASE_KEYS) {
+    const v = fb[key];
+    if (typeof v !== 'string' || !v.trim() || PLACEHOLDER_RE.test(v)) problems.push(`Uzupełnij firebase.${key} (skopiuj z konsoli Firebase).`);
+  }
+
+  const emails = Array.isArray(raw.allowedEmails) ? raw.allowedEmails.map((e) => String(e).trim().toLowerCase()) : [];
+  const valid = emails.filter((e) => EMAIL_RE.test(e) && !PLACEHOLDER_RE.test(e));
+  // The list is optional: the real guard is the Firestore rules. In a public repository this file is public,
+  // so the guide recommends leaving it empty.
+  if (valid.length !== emails.length) problems.push('Któryś adres w allowedEmails jest nieprawidłowy albo jest jeszcze przykładowy.');
+
+  const householdId = raw.householdId === undefined ? 'dom' : raw.householdId;
+  if (typeof householdId !== 'string' || !HOUSEHOLD_RE.test(householdId)) problems.push('householdId może zawierać tylko litery, cyfry, - i _.');
+
+  const config = { firebase: { ...fb }, allowedEmails: [...new Set(valid)], householdId: typeof householdId === 'string' ? householdId : 'dom' };
+  return { present: true, ok: problems.length === 0, problems, config };
+}
+
+function isEmailAllowed(config, email) {
+  if (!email) return false;
+  return config.allowedEmails.length === 0 || config.allowedEmails.includes(String(email).trim().toLowerCase());
+}
+
+const isValidEmail = (e) => EMAIL_RE.test(String(e).trim().toLowerCase());
+
+/** Firestore security rules for the given e-mails. Only addresses that passed validation are ever embedded. */
+function buildRules(emails) {
+  const list = emails.map((e) => String(e).trim().toLowerCase()).filter((e) => EMAIL_RE.test(e)).map((e) => `'${e}'`).join(', ');
+  return `rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Dostęp tylko dla zalogowanych kontem Google z tej listy (małymi literami):
+    function allowed() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.lower() in [${list}];
+    }
+
+    function validDoc() {
+      return request.resource.data.keys().hasOnly(['data', 'rev', 'savedAt', 'savedBy'])
+        && request.resource.data.data is string
+        && request.resource.data.data.size() < 900000
+        && request.resource.data.rev is int;
+    }
+
+    match /households/{householdId} {
+      allow read: if allowed();
+      allow create: if allowed() && validDoc() && request.resource.data.rev == 1;
+      allow update: if allowed() && validDoc() && request.resource.data.rev == resource.data.rev + 1;
+      allow delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
+`;
+}
+
+return { FIREBASE_SDK_VERSION, readCloudConfig, isEmailAllowed, isValidEmail, buildRules };
+})();
+
+// ---- core/merge.js ----
+__modules['core/merge.js'] = (() => {
+const { CURRENCIES } = __modules['core/model.js'];
+// Three-way merge of two copies of the budget edited on different devices.
+// base = the last version both sides agreed on (null when they never synced), local and remote = current copies.
+// Rules: what only one side changed wins; when both changed the same item, the local edit wins;
+// an item deleted on one side stays deleted unless the other side edited it meanwhile.
+
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+function mergeList(baseList, localList, remoteList, key) {
+  const index = (list) => new Map((list || []).map((x) => [x[key], x]));
+  const B = index(baseList);
+  const L = index(localList);
+  const R = index(remoteList);
+  const order = [...R.keys(), ...[...L.keys()].filter((k) => !R.has(k))];
+  const out = [];
+  for (const k of order) {
+    const b = B.get(k);
+    const l = L.get(k);
+    const r = R.get(k);
+    if (l && r) out.push(!same(b, l) ? l : r);
+    else if (l && !r) { if (!b || !same(b, l)) out.push(l); } // added locally, or edited locally while deleted remotely
+    else if (!l && r) { if (!b || !same(b, r)) out.push(r); } // added remotely, or edited remotely while deleted locally
+  }
+  return out;
+}
+
+/** Puts back accounts/categories that a kept entry still needs (e.g. deleted on one device, used on the other). */
+function repairReferences(result, ...sources) {
+  const need = (list, ids) => {
+    const have = new Set(result[list].map((x) => x.id));
+    for (const id of ids) {
+      if (!id || have.has(id)) continue;
+      const found = sources.map((s) => s?.[list]?.find((x) => x.id === id)).find(Boolean);
+      if (found) { result[list].push(found); have.add(id); }
+    }
+  };
+  need('accounts', result.transactions.flatMap((t) => [t.accountId, t.toAccountId]));
+  need('categories', result.transactions.map((t) => t.categoryId));
+}
+
+function mergeStates(base, local, remote) {
+  if (!remote) return local;
+  if (!local) return remote;
+  const b = base || { accounts: [], categories: [], transactions: [], snapshots: [], fx: {}, settings: {} };
+  const result = {
+    ...remote,
+    accounts: mergeList(b.accounts, local.accounts, remote.accounts, 'id'),
+    categories: mergeList(b.categories, local.categories, remote.categories, 'id'),
+    transactions: mergeList(b.transactions, local.transactions, remote.transactions, 'id'),
+    snapshots: mergeList(b.snapshots, local.snapshots, remote.snapshots, 'month').sort((x, y) => x.month.localeCompare(y.month)),
+    fx: {},
+    settings: !same(b.settings, local.settings) ? local.settings : remote.settings,
+    savedAt: [local.savedAt, remote.savedAt].filter(Boolean).sort().pop() || null,
+  };
+  for (const cur of CURRENCIES) {
+    result.fx[cur] = !same(b.fx?.[cur], local.fx?.[cur]) ? local.fx[cur] : remote.fx[cur];
+  }
+  repairReferences(result, local, remote, base);
+  return result;
+}
+
+return { mergeStates };
+})();
+
+// ---- cloud/sync.js ----
+__modules['cloud/sync.js'] = (() => {
+const { mergeStates } = __modules['core/merge.js'];
+const { normalizeState } = __modules['core/model.js'];
+// Keeps the local copy and one shared cloud document in step.
+// The cloud part is hidden behind `adapter` so the logic can be tested without Firebase:
+//   adapter.subscribe(onDoc, onError) -> unsubscribe   (onDoc gets {data, rev} or null)
+//   adapter.commit(build) -> Promise<doc>             (build(remoteDoc|null) returns the doc to write, or null for "no change";
+//                                                     runs atomically and may be retried; resolves with the doc now in the cloud)
+// `meta` persists {base, rev, dirty} between page loads: base = last JSON both sides agreed on.
+
+const RETRY_MS = [3000, 10000, 30000, 60000];
+
+const isBlank = (s) => s.transactions.length === 0 && s.snapshots.length === 0;
+
+function createSyncEngine({ adapter, meta, getLocal, applyRemote, onStatus = () => {}, isOnline = () => true, delay = 1500, author = '' }) {
+  let m = { base: null, rev: 0, dirty: true, ...(meta.load() || {}) };
+  let localVersion = 0;
+  let pushing = null;
+  let again = false;
+  let timer = null;
+  let unsubscribe = null;
+  let failures = 0;
+  let running = false;
+
+  const save = () => meta.save(m);
+  const status = (kind, detail = '') => onStatus({ kind, detail, dirty: m.dirty });
+
+  const parse = (doc) => normalizeState(JSON.parse(doc.data));
+
+  function schedule(ms = delay) {
+    if (!running) return;
+    clearTimeout(timer);
+    timer = setTimeout(() => { timer = null; push(); }, ms);
+  }
+
+  function onRemote(doc) {
+    if (!running) return;
+    if (doc && doc.rev === m.rev && !m.dirty) { status('synced'); return; }
+    if (pushing) { again = true; return; }
+    if (doc && !m.dirty && doc.rev !== m.rev) {
+      try {
+        applyRemote(parse(doc));
+        m.base = doc.data;
+        m.rev = doc.rev;
+        save();
+        status('synced');
+      } catch (err) {
+        status('error', `Dane w chmurze są uszkodzone: ${err.message}`);
+      }
+      return;
+    }
+    schedule(0); // local changes (or no cloud copy yet) – merge and send
+  }
+
+  function onError(err) {
+    if (err?.code === 'permission-denied') status('denied', 'Brak dostępu do danych w chmurze. Sprawdź reguły Firestore i listę e-maili.');
+    else status(isOnline() ? 'error' : 'offline', err?.message || '');
+  }
+
+  async function push() {
+    if (!running) return;
+    if (pushing) { again = true; return pushing; }
+    if (!isOnline()) { status('offline'); return; }
+    const startVersion = localVersion;
+    const local = getLocal();
+    status('syncing');
+    pushing = (async () => {
+      try {
+        let merged = local;
+        let text = JSON.stringify(local);
+        const doc = await adapter.commit((remote) => {
+          const remoteState = remote ? parse(remote) : null;
+          if (remoteState && !m.base && isBlank(local)) merged = remoteState; // fresh device: take what is in the cloud
+          else {
+            merged = mergeStates(m.base ? JSON.parse(m.base) : null, local, remoteState);
+            try { merged = normalizeState(merged); } catch { merged = local; } // never write data the app cannot read
+          }
+          text = JSON.stringify(merged);
+          if (remote && remote.data === text) return null;
+          return { data: text, rev: (remote?.rev || 0) + 1, savedAt: new Date().toISOString(), savedBy: author };
+        });
+        failures = 0;
+        m.base = text;
+        m.rev = doc.rev;
+        if (localVersion === startVersion) {
+          m.dirty = false;
+          if (JSON.stringify(local) !== text) applyRemote(merged);
+        }
+        save();
+        status(m.dirty ? 'pending' : 'synced');
+      } catch (err) {
+        failures += 1;
+        onError(err);
+        if (err?.code !== 'permission-denied') schedule(RETRY_MS[Math.min(failures - 1, RETRY_MS.length - 1)]);
+      } finally {
+        pushing = null;
+      }
+      if (running && (again || m.dirty) && failures === 0) { again = false; schedule(m.dirty ? delay : 0); }
+    })();
+    return pushing;
+  }
+
+  return {
+    start() {
+      if (running) return;
+      running = true;
+      status('syncing');
+      unsubscribe = adapter.subscribe(onRemote, onError);
+      if (m.dirty) schedule(0);
+    },
+    stop() {
+      running = false;
+      clearTimeout(timer);
+      unsubscribe?.();
+      unsubscribe = null;
+    },
+    /** Call after every change made on this device. */
+    localChanged() {
+      localVersion += 1;
+      if (!m.dirty) { m.dirty = true; save(); }
+      status('pending');
+      schedule();
+    },
+    /** Send now (e.g. after coming back online or when the user taps "Synchronizuj"). */
+    syncNow() {
+      failures = 0;
+      clearTimeout(timer);
+      return push();
+    },
+    /** Forget the shared base, so the next sync merges both copies without deleting anything. */
+    reset() {
+      m = { base: null, rev: 0, dirty: true };
+      save();
+    },
+    get pendingChanges() { return m.dirty; },
+    whenIdle: () => pushing || Promise.resolve(),
+  };
+}
+
+return { createSyncEngine };
+})();
+
+// ---- cloud/firebase.js ----
+__modules['cloud/firebase.js'] = (() => {
+const { FIREBASE_SDK_VERSION } = __modules['cloud/config.js'];
+// Thin wrapper over the Firebase SDK (loaded from Google's CDN only in the online version).
+// Everything Firebase-specific lives here; sync.js only sees subscribe/commit.
+
+const CDN = `https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/`;
+
+async function loadFirebase(config) {
+  const [appMod, authMod, fsMod] = await Promise.all([
+    import(`${CDN}firebase-app.js`),
+    import(`${CDN}firebase-auth.js`),
+    import(`${CDN}firebase-firestore.js`),
+  ]);
+  const app = appMod.initializeApp(config.firebase);
+  const auth = authMod.getAuth(app);
+  const db = fsMod.initializeFirestore(app, { localCache: fsMod.memoryLocalCache() });
+  const ref = fsMod.doc(db, 'households', config.householdId);
+  authMod.getRedirectResult(auth).catch(() => {});
+
+  return {
+    onUser(fn) {
+      return authMod.onAuthStateChanged(auth, (u) => fn(u ? { email: u.email, name: u.displayName || u.email, verified: u.emailVerified } : null));
+    },
+    async signIn() {
+      const provider = new authMod.GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
+      try {
+        await authMod.signInWithPopup(auth, provider);
+      } catch (err) {
+        if (['auth/popup-blocked', 'auth/operation-not-supported-in-this-environment', 'auth/cancelled-popup-request'].includes(err?.code)) {
+          await authMod.signInWithRedirect(auth, provider);
+          return;
+        }
+        throw err;
+      }
+    },
+    signOut: () => authMod.signOut(auth),
+    adapter: {
+      subscribe(onDoc, onError) {
+        return fsMod.onSnapshot(ref, (snap) => onDoc(snap.exists() ? snap.data() : null), onError);
+      },
+      commit(build) {
+        return fsMod.runTransaction(db, async (t) => {
+          const snap = await t.get(ref);
+          const remote = snap.exists() ? snap.data() : null;
+          const next = build(remote);
+          if (!next) return remote;
+          t.set(ref, next);
+          return next;
+        });
+      },
+    },
+  };
+}
+
+return { loadFirebase };
+})();
+
+// ---- cloud/cloud.js ----
+__modules['cloud/cloud.js'] = (() => {
+const { readCloudConfig, isEmailAllowed } = __modules['cloud/config.js'];
+const { createSyncEngine } = __modules['cloud/sync.js'];
+const { loadFirebase } = __modules['cloud/firebase.js'];
+const { getState, replaceState, subscribe } = __modules['store.js'];
+// Glue between the app, Firebase and the sync engine. Present only in the online version (config.js).
+
+const META_KEY = 'budzet-domowy:sync';
+
+const STATUS_TEXT = {
+  off: 'Tylko na tym urządzeniu',
+  loading: 'Łączenie z chmurą…',
+  'signed-out': 'Nie zalogowano – dane tylko na tym urządzeniu',
+  syncing: 'Synchronizacja…',
+  pending: 'Zmiany czekają na wysłanie',
+  synced: 'Zsynchronizowano',
+  offline: 'Offline – zmiany wyślą się później',
+  error: 'Błąd synchronizacji – spróbuję ponownie',
+  denied: 'Brak dostępu do chmury',
+  forbidden: 'To konto Google nie ma dostępu',
+  unavailable: 'Nie udało się połączyć z chmurą',
+};
+
+const cloud = {
+  info: readCloudConfig(typeof window !== 'undefined' ? window.BUDZET_CONFIG : undefined),
+  kind: 'off',
+  detail: '',
+  user: null,
+  lastSync: null,
+};
+
+let fb = null;
+let engine = null;
+let changed = () => {};
+
+const metaStore = (householdId) => ({
+  load() {
+    try {
+      const m = JSON.parse(localStorage.getItem(META_KEY) || 'null');
+      return m && m.householdId === householdId ? m : null;
+    } catch { return null; }
+  },
+  save(m) { localStorage.setItem(META_KEY, JSON.stringify({ ...m, householdId })); },
+});
+
+function setStatus(kind, detail = '') {
+  cloud.kind = kind;
+  cloud.detail = detail;
+  if (kind === 'synced') cloud.lastSync = new Date();
+  changed();
+}
+
+const cloudStatusText = () => STATUS_TEXT[cloud.kind] || '';
+const cloudEnabled = () => cloud.info.present;
+
+function startEngine(user) {
+  engine?.stop();
+  engine = createSyncEngine({
+    adapter: fb.adapter,
+    meta: metaStore(cloud.info.config.householdId),
+    getLocal: getState,
+    applyRemote: (s) => replaceState(s, { origin: 'remote' }),
+    onStatus: ({ kind, detail }) => setStatus(kind, detail),
+    isOnline: () => navigator.onLine !== false,
+    author: user.email,
+  });
+  engine.start();
+}
+
+async function connect() {
+  if (fb) return;
+  setStatus('loading');
+  try {
+    fb = await loadFirebase(cloud.info.config);
+  } catch (err) {
+    fb = null;
+    setStatus('unavailable', navigator.onLine === false ? 'Brak internetu. Aplikacja działa na danych z tego urządzenia.' : String(err?.message || err));
+    return;
+  }
+  fb.onUser(async (user) => {
+    cloud.user = user;
+    if (!user) { engine?.stop(); engine = null; setStatus('signed-out'); return; }
+    if (!isEmailAllowed(cloud.info.config, user.email)) {
+      engine?.stop(); engine = null;
+      setStatus('forbidden', `Konto ${user.email} nie jest na liście allowedEmails w config.js.`);
+      return;
+    }
+    startEngine(user);
+  });
+}
+
+function initCloud({ onChange }) {
+  changed = onChange;
+  if (!cloud.info.present) return;
+  if (!cloud.info.ok) { setStatus('off'); return; }
+  subscribe((_state, origin) => { if (origin !== 'remote') engine?.localChanged(); });
+  window.addEventListener('online', () => { if (!fb) connect(); else engine?.syncNow(); });
+  window.addEventListener('offline', () => setStatus('offline'));
+  connect();
+}
+
+const cloudActions = {
+  async signIn() {
+    if (!fb) await connect();
+    if (!fb) return;
+    try {
+      await fb.signIn();
+    } catch (err) {
+      if (err?.code !== 'auth/popup-closed-by-user') setStatus('signed-out', `Nie udało się zalogować (${err?.code || err?.message}).`);
+    }
+  },
+  async signOut() {
+    engine?.stop();
+    engine = null;
+    await fb?.signOut();
+  },
+  syncNow: () => engine?.syncNow(),
+  /** Merge both copies again without deleting anything (use after a problem). */
+  resync() { engine?.reset(); return engine?.syncNow(); },
+};
+
+return { cloud, cloudStatusText, cloudEnabled, initCloud, cloudActions };
+})();
+
+// ---- views/cloud.js ----
+__modules['views/cloud.js'] = (() => {
+const { h, toast } = __modules['ui/dom.js'];
+const { cloud, cloudActions, cloudStatusText } = __modules['cloud/cloud.js'];
+const { buildRules, isValidEmail } = __modules['cloud/config.js'];
+const { section } = __modules['views/common.js'];
+// "Chmura" section of the "Plik i kopie" tab (online version only).
+
+const TIME = new Intl.DateTimeFormat('pl-PL', { hour: '2-digit', minute: '2-digit' });
+
+function rulesGenerator(ui) {
+  const out = h('textarea', { class: 'rules-output', id: 'rules-output', readonly: true, rows: 10, hidden: true, 'aria-label': 'Gotowe reguły Firestore' });
+  const inputs = [0, 1].map((i) => h('input', { type: 'email', id: `rules-email-${i}`, autocomplete: 'off', inputmode: 'email', value: ui.cloudEmails?.[i] || '', oninput: (e) => { ui.cloudEmails = [...(ui.cloudEmails || ['', ''])]; ui.cloudEmails[i] = e.target.value; } }));
+  const generate = () => {
+    const emails = inputs.map((el) => el.value.trim()).filter(Boolean);
+    const bad = emails.filter((e) => !isValidEmail(e));
+    if (emails.length === 0 || bad.length) { toast('Wpisz prawidłowe adresy Gmail.', 'error'); return; }
+    out.value = buildRules(emails);
+    out.hidden = false;
+  };
+  return h('details', { class: 'details' },
+    h('summary', {}, 'Generator reguł bezpieczeństwa Firestore'),
+    h('p', { class: 'muted' }, 'Wpisz adresy Gmail osób, które mają mieć dostęp, kliknij „Utwórz reguły”, skopiuj wynik i wklej w konsoli Firebase (Firestore → Reguły). Adresy nie są nigdzie zapisywane.'),
+    h('div', { class: 'form-grid' }, inputs.map((input, i) => h('div', { class: 'field' }, h('label', { for: input.id }, `E-mail osoby ${i + 1}`), input))),
+    h('div', { class: 'form-actions' },
+      h('button', { type: 'button', class: 'btn btn--primary', id: 'rules-generate', onclick: generate }, 'Utwórz reguły'),
+      h('button', { type: 'button', class: 'btn', onclick: async () => {
+        if (!out.value) generate();
+        if (!out.value) return;
+        try { await navigator.clipboard.writeText(out.value); toast('Skopiowano reguły.', 'success'); } catch { out.select(); toast('Zaznaczono – skopiuj ręcznie (Ctrl+C).'); }
+      } }, 'Kopiuj')),
+    out);
+}
+
+function cloudSection(ui) {
+  const { info } = cloud;
+  if (!info.ok) {
+    return section('Chmura (synchronizacja)',
+      h('div', { class: 'banner banner--warn', id: 'cloud-setup' },
+        h('span', {}, 'Synchronizacja jest wyłączona, bo plik config.js nie jest jeszcze uzupełniony. Aplikacja działa normalnie, tylko na tym urządzeniu.')),
+      h('ul', { class: 'muted' }, info.problems.map((p) => h('li', {}, p))),
+      rulesGenerator(ui));
+  }
+  const signedIn = cloud.user && !['signed-out', 'forbidden'].includes(cloud.kind);
+  const tone = { synced: 'ok', denied: 'bad', forbidden: 'bad', error: 'bad', unavailable: 'warn', offline: 'warn', pending: 'warn' }[cloud.kind] || 'info';
+  return section('Chmura (synchronizacja)',
+    h('p', { class: `cloud-status cloud-status--${tone}`, id: 'cloud-status', role: 'status' },
+      cloudStatusText(), cloud.lastSync && cloud.kind === 'synced' ? ` o ${TIME.format(cloud.lastSync)}` : ''),
+    cloud.detail ? h('p', { class: 'muted', id: 'cloud-detail' }, cloud.detail) : null,
+    cloud.user ? h('p', {}, 'Zalogowano jako ', h('strong', {}, cloud.user.email), '.') : h('p', { class: 'muted' }, 'Zaloguj się kontem Google, żeby dane były wspólne na telefonach i komputerze. Bez logowania wszystko działa, ale tylko na tym urządzeniu.'),
+    h('div', { class: 'form-actions' },
+      signedIn
+        ? [
+          h('button', { type: 'button', class: 'btn btn--primary', id: 'cloud-sync', onclick: () => cloudActions.syncNow() }, 'Synchronizuj teraz'),
+          h('button', { type: 'button', class: 'btn btn--danger-ghost', id: 'cloud-signout', onclick: () => cloudActions.signOut() }, 'Wyloguj')]
+        : h('button', { type: 'button', class: 'btn btn--primary', id: 'cloud-signin', onclick: () => cloudActions.signIn() }, 'Zaloguj przez Google')),
+    h('p', { class: 'muted' }, 'Zmiany zapisują się najpierw na tym urządzeniu, a do chmury wysyłają się same, gdy jest internet. Jeśli na dwóch urządzeniach zmienicie to samo, zostaje ostatnio wysłana wersja; nic innego nie ginie.'),
+    rulesGenerator(ui));
+}
+
+return { cloudSection };
+})();
+
+// ---- views/data.js ----
+__modules['views/data.js'] = (() => {
+const { h, confirmDialog, toast } = __modules['ui/dom.js'];
+const { createDefaultState } = __modules['core/model.js'];
+const { clearHistory } = __modules['core/bulk.js'];
+const { update, replaceState, getFileHandle, saveStatus } = __modules['store.js'];
+const { supportsFileAccess, downloadBackup, parseFileText } = __modules['storage.js'];
+const { section } = __modules['views/common.js'];
+const { refreshRates } = __modules['rates.js'];
+const { cloudEnabled } = __modules['cloud/cloud.js'];
+const { cloudSection } = __modules['views/cloud.js'];
+function renderData(ctx) {
+  const { state, actions, ui } = ctx;
+  const handle = getFileHandle();
+  const fileSupported = supportsFileAccess();
+
+  const importInput = h('input', { type: 'file', accept: 'application/json,.json', class: 'sr-only', id: 'import-file', onchange: async (e) => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const next = parseFileText(await file.text());
+      if (!(await confirmDialog(`Zastąpić wszystkie obecne dane danymi z pliku „${file.name}”? (wpisów w pliku: ${next.transactions.length})`, 'Zastąp'))) return;
+      replaceState(next);
+      toast('Zaimportowano dane.', 'success');
+      refreshRates({ silent: true });
+    } catch (err) {
+      toast(`Nie udało się wczytać pliku: ${err.message}`, 'error');
+    }
+  } });
+
+  return h('div', { class: 'stack' },
+    cloudEnabled() ? cloudSection(ui) : section('Plik z danymi',
+      fileSupported
+        ? [
+          h('p', {}, handle ? ['Dane są zapisywane automatycznie w pliku ', h('strong', {}, handle.name), '.'] : 'Dane są teraz zapisywane tylko w tej przeglądarce. Połącz plik, aby mieć je też w pliku na dysku (zalecane).'),
+          h('p', { class: 'muted', id: 'save-status-detail' }, saveStatus.text),
+          h('div', { class: 'form-actions' },
+            h('button', { type: 'button', class: 'btn btn--primary', onclick: actions.createFile }, handle ? 'Zapisz do nowego pliku' : 'Utwórz plik danych'),
+            h('button', { type: 'button', class: 'btn', onclick: actions.openFile }, 'Otwórz istniejący plik'),
+            handle ? h('button', { type: 'button', class: 'btn btn--danger-ghost', onclick: actions.disconnectFile }, 'Odłącz plik') : null)]
+        : h('p', { class: 'banner banner--warn' }, 'Ta przeglądarka nie pozwala stronie zapisywać pliku na dysku (działa to w Chrome i Edge). Dane są zapisywane w przeglądarce – rób regularnie kopię zapasową poniżej.')),
+    section('Kopia zapasowa',
+      h('p', { class: 'muted' }, 'Pobierz kopię wszystkich danych jako plik JSON albo wczytaj wcześniej zapisaną kopię.'),
+      h('div', { class: 'form-actions' },
+        h('button', { type: 'button', class: 'btn', onclick: () => downloadBackup(state) }, 'Pobierz kopię (JSON)'),
+        h('label', { class: 'btn', for: 'import-file' }, 'Wczytaj kopię…'), importInput)),
+    section('Strefa niebezpieczna',
+      h('p', { class: 'muted' }, 'Zacznij od zera (np. od 2027 roku): usuwa wszystkie wpisy i salda, zostawia konta, kategorie i kursy. Potem ustaw aktualne salda w „Konta i kategorie”. Najpierw pobierz kopię zapasową.'),
+      h('div', { class: 'form-actions' },
+      h('button', { type: 'button', class: 'btn btn--danger-ghost', id: 'fresh-start', onclick: async () => {
+        if (!(await confirmDialog('Usunąć wszystkie wpisy i salda, zostawiając konta i kategorie? Najpierw zrób kopię zapasową.', 'Zacznij od zera'))) return;
+        update((s) => clearHistory(s));
+        toast('Wyczyszczono historię. Ustaw teraz aktualne salda kont.');
+      } }, 'Zacznij od zera (zachowaj konta)'),
+      h('button', { type: 'button', class: 'btn btn--danger', onclick: async () => {
+        if (!(await confirmDialog('Usunąć WSZYSTKIE dane (wpisy, salda, konta) i zacząć od zera? Najpierw zrób kopię zapasową.', 'Usuń wszystko'))) return;
+        replaceState(createDefaultState());
+        toast('Wyczyszczono dane.');
+      } }, 'Wyczyść wszystkie dane'))));
+}
+
+return { renderData };
+})();
+
+// ---- app.js ----
+__modules['app.js'] = (() => {
+const { h, clear, toast } = __modules['ui/dom.js'];
+const { installChartTooltip } = __modules['ui/charts.js'];
+const { todayISO } = __modules['core/dates.js'];
+const { createDefaultState } = __modules['core/model.js'];
+const { initState, getState, subscribe, replaceState, setFileHandle, getFileHandle, flushToFile, saveStatus } = __modules['store.js'];
+const { loadLocal, restoreHandle, requestHandlePermission, readFromHandle, writeToHandle, createDataFile, openDataFile, forgetHandle, pickNewer, supportsFileAccess } = __modules['storage.js'];
+const { refreshRates } = __modules['rates.js'];
+const { renderDashboard } = __modules['views/dashboard.js'];
+const { renderEntries } = __modules['views/entries.js'];
+const { renderSheet } = __modules['views/sheet.js'];
+const { renderAccounts } = __modules['views/accounts.js'];
+const { renderBalances } = __modules['views/balances.js'];
+const { renderStats } = __modules['views/stats.js'];
+const { renderSummary } = __modules['views/summary.js'];
+const { renderData } = __modules['views/data.js'];
+const { initCloud, cloudEnabled, cloudStatusText, cloud } = __modules['cloud/cloud.js'];
+const TABS = [
+  ['dashboard', 'Pulpit', renderDashboard],
+  ['sheet', 'Arkusz', renderSheet],
+  ['entries', 'Wpisy', renderEntries],
+  ['balances', 'Salda i waluty', renderBalances],
+  ['accounts', 'Konta i kategorie', renderAccounts],
+  ['stats', 'Statystyki', renderStats],
+  ['summary', 'Podsumowanie roku', renderSummary],
+  ['data', 'Plik i kopie', renderData],
+];
+
+const ui = {
+  tab: 'dashboard',
+  entries: { month: null, type: 'all', target: 'all', editingId: null },
+  balances: { month: null, year: null, base: null },
+  stats: { year: null },
+  sheet: { year: null },
+  setBalances: { date: null },
+  summary: { year: null },
+  reconnect: null, // remembered file handle waiting for permission
+};
+
+const actions = {
+  async createFile() {
+    try {
+      const handle = await createDataFile(getState());
+      setFileHandle(handle);
+      ui.reconnect = null;
+      await flushToFile();
+      toast(`Dane będą zapisywane w pliku ${handle.name}.`, 'success');
+      render();
+    } catch (err) {
+      if (err.name !== 'AbortError') toast(`Nie udało się utworzyć pliku: ${err.message}`, 'error');
+    }
+  },
+  async openFile() {
+    try {
+      const { handle, state } = await openDataFile();
+      setFileHandle(handle);
+      ui.reconnect = null;
+      if (state) replaceState(state);
+      else await flushToFile();
+      toast(`Wczytano plik ${handle.name}.`, 'success');
+      render();
+    } catch (err) {
+      if (err.name !== 'AbortError') toast(`Nie udało się otworzyć pliku: ${err.message}`, 'error');
+    }
+  },
+  async disconnectFile() {
+    setFileHandle(null);
+    await forgetHandle();
+    saveStatus.text = 'Zapisano w przeglądarce';
+    saveStatus.kind = 'local';
+    toast('Odłączono plik. Dane zostają w przeglądarce.');
+    render();
+  },
+  async reconnect() {
+    const handle = ui.reconnect;
+    if (!handle) return;
+    try {
+      if (!(await requestHandlePermission(handle))) { toast('Brak zgody na dostęp do pliku.', 'error'); return; }
+      await attachHandle(handle);
+      ui.reconnect = null;
+      render();
+    } catch (err) {
+      toast(`Nie udało się otworzyć pliku: ${err.message}`, 'error');
+    }
+  },
+};
+
+/** Loads the remembered file and keeps whichever copy (file or browser) is newer. */
+async function attachHandle(handle) {
+  const fileState = await readFromHandle(handle);
+  setFileHandle(handle);
+  const { state, from } = pickNewer(fileState, getState());
+  if (from === 'file') {
+    initState(state);
+    saveStatus.kind = 'file';
+    saveStatus.text = `Zapisano w pliku ${handle.name}`;
+  } else {
+    await writeToHandle(handle, state);
+    saveStatus.kind = 'file';
+    saveStatus.text = `Zapisano w pliku ${handle.name}`;
+  }
+}
+
+function go(tab) {
+  if (!TABS.some(([id]) => id === tab)) tab = 'dashboard';
+  ui.tab = tab;
+  if (location.hash !== `#${tab}`) history.replaceState(null, '', `#${tab}`);
+  render();
+  document.getElementById('main')?.focus({ preventScroll: true });
+  window.scrollTo(0, 0);
+}
+
+const CLOUD_TONE = { synced: 'cloud-ok', pending: 'cloud-warn', offline: 'cloud-warn', unavailable: 'cloud-warn', 'signed-out': 'cloud-warn', error: 'cloud-bad', denied: 'cloud-bad', forbidden: 'cloud-bad' };
+
+function statusPill() {
+  if (cloudEnabled()) return { cls: `save-status--${CLOUD_TONE[cloud.kind] || 'local'}`, text: cloudStatusText() };
+  const handle = getFileHandle();
+  return {
+    cls: `save-status--${saveStatus.kind}`,
+    text: handle || saveStatus.kind === 'error' || saveStatus.kind === 'pending' ? saveStatus.text : 'Zapis w przeglądarce',
+  };
+}
+
+function updateStatusPill() {
+  const el = document.getElementById('save-status');
+  if (!el) return;
+  const { cls, text } = statusPill();
+  el.className = `save-status ${cls}`;
+  el.lastChild.textContent = text;
+}
+
+function renderHeader() {
+  const pill = statusPill();
+  return h('header', { class: 'topbar' },
+    h('div', { class: 'topbar__inner' },
+      h('h1', { class: 'brand' }, h('span', { class: 'brand__mark', 'aria-hidden': 'true' }, '◆'), 'Budżet domowy'),
+      h('button', { type: 'button', class: `save-status ${pill.cls}`, id: 'save-status', title: 'Zobacz ustawienia zapisu', onclick: () => go('data') },
+        '● ', pill.text)),
+    h('nav', { class: 'tabs', 'aria-label': 'Sekcje' },
+      h('ul', {}, TABS.map(([id, label]) => h('li', {}, h('a', { href: `#${id}`, class: `tabs__link${ui.tab === id ? ' is-active' : ''}`, 'aria-current': ui.tab === id ? 'page' : null, onclick: (e) => { e.preventDefault(); go(id); } }, label))))));
+}
+
+function render() {
+  const root = document.getElementById('app');
+  const scrollY = window.scrollY;
+  const active = document.activeElement?.id;
+  const sheetScroll = document.getElementById('sheet-wrap')?.scrollLeft || 0;
+  const state = getState();
+  const today = todayISO();
+  const view = TABS.find(([id]) => id === ui.tab)[2];
+  let content;
+  try {
+    content = view({ state, ui, today, go, rerender: render, actions });
+  } catch (err) {
+    console.error(err);
+    content = h('div', { class: 'banner banner--danger' }, 'Wystąpił błąd podczas wyświetlania tej sekcji. Dane są bezpieczne – spróbuj odświeżyć stronę lub zrób kopię zapasową w zakładce „Plik i kopie”.');
+  }
+  clear(root).append(
+    renderHeader(),
+    h('main', { id: 'main', class: `container${ui.tab === 'sheet' ? ' container--wide' : ''}`, tabindex: '-1' },
+      ui.reconnect ? h('div', { class: 'banner banner--info' }, h('span', {}, `Kliknij, aby ponownie połączyć plik danych „${ui.reconnect.name}”.`), h('button', { type: 'button', class: 'btn btn--small btn--primary', id: 'reconnect-btn', onclick: actions.reconnect }, 'Połącz plik')) : null,
+      !cloudEnabled() && !getFileHandle() && !ui.reconnect && supportsFileAccess() && state.transactions.length === 0 && ui.tab === 'dashboard'
+        ? h('div', { class: 'banner banner--info' }, h('span', {}, 'Witaj! Wybierz plik, w którym będą zapisywane dane (albo zostaw zapis w przeglądarce).'), h('button', { type: 'button', class: 'btn btn--small btn--primary', onclick: actions.createFile }, 'Utwórz plik danych'), h('button', { type: 'button', class: 'btn btn--small', onclick: actions.openFile }, 'Otwórz istniejący'))
+        : null,
+      content),
+    h('footer', { class: 'footer container' }, cloud.info.ok ? 'Dane są na tym urządzeniu i we wspólnej chmurze Firebase. Kursy walut: NBP (tabela A).' : 'Dane zostają na tym komputerze. Kursy walut: NBP (tabela A).'));
+  if (active && document.getElementById(active)) document.getElementById(active).focus({ preventScroll: true });
+  window.scrollTo(0, scrollY);
+  const sheet = document.getElementById('sheet-wrap');
+  if (sheet) sheet.scrollLeft = sheetScroll;
+}
+
+async function start() {
+  const local = loadLocal();
+  initState(local.state || createDefaultState());
+  if (local.error) toast(local.error, 'error');
+
+  if (!cloudEnabled()) {
+    try {
+      const restored = await restoreHandle();
+      if (restored?.permission === 'granted') await attachHandle(restored.handle);
+      else if (restored) ui.reconnect = restored.handle;
+    } catch (err) {
+      toast(`Nie udało się odczytać zapamiętanego pliku: ${err.message}`, 'error');
+    }
+  }
+
+  const hash = location.hash.slice(1);
+  if (TABS.some(([id]) => id === hash)) ui.tab = hash;
+  window.addEventListener('hashchange', () => go(location.hash.slice(1)));
+  document.addEventListener('savestatus', updateStatusPill);
+  subscribe(render);
+  initCloud({ onChange: () => { if (ui.tab === 'data') render(); else updateStatusPill(); } });
+  installChartTooltip();
+  render();
+
+  const fx = getState().fx;
+  if (navigator.onLine !== false && (fx.USD.fetchedDate !== todayISO() || fx.EUR.fetchedDate !== todayISO())) refreshRates({ silent: true });
+}
+
+/** Online version only: offline support (service workers do not run from file://). */
+function registerServiceWorker() {
+  if (document.documentElement.dataset.build !== 'web' || !('serviceWorker' in navigator)) return;
+  navigator.serviceWorker.register('sw.js').catch((err) => console.warn('Service worker:', err.message));
+}
+
+start();
+registerServiceWorker();
+
+return {  };
+})();
+})();
