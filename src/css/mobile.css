@@ -258,3 +258,5 @@ input[type="email"], input[type="number"] { min-height: var(--tap); }
 .paid-q__buttons .paidask__opt--no { border-color: #f59e0b; color: #fbbf24; background: color-mix(in srgb, #f59e0b 18%, transparent); }
 :root[data-theme="light"] .paid-q__buttons .paidask__opt--yes { color: #15803d; }
 :root[data-theme="light"] .paid-q__buttons .paidask__opt--no { color: #b45309; }
+.dialog--paid { padding: var(--sp-4, 20px); }
+.dialog--paid #paid-cancel { min-height: var(--tap); }
