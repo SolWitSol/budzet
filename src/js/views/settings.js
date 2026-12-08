@@ -4,6 +4,7 @@ import { PEOPLE } from '../core/model.js';
 import { describeRecurring } from '../core/recurring.js';
 import { buildReminderIcs, REMINDER_DAY } from '../core/reminder.js';
 import { update } from '../store.js';
+import { forceRefresh } from '../update.js';
 import { getPref, setPref, applyTheme } from '../prefs.js';
 import { section, chipGroup } from './common.js';
 
@@ -36,6 +37,9 @@ export function renderSettings({ state, rerender }) {
             update((s) => { s.recurring = s.recurring.filter((y) => y.id !== r.id); });
           } }, 'Usuń'))))
         : h('p', { class: 'muted', id: 'recurring-empty' }, 'Nic nie jest jeszcze powtarzane.')),
+    document.documentElement.dataset.build === 'web' ? section('Wersja aplikacji',
+      h('p', { class: 'muted' }, `Wersja: ${document.documentElement.dataset.version}. Aplikacja sama sprawdza, czy jest nowsza, przy każdym otwarciu.`),
+      h('div', { class: 'form-actions' }, h('button', { type: 'button', class: 'btn', id: 'force-refresh', onclick: forceRefresh }, '↻ Odśwież aplikację teraz'))) : null,
     section('Przypomnienie',
       h('p', {}, `Od ${REMINDER_DAY}. dnia miesiąca na ekranie startowym pojawia się przypomnienie o uzupełnieniu przychodów, dopóki nie dodacie przychodu za dany miesiąc.`),
       h('p', { class: 'muted' }, `Strona internetowa bez własnego serwera nie może wiarygodnie wysyłać powiadomień, gdy aplikacja jest zamknięta. Jeśli chcecie sygnał z telefonu, pobierzcie wydarzenie do kalendarza: powtarza się co miesiąc ${REMINDER_DAY}. o 9:00 i przypomina nawet przy zamkniętej aplikacji (otwórzcie pobrany plik, a kalendarz zapyta o dodanie).`),

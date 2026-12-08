@@ -717,25 +717,33 @@ input[type="email"], input[type="number"] { min-height: var(--tap); }
 .fixed-summary.is-paid { color: var(--c-good, #22c55e); }
 .paid-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); }
 .paid-row { display: flex; align-items: center; gap: var(--sp-3); width: 100%; min-height: var(--tap); padding: var(--sp-2) var(--sp-3); border-radius: var(--radius); border: 1px solid var(--c-border); background: var(--c-surface-2, transparent); color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.paid-row.is-unpaid { border-color: var(--c-border); }
+.paid-row.is-unpaid { border-color: color-mix(in srgb, #f59e0b 60%, var(--c-border)); }
+.paid-row__state { font-weight: 700; }
+.paid-row.is-unpaid .paid-row__state { color: #fbbf24; }
+.paid-row.is-paid .paid-row__state { color: #4ade80; }
 .paid-row.is-paid { border-color: color-mix(in srgb, #22c55e 55%, var(--c-border)); }
 .paid-row__name { flex: 1; font-weight: 600; min-width: 0; }
 .paid-row__amount { color: var(--c-muted); font-variant-numeric: tabular-nums; }
 .paid-row__state { font-size: var(--fs-sm); min-width: 6.5em; text-align: right; }
 .tile__paid { position: absolute; top: 8px; right: 8px; }
-.tile__paid .paid-dot { width: 9px; height: 9px; box-shadow: none; opacity: .85; }
+.tile__paid .paid-dot { width: 13px; height: 13px; box-shadow: 0 0 0 2px var(--c-surface); }
 .due { border: 1px solid var(--c-border); border-radius: var(--radius); background: var(--c-surface); margin-bottom: var(--sp-2); }
 .due__head { display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-height: var(--tap); padding: 0 var(--sp-3); background: none; border: 0; color: var(--c-muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; text-align: left; }
 .due__head strong { color: var(--c-text); }
+.due { border-color: color-mix(in srgb, #f59e0b 45%, var(--c-border)); }
+.due__text { color: var(--c-text); font-weight: 600; }
 .due__text { flex: 1; }
-.due__dot { width: 8px; height: 8px; border-radius: 50%; background: #f59e0b; opacity: .8; flex: none; }
+.due__dot { width: 11px; height: 11px; border-radius: 50%; background: #f59e0b; flex: none; }
 .due__list { list-style: none; margin: 0; padding: 0 var(--sp-3) var(--sp-2); display: grid; gap: 2px; }
 .due__row { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--tap); font-size: var(--fs-sm); }
 .due__name { flex: 1; min-width: 0; }
 .due__amount { font-variant-numeric: tabular-nums; color: var(--c-muted); }
-.paidask { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-1) 0; }
-.paidask__label { color: var(--c-muted); font-size: var(--fs-sm); }
-.tile { position: relative; }
+.paidask { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-2) 0; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--c-border-strong); border-radius: var(--radius); background: var(--c-surface-2, rgba(255,255,255,.03)); }
+.paidask__label { flex: 1; font-weight: 700; font-size: var(--fs-base, 1rem); }
+.paidask__opt { min-width: 5.5rem; min-height: 48px; padding: 0 var(--sp-3); border-radius: 999px; border: 2px solid var(--c-border-strong); background: transparent; color: var(--c-text); font: inherit; font-weight: 700; cursor: pointer; }
+.paidask__opt--no[aria-pressed="true"] { background: color-mix(in srgb, #f59e0b 28%, transparent); border-color: #f59e0b; color: #fbbf24; }
+.paidask__opt--yes[aria-pressed="true"] { background: color-mix(in srgb, #22c55e 28%, transparent); border-color: #22c55e; color: #4ade80; }
+.paidask__opt:focus-visible { outline: 3px solid var(--c-focus); outline-offset: 2px; }
 .section-title__flag { min-height: var(--tap); background: none; border: 0; cursor: pointer; font-family: inherit; display: inline-flex; align-items: center; gap: 6px; margin-left: var(--sp-2); font-size: var(--fs-sm); font-weight: 600; }
 .subchips { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: var(--sp-2) 0; }
 .subchip { min-height: var(--tap); padding: 0 var(--sp-3); border-radius: 999px; border: 1px solid var(--c-border); background: transparent; color: inherit; font: inherit; cursor: pointer; }
@@ -749,7 +757,13 @@ input[type="email"], input[type="number"] { min-height: var(--tap); }
 .subs__add input { flex: 1; min-width: 0; }
 .mover { display: inline-flex; gap: 2px; }
 .stats-toggle { display: inline-flex; gap: 4px; margin-bottom: var(--sp-2); }
+
 .paidask[hidden] { display: none; }
+
+.update-banner { position: fixed; left: var(--sp-3); right: var(--sp-3); bottom: calc(var(--nav-h, 64px) + var(--sp-3) + env(safe-area-inset-bottom, 0px)); z-index: 40; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--c-border-strong); border-radius: var(--radius); background: var(--c-surface); font-size: var(--fs-sm); box-shadow: 0 6px 24px rgba(0,0,0,.35); }
+:root[data-theme="light"] .paidask__opt--no[aria-pressed="true"], :root[data-theme="light"] .paid-row.is-unpaid .paid-row__state { color: #b45309; }
+:root[data-theme="light"] .paidask__opt--yes[aria-pressed="true"], :root[data-theme="light"] .paid-row.is-paid .paid-row__state { color: #15803d; }
+.tile { position: relative; }
 
 </style>
 </head>
@@ -3571,7 +3585,7 @@ function openEntrySheet({ kind, target }) {
       const paidRow = tracked ? h('div', { class: 'paidask', id: 'sheet-paid', role: 'group', 'aria-label': 'Czy zapłacone?' }) : null;
       const drawPaid = () => paidRow?.replaceChildren(
         h('span', { class: 'paidask__label' }, 'Zapłacone?'),
-        ...[[false, 'Nie'], [true, 'Tak']].map(([val, label]) => h('button', { type: 'button', class: 'subchip', id: `sheet-paid-${val ? 'yes' : 'no'}`, 'aria-pressed': v.paid === val ? 'true' : 'false', onclick: () => { v.paid = val; drawPaid(); } }, label)));
+        ...[[false, '✕ Nie'], [true, '✓ Tak']].map(([val, label]) => h('button', { type: 'button', class: `paidask__opt paidask__opt--${val ? 'yes' : 'no'}`, id: `sheet-paid-${val ? 'yes' : 'no'}`, 'aria-pressed': v.paid === val ? 'true' : 'false', onclick: () => { v.paid = val; drawPaid(); } }, label)));
       drawPaid();
       const canMarkPaid = () => tracked && (!subs.length || Boolean(v.subId));
 
@@ -3980,6 +3994,26 @@ function renderMore({ go }) {
 return { renderMore };
 })();
 
+// ---- update.js ----
+__modules['update.js'] = (() => {
+// Online version only: forcing the newest files onto this device.
+
+/** Throws away the service worker and its cache, then reloads: the newest files are fetched from the server. */
+async function forceRefresh() {
+  try {
+    const regs = await navigator.serviceWorker?.getRegistrations?.();
+    await Promise.all((regs || []).map((r) => r.unregister()));
+    await Promise.all((await caches.keys()).filter((k) => k.startsWith('budzet-')).map((k) => caches.delete(k)));
+  } catch (err) {
+    console.warn('Odświeżanie:', err.message);
+  }
+  location.reload();
+}
+
+
+return { forceRefresh };
+})();
+
 // ---- views/settings.js ----
 __modules['views/settings.js'] = (() => {
 const { h, toast, confirmDialog } = __modules['ui/dom.js'];
@@ -3988,6 +4022,7 @@ const { PEOPLE } = __modules['core/model.js'];
 const { describeRecurring } = __modules['core/recurring.js'];
 const { buildReminderIcs, REMINDER_DAY } = __modules['core/reminder.js'];
 const { update } = __modules['store.js'];
+const { forceRefresh } = __modules['update.js'];
 const { getPref, setPref, applyTheme } = __modules['prefs.js'];
 const { section, chipGroup } = __modules['views/common.js'];
 function downloadReminder() {
@@ -4019,6 +4054,9 @@ function renderSettings({ state, rerender }) {
             update((s) => { s.recurring = s.recurring.filter((y) => y.id !== r.id); });
           } }, 'Usuń'))))
         : h('p', { class: 'muted', id: 'recurring-empty' }, 'Nic nie jest jeszcze powtarzane.')),
+    document.documentElement.dataset.build === 'web' ? section('Wersja aplikacji',
+      h('p', { class: 'muted' }, `Wersja: ${document.documentElement.dataset.version}. Aplikacja sama sprawdza, czy jest nowsza, przy każdym otwarciu.`),
+      h('div', { class: 'form-actions' }, h('button', { type: 'button', class: 'btn', id: 'force-refresh', onclick: forceRefresh }, '↻ Odśwież aplikację teraz'))) : null,
     section('Przypomnienie',
       h('p', {}, `Od ${REMINDER_DAY}. dnia miesiąca na ekranie startowym pojawia się przypomnienie o uzupełnieniu przychodów, dopóki nie dodacie przychodu za dany miesiąc.`),
       h('p', { class: 'muted' }, `Strona internetowa bez własnego serwera nie może wiarygodnie wysyłać powiadomień, gdy aplikacja jest zamknięta. Jeśli chcecie sygnał z telefonu, pobierzcie wydarzenie do kalendarza: powtarza się co miesiąc ${REMINDER_DAY}. o 9:00 i przypomina nawet przy zamkniętej aplikacji (otwórzcie pobrany plik, a kalendarz zapyta o dodanie).`),
@@ -5343,6 +5381,7 @@ const { renderStats } = __modules['views/stats.js'];
 const { renderSummary } = __modules['views/summary.js'];
 const { renderFixed } = __modules['views/fixed.js'];
 const { renderData } = __modules['views/data.js'];
+const { forceRefresh } = __modules['update.js'];
 const { initCloud, cloudEnabled, cloudStatusText, cloud } = __modules['cloud/cloud.js'];
 // Bottom menu (phone) / top tabs (computer).
 const NAV = [
@@ -5564,7 +5603,33 @@ async function start() {
 /** Online version only: offline support (service workers do not run from file://). */
 function registerServiceWorker() {
   if (document.documentElement.dataset.build !== 'web' || !('serviceWorker' in navigator)) return;
-  navigator.serviceWorker.register('sw.js').catch((err) => console.warn('Service worker:', err.message));
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch((err) => console.warn('Service worker:', err.message));
+  checkForUpdate({ auto: true });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkForUpdate(); });
+}
+
+/**
+ * Asks the server which version is current (sw.js carries it, fetched without any cache).
+ * Right after opening, a newer version is loaded automatically (once); later a small bar offers "Odśwież".
+ */
+async function checkForUpdate({ auto = false } = {}) {
+  try {
+    const mine = document.documentElement.dataset.version;
+    if (!mine || navigator.onLine === false || document.getElementById('update-banner')) return;
+    const text = await (await fetch(`sw.js?v=${Date.now()}`, { cache: 'no-store' })).text();
+    const latest = text.match(/const VERSION = '([0-9a-f]+)'/)?.[1];
+    if (!latest || latest === mine) return;
+    if (auto && sessionStorage.getItem('budzet-auto-refresh') !== latest) {
+      sessionStorage.setItem('budzet-auto-refresh', latest); // once per version, so a broken deploy cannot loop
+      await forceRefresh();
+      return;
+    }
+    document.body.append(h('div', { class: 'update-banner', id: 'update-banner', role: 'status' },
+      h('span', {}, 'Jest nowa wersja aplikacji.'),
+      h('button', { type: 'button', class: 'btn btn--small btn--primary', id: 'update-now', onclick: forceRefresh }, 'Odśwież')));
+  } catch {
+    // offline or server unreachable: keep working with what is here
+  }
 }
 
 start();

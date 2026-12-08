@@ -18,7 +18,7 @@ self.addEventListener('activate', (event) => {
 async function networkFirst(request) {
   const cache = await caches.open(CACHE);
   try {
-    const response = await fetch(request);
+    const response = await fetch(request, { cache: 'no-store' }); // never answer from the browser's HTTP cache: updates must show up at once
     if (response.ok) cache.put(request, response.clone());
     return response;
   } catch (err) {

@@ -2810,7 +2810,7 @@ function openEntrySheet({ kind, target }) {
       const paidRow = tracked ? h('div', { class: 'paidask', id: 'sheet-paid', role: 'group', 'aria-label': 'Czy zapłacone?' }) : null;
       const drawPaid = () => paidRow?.replaceChildren(
         h('span', { class: 'paidask__label' }, 'Zapłacone?'),
-        ...[[false, 'Nie'], [true, 'Tak']].map(([val, label]) => h('button', { type: 'button', class: 'subchip', id: `sheet-paid-${val ? 'yes' : 'no'}`, 'aria-pressed': v.paid === val ? 'true' : 'false', onclick: () => { v.paid = val; drawPaid(); } }, label)));
+        ...[[false, '✕ Nie'], [true, '✓ Tak']].map(([val, label]) => h('button', { type: 'button', class: `paidask__opt paidask__opt--${val ? 'yes' : 'no'}`, id: `sheet-paid-${val ? 'yes' : 'no'}`, 'aria-pressed': v.paid === val ? 'true' : 'false', onclick: () => { v.paid = val; drawPaid(); } }, label)));
       drawPaid();
       const canMarkPaid = () => tracked && (!subs.length || Boolean(v.subId));
 
@@ -3219,6 +3219,26 @@ function renderMore({ go }) {
 return { renderMore };
 })();
 
+// ---- update.js ----
+__modules['update.js'] = (() => {
+// Online version only: forcing the newest files onto this device.
+
+/** Throws away the service worker and its cache, then reloads: the newest files are fetched from the server. */
+async function forceRefresh() {
+  try {
+    const regs = await navigator.serviceWorker?.getRegistrations?.();
+    await Promise.all((regs || []).map((r) => r.unregister()));
+    await Promise.all((await caches.keys()).filter((k) => k.startsWith('budzet-')).map((k) => caches.delete(k)));
+  } catch (err) {
+    console.warn('Odświeżanie:', err.message);
+  }
+  location.reload();
+}
+
+
+return { forceRefresh };
+})();
+
 // ---- views/settings.js ----
 __modules['views/settings.js'] = (() => {
 const { h, toast, confirmDialog } = __modules['ui/dom.js'];
@@ -3227,6 +3247,7 @@ const { PEOPLE } = __modules['core/model.js'];
 const { describeRecurring } = __modules['core/recurring.js'];
 const { buildReminderIcs, REMINDER_DAY } = __modules['core/reminder.js'];
 const { update } = __modules['store.js'];
+const { forceRefresh } = __modules['update.js'];
 const { getPref, setPref, applyTheme } = __modules['prefs.js'];
 const { section, chipGroup } = __modules['views/common.js'];
 function downloadReminder() {
@@ -3258,6 +3279,9 @@ function renderSettings({ state, rerender }) {
             update((s) => { s.recurring = s.recurring.filter((y) => y.id !== r.id); });
           } }, 'Usuń'))))
         : h('p', { class: 'muted', id: 'recurring-empty' }, 'Nic nie jest jeszcze powtarzane.')),
+    document.documentElement.dataset.build === 'web' ? section('Wersja aplikacji',
+      h('p', { class: 'muted' }, `Wersja: ${document.documentElement.dataset.version}. Aplikacja sama sprawdza, czy jest nowsza, przy każdym otwarciu.`),
+      h('div', { class: 'form-actions' }, h('button', { type: 'button', class: 'btn', id: 'force-refresh', onclick: forceRefresh }, '↻ Odśwież aplikację teraz'))) : null,
     section('Przypomnienie',
       h('p', {}, `Od ${REMINDER_DAY}. dnia miesiąca na ekranie startowym pojawia się przypomnienie o uzupełnieniu przychodów, dopóki nie dodacie przychodu za dany miesiąc.`),
       h('p', { class: 'muted' }, `Strona internetowa bez własnego serwera nie może wiarygodnie wysyłać powiadomień, gdy aplikacja jest zamknięta. Jeśli chcecie sygnał z telefonu, pobierzcie wydarzenie do kalendarza: powtarza się co miesiąc ${REMINDER_DAY}. o 9:00 i przypomina nawet przy zamkniętej aplikacji (otwórzcie pobrany plik, a kalendarz zapyta o dodanie).`),
@@ -4582,6 +4606,7 @@ const { renderStats } = __modules['views/stats.js'];
 const { renderSummary } = __modules['views/summary.js'];
 const { renderFixed } = __modules['views/fixed.js'];
 const { renderData } = __modules['views/data.js'];
+const { forceRefresh } = __modules['update.js'];
 const { initCloud, cloudEnabled, cloudStatusText, cloud } = __modules['cloud/cloud.js'];
 // Bottom menu (phone) / top tabs (computer).
 const NAV = [
@@ -4803,7 +4828,33 @@ async function start() {
 /** Online version only: offline support (service workers do not run from file://). */
 function registerServiceWorker() {
   if (document.documentElement.dataset.build !== 'web' || !('serviceWorker' in navigator)) return;
-  navigator.serviceWorker.register('sw.js').catch((err) => console.warn('Service worker:', err.message));
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch((err) => console.warn('Service worker:', err.message));
+  checkForUpdate({ auto: true });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkForUpdate(); });
+}
+
+/**
+ * Asks the server which version is current (sw.js carries it, fetched without any cache).
+ * Right after opening, a newer version is loaded automatically (once); later a small bar offers "Odśwież".
+ */
+async function checkForUpdate({ auto = false } = {}) {
+  try {
+    const mine = document.documentElement.dataset.version;
+    if (!mine || navigator.onLine === false || document.getElementById('update-banner')) return;
+    const text = await (await fetch(`sw.js?v=${Date.now()}`, { cache: 'no-store' })).text();
+    const latest = text.match(/const VERSION = '([0-9a-f]+)'/)?.[1];
+    if (!latest || latest === mine) return;
+    if (auto && sessionStorage.getItem('budzet-auto-refresh') !== latest) {
+      sessionStorage.setItem('budzet-auto-refresh', latest); // once per version, so a broken deploy cannot loop
+      await forceRefresh();
+      return;
+    }
+    document.body.append(h('div', { class: 'update-banner', id: 'update-banner', role: 'status' },
+      h('span', {}, 'Jest nowa wersja aplikacji.'),
+      h('button', { type: 'button', class: 'btn btn--small btn--primary', id: 'update-now', onclick: forceRefresh }, 'Odśwież')));
+  } catch {
+    // offline or server unreachable: keep working with what is here
+  }
 }
 
 start();

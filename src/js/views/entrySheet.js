@@ -92,7 +92,7 @@ export function openEntrySheet({ kind, target }) {
       const paidRow = tracked ? h('div', { class: 'paidask', id: 'sheet-paid', role: 'group', 'aria-label': 'Czy zapłacone?' }) : null;
       const drawPaid = () => paidRow?.replaceChildren(
         h('span', { class: 'paidask__label' }, 'Zapłacone?'),
-        ...[[false, 'Nie'], [true, 'Tak']].map(([val, label]) => h('button', { type: 'button', class: 'subchip', id: `sheet-paid-${val ? 'yes' : 'no'}`, 'aria-pressed': v.paid === val ? 'true' : 'false', onclick: () => { v.paid = val; drawPaid(); } }, label)));
+        ...[[false, '✕ Nie'], [true, '✓ Tak']].map(([val, label]) => h('button', { type: 'button', class: `paidask__opt paidask__opt--${val ? 'yes' : 'no'}`, id: `sheet-paid-${val ? 'yes' : 'no'}`, 'aria-pressed': v.paid === val ? 'true' : 'false', onclick: () => { v.paid = val; drawPaid(); } }, label)));
       drawPaid();
       const canMarkPaid = () => tracked && (!subs.length || Boolean(v.subId));
 

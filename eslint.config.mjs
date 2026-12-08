@@ -6,7 +6,7 @@ export default [
       ecmaVersion: 2023,
       sourceType: 'module',
       globals: {
-        window: 'readonly', document: 'readonly', localStorage: 'readonly', indexedDB: 'readonly', navigator: 'readonly',
+        window: 'readonly', sessionStorage: 'readonly', caches: 'readonly', document: 'readonly', localStorage: 'readonly', indexedDB: 'readonly', navigator: 'readonly',
         location: 'readonly', history: 'readonly', fetch: 'readonly', AbortController: 'readonly', setTimeout: 'readonly',
         clearTimeout: 'readonly', Node: 'readonly', FormData: 'readonly', CustomEvent: 'readonly', HTMLInputElement: 'readonly', Blob: 'readonly', URL: 'readonly',
         structuredClone: 'readonly', queueMicrotask: 'readonly', getComputedStyle: 'readonly', Event: 'readonly', HTMLInputElement: 'readonly', CSS: 'readonly', console: 'readonly', Intl: 'readonly', process: 'readonly',

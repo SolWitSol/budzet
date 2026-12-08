@@ -22,6 +22,7 @@ import { renderStats } from './views/stats.js';
 import { renderSummary } from './views/summary.js';
 import { renderFixed } from './views/fixed.js';
 import { renderData } from './views/data.js';
+import { forceRefresh } from './update.js';
 import { initCloud, cloudEnabled, cloudStatusText, cloud } from './cloud/cloud.js';
 
 // Bottom menu (phone) / top tabs (computer).
@@ -244,7 +245,33 @@ async function start() {
 /** Online version only: offline support (service workers do not run from file://). */
 function registerServiceWorker() {
   if (document.documentElement.dataset.build !== 'web' || !('serviceWorker' in navigator)) return;
-  navigator.serviceWorker.register('sw.js').catch((err) => console.warn('Service worker:', err.message));
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch((err) => console.warn('Service worker:', err.message));
+  checkForUpdate({ auto: true });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkForUpdate(); });
+}
+
+/**
+ * Asks the server which version is current (sw.js carries it, fetched without any cache).
+ * Right after opening, a newer version is loaded automatically (once); later a small bar offers "Odśwież".
+ */
+async function checkForUpdate({ auto = false } = {}) {
+  try {
+    const mine = document.documentElement.dataset.version;
+    if (!mine || navigator.onLine === false || document.getElementById('update-banner')) return;
+    const text = await (await fetch(`sw.js?v=${Date.now()}`, { cache: 'no-store' })).text();
+    const latest = text.match(/const VERSION = '([0-9a-f]+)'/)?.[1];
+    if (!latest || latest === mine) return;
+    if (auto && sessionStorage.getItem('budzet-auto-refresh') !== latest) {
+      sessionStorage.setItem('budzet-auto-refresh', latest); // once per version, so a broken deploy cannot loop
+      await forceRefresh();
+      return;
+    }
+    document.body.append(h('div', { class: 'update-banner', id: 'update-banner', role: 'status' },
+      h('span', {}, 'Jest nowa wersja aplikacji.'),
+      h('button', { type: 'button', class: 'btn btn--small btn--primary', id: 'update-now', onclick: forceRefresh }, 'Odśwież')));
+  } catch {
+    // offline or server unreachable: keep working with what is here
+  }
 }
 
 start();

@@ -306,6 +306,27 @@ await step('Generator reguł: tylko wpisane adresy, odrzuca błędne', async () 
   await context.close();
 });
 
+await step('Aktualizacja: nowa wersja na serwerze → samo odświeżenie po otwarciu, potem pasek „Odśwież”; przycisk w Ustawieniach', async () => {
+  const { context, page } = await device('x@gmail.com', { sw: 'allow' });
+  await page.goto(BASE);
+  await page.waitForSelector('#main');
+  const mine = await page.evaluate(() => document.documentElement.dataset.version);
+  assert.match(mine, /^[0-9a-f]{12}$/);
+  assert.equal(await page.locator('#update-banner').count(), 0); // same version: silence
+  // the server now has a newer build
+  await context.route('**/sw.js*', (r) => r.fulfill({ status: 200, contentType: 'text/javascript', body: "const VERSION = 'abc123def456';" }));
+  await page.reload(); // opening the app: one automatic refresh attempt, then the bar stays as a fallback
+  await page.waitForSelector('#update-banner', { timeout: 10000 });
+  assert.match(await page.locator('#update-banner').textContent(), /nowa wersja/i);
+  await context.unroute('**/sw.js*');
+  await page.click('#update-now');
+  await page.waitForFunction(() => !document.getElementById('update-banner') && document.documentElement.dataset.version, null, { timeout: 10000 });
+  await page.evaluate(() => { location.hash = 'settings'; });
+  assert.ok(await page.locator('#force-refresh').isVisible());
+  assert.ok((await page.locator('#main').textContent()).includes('Wersja:'));
+  await context.close();
+});
+
 await step('PWA: manifest, service worker i otwarcie bez internetu', async () => {
   const { context, page } = await device('x@gmail.com', { sw: 'allow' });
   await page.goto(BASE);

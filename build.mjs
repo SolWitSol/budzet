@@ -54,7 +54,7 @@ const out = resolve(root, process.env.WEB_OUT || 'docs');
 mkdirSync(join(out, 'icons'), { recursive: true });
 const webHtml = readFileSync(join(webSrc, 'index.html'), 'utf8').replace('/*__STYLES__*/', () => styles);
 const version = createHash('sha256').update(script + webHtml).digest('hex').slice(0, 12);
-writeFileSync(join(out, 'index.html'), webHtml);
+writeFileSync(join(out, 'index.html'), webHtml.replace('__VERSION__', version));
 writeFileSync(join(out, 'app.js'), script);
 writeFileSync(join(out, 'sw.js'), readFileSync(join(webSrc, 'sw.js'), 'utf8').replace('__VERSION__', version));
 for (const f of ['manifest.webmanifest', 'firestore.rules']) copyFileSync(join(webSrc, f), join(out, f));
