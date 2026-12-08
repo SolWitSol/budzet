@@ -11,7 +11,8 @@ const monthName = (key) => MONTH_NAMES[monthIndex(key)];
  */
 export function yearSummary(state, year, today = todayISO()) {
   const { months, totals } = yearStats(state, year);
-  const active = months.filter((m) => m.entries > 0);
+  // A month counts when money came in or went out; a lone correction entry does not make it a budget month.
+  const active = months.filter((m) => m.income > 0 || m.outflow > 0);
   const currentYear = Number(today.slice(0, 4));
   const isComplete = year < currentYear;
   const lastMonth = active.length ? active[active.length - 1].month : null;
@@ -109,7 +110,7 @@ export function yearSummary(state, year, today = todayISO()) {
     const status = accountStatus(bal, acc.threshold);
     if (status === 'negative') add('bad', `Konto „${acc.name}” jest na minusie (${formatMoney(bal)}). Warto zwiększyć wpłaty.`);
     else if (sp > dep && dep + sp > 0) add('warn', `Z konta „${acc.name}” wydano ${formatMoney(sp)}, a wpłacono ${formatMoney(dep)} – saldo malało.`);
-    else if (status === 'low' && dep + sp > 0) add('warn', `Konto „${acc.name}” kończy rok blisko zera (${formatMoney(bal)}).`);
+    else if (status === 'low' && bal !== 0 && dep + sp > 0) add('warn', `Konto „${acc.name}” kończy rok blisko zera (${formatMoney(bal)}).`);
   }
 
   // 7. Year-over-year comparison

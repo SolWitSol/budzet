@@ -2023,7 +2023,7 @@ function renderStats(ctx) {
   const nowKey = monthKey(today);
   const keys = monthsOfYear(year);
   const pastOrNow = (k) => k <= nowKey;
-  const activeMonths = months.filter((m) => m.entries > 0).length || 1;
+  const activeMonths = months.filter((m) => m.income > 0 || m.outflow > 0).length || 1;
 
   const accountSeries = state.accounts
     .filter((a) => !a.archived || state.transactions.some((t) => t.accountId === a.id || t.toAccountId === a.id))
@@ -2080,7 +2080,8 @@ const monthName = (key) => MONTH_NAMES[monthIndex(key)];
  */
 function yearSummary(state, year, today = todayISO()) {
   const { months, totals } = yearStats(state, year);
-  const active = months.filter((m) => m.entries > 0);
+  // A month counts when money came in or went out; a lone correction entry does not make it a budget month.
+  const active = months.filter((m) => m.income > 0 || m.outflow > 0);
   const currentYear = Number(today.slice(0, 4));
   const isComplete = year < currentYear;
   const lastMonth = active.length ? active[active.length - 1].month : null;
@@ -2178,7 +2179,7 @@ function yearSummary(state, year, today = todayISO()) {
     const status = accountStatus(bal, acc.threshold);
     if (status === 'negative') add('bad', `Konto „${acc.name}” jest na minusie (${formatMoney(bal)}). Warto zwiększyć wpłaty.`);
     else if (sp > dep && dep + sp > 0) add('warn', `Z konta „${acc.name}” wydano ${formatMoney(sp)}, a wpłacono ${formatMoney(dep)} – saldo malało.`);
-    else if (status === 'low' && dep + sp > 0) add('warn', `Konto „${acc.name}” kończy rok blisko zera (${formatMoney(bal)}).`);
+    else if (status === 'low' && bal !== 0 && dep + sp > 0) add('warn', `Konto „${acc.name}” kończy rok blisko zera (${formatMoney(bal)}).`);
   }
 
   // 7. Year-over-year comparison
@@ -2262,7 +2263,7 @@ function renderSummary(ctx) {
 }
 
 function monthTable(r) {
-  const rows = r.months.filter((m) => m.entries > 0);
+  const rows = r.months.filter((m) => m.income > 0 || m.outflow > 0);
   return h('div', { class: 'table-wrap' }, h('table', { class: 'table table--compact', id: 'summary-months' },
     h('thead', {}, h('tr', {}, ['Miesiąc', 'Przychody', 'Wydatki', 'Zostało', 'Raty'].map((c, i) => h('th', { scope: 'col', class: i ? 'num' : '' }, c)))),
     h('tbody', {}, rows.map((m) => h('tr', {},

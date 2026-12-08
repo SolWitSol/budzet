@@ -100,3 +100,19 @@ test('account ending the year close to zero is flagged', () => {
   const t = texts(yearSummary(s, 2026, '2026-12-08'));
   assert.match(t, /Konto „Zdrowie” kończy rok blisko zera \(100,00 zł\)/);
 });
+
+test('a month with only a correction entry is not a budget month; fully spent pass-through accounts are not flagged', () => {
+  const s = createDefaultState();
+  s.transactions.push(tx('income', '2026-01-10', 100000, { person: 'Adam' }));
+  s.transactions.push(tx('expense', '2026-01-10', 20000, { categoryId: 'cat_rent' }));
+  s.transactions.push(tx('income', '2026-02-10', 100000, { person: 'Adam' }));
+  s.transactions.push(tx('expense', '2026-02-10', 30000, { categoryId: 'cat_rent' }));
+  s.transactions.push(tx('deposit', '2026-02-10', 50000, { accountId: 'acc_food' }));
+  s.transactions.push(tx('spend', '2026-02-28', 50000, { accountId: 'acc_food' }));
+  s.transactions.push(tx('spend', '2026-03-31', 1000, { accountId: 'acc_subs' })); // correction only
+  const r = yearSummary(s, 2026, '2026-12-08');
+  assert.equal(r.kpis.months, 2);
+  const t = texts(r);
+  assert.doesNotMatch(t, /najtańszy: Marzec/);
+  assert.doesNotMatch(t, /„Żarcie” kończy rok blisko zera/);
+});

@@ -43,7 +43,7 @@ export function renderSummary(ctx) {
 }
 
 function monthTable(r) {
-  const rows = r.months.filter((m) => m.entries > 0);
+  const rows = r.months.filter((m) => m.income > 0 || m.outflow > 0);
   return h('div', { class: 'table-wrap' }, h('table', { class: 'table table--compact', id: 'summary-months' },
     h('thead', {}, h('tr', {}, ['Miesiąc', 'Przychody', 'Wydatki', 'Zostało', 'Raty'].map((c, i) => h('th', { scope: 'col', class: i ? 'num' : '' }, c)))),
     h('tbody', {}, rows.map((m) => h('tr', {},

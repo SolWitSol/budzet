@@ -17,7 +17,7 @@ export function renderStats(ctx) {
   const nowKey = monthKey(today);
   const keys = monthsOfYear(year);
   const pastOrNow = (k) => k <= nowKey;
-  const activeMonths = months.filter((m) => m.entries > 0).length || 1;
+  const activeMonths = months.filter((m) => m.income > 0 || m.outflow > 0).length || 1;
 
   const accountSeries = state.accounts
     .filter((a) => !a.archived || state.transactions.some((t) => t.accountId === a.id || t.toAccountId === a.id))
