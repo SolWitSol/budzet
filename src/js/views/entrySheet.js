@@ -7,7 +7,6 @@ import { makeRecurring } from '../core/recurring.js';
 import { keypadPress, displayAmount, keypadCents } from '../core/keypad.js';
 import { update, getState } from '../store.js';
 import { getPref } from '../prefs.js';
-import { setPaid, isPaid } from '../core/subs.js';
 
 // Bottom sheet for one entry: tap a tile → type the amount on a big keypad → Zapisz.
 
@@ -134,15 +133,10 @@ export function openEntrySheet({ kind, target }) {
         });
         const problem = entryProblem(tx, getState());
         if (problem) { errEl.textContent = problem; if (needsNote) noteInput.focus(); return; }
-        // Saving an expense in a tracked category marks that item as paid for the month (undone together with the entry).
-        const markPaid = kind === 'expense' && parent && !parent.special && parent.track !== false && (!subs.length || Boolean(v.subId));
-        const paidMonth = monthKey(v.date);
-        const wasPaid = markPaid && isPaid(getState(), paidMonth, target, v.subId || '');
         const recurringId = v.repeat ? newId('rec') : null;
         const warning = info.after(cents);
         update((s) => {
           s.transactions.push(tx);
-          if (markPaid) setPaid(s, paidMonth, target, v.subId || '', true);
           if (recurringId) s.recurring.push(makeRecurring(tx, recurringId));
         });
         close();
@@ -151,7 +145,6 @@ export function openEntrySheet({ kind, target }) {
           label: 'Cofnij',
           onclick: () => update((s) => {
             s.transactions = s.transactions.filter((t) => t.id !== tx.id);
-            if (markPaid && !wasPaid) setPaid(s, paidMonth, target, v.subId || '', false);
             if (recurringId) s.recurring = s.recurring.filter((r) => r.id !== recurringId);
           }),
         });

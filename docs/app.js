@@ -2782,7 +2782,6 @@ const { makeRecurring } = __modules['core/recurring.js'];
 const { keypadPress, displayAmount, keypadCents } = __modules['core/keypad.js'];
 const { update, getState } = __modules['store.js'];
 const { getPref } = __modules['prefs.js'];
-const { setPaid, isPaid } = __modules['core/subs.js'];
 // Bottom sheet for one entry: tap a tile → type the amount on a big keypad → Zapisz.
 
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', ',', '0', 'back'];
@@ -2908,15 +2907,10 @@ function openEntrySheet({ kind, target }) {
         });
         const problem = entryProblem(tx, getState());
         if (problem) { errEl.textContent = problem; if (needsNote) noteInput.focus(); return; }
-        // Saving an expense in a tracked category marks that item as paid for the month (undone together with the entry).
-        const markPaid = kind === 'expense' && parent && !parent.special && parent.track !== false && (!subs.length || Boolean(v.subId));
-        const paidMonth = monthKey(v.date);
-        const wasPaid = markPaid && isPaid(getState(), paidMonth, target, v.subId || '');
         const recurringId = v.repeat ? newId('rec') : null;
         const warning = info.after(cents);
         update((s) => {
           s.transactions.push(tx);
-          if (markPaid) setPaid(s, paidMonth, target, v.subId || '', true);
           if (recurringId) s.recurring.push(makeRecurring(tx, recurringId));
         });
         close();
@@ -2925,7 +2919,6 @@ function openEntrySheet({ kind, target }) {
           label: 'Cofnij',
           onclick: () => update((s) => {
             s.transactions = s.transactions.filter((t) => t.id !== tx.id);
-            if (markPaid && !wasPaid) setPaid(s, paidMonth, target, v.subId || '', false);
             if (recurringId) s.recurring = s.recurring.filter((r) => r.id !== recurringId);
           }),
         });
@@ -4409,7 +4402,7 @@ return { renderSummary };
 
 // ---- views/fixed.js ----
 __modules['views/fixed.js'] = (() => {
-const { h } = __modules['ui/dom.js'];
+const { h, confirmDialog } = __modules['ui/dom.js'];
 const { formatMoney } = __modules['core/money.js'];
 const { monthKey, monthLabel, addMonths } = __modules['core/dates.js'];
 const { monthStats } = __modules['core/calc.js'];
@@ -4447,7 +4440,11 @@ function renderFixed(ctx) {
           const spent = stats.bySub.get(`${it.categoryId}/${it.subId}`) || 0;
           return h('li', {}, h('button', {
             type: 'button', class: `paid-row ${paid ? 'is-paid' : 'is-unpaid'}`, 'data-item': `${it.categoryId}/${it.subId}`, 'aria-pressed': paid ? 'true' : 'false',
-            onclick: () => update((s) => setPaid(s, month, it.categoryId, it.subId, !paid)),
+            onclick: async () => {
+              const name = it.subId ? `${cat.name} › ${cat.subs.find((x) => x.id === it.subId).name}` : cat.name;
+              const ok = await confirmDialog(paid ? `Cofnąć oznaczenie „${name}” jako zapłacone (${monthLabel(month)})?` : `Potwierdzasz, że „${name}” jest zapłacone (${monthLabel(month)})?`, paid ? 'Cofnij' : 'Zapłacone');
+              if (ok) update((s) => setPaid(s, month, it.categoryId, it.subId, !paid));
+            },
           },
           paidDot(paid),
           h('span', { class: 'paid-row__name' }, it.subId ? cat.subs.find((x) => x.id === it.subId).name : cat.name),
@@ -4455,7 +4452,7 @@ function renderFixed(ctx) {
           h('span', { class: 'paid-row__state' }, paid ? 'Zapłacone' : 'Niezapłacone')));
         })));
     }),
-    h('p', { class: 'muted' }, 'Stuknij wiersz, żeby zmienić. Zapisanie wydatku w kategorii oznacza go automatycznie jako zapłacony. Które kategorie są śledzone, ustawisz w „Konta i kategorie”.'));
+    h('p', { class: 'muted' }, 'Stuknij wiersz, żeby zmienić. Status zmieniasz tylko sam, po potwierdzeniu – dodanie lub powtórzenie wpisu go nie rusza. Które kategorie są śledzone, ustawisz w „Konta i kategorie”.'));
 }
 
 return { renderFixed };

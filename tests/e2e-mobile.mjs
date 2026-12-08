@@ -370,7 +370,7 @@ await step('Podkategorie na koncie: domyślna Paliwo jest podpowiedzią, można 
   assert.match(await page.locator('#spending-table').textContent(), /Auto/);
 });
 
-await step('Stałe wydatki: czerwony wskaźnik niezapłaconych, stuknięcie zmienia na zielony, wpis w podkategorii oznacza jako zapłacony', async () => {
+await step('Stałe wydatki: czerwony wskaźnik, zmiana na zielony tylko po potwierdzeniu, dodanie wpisu nie zmienia statusu', async () => {
   await goAdd(page, 'spend');
   const flag = async () => Number((await page.locator('#unpaid-flag').textContent()).match(/niezapłacone: (\d+)/)?.[1] ?? 0);
   const before = await flag();
@@ -382,6 +382,10 @@ await step('Stałe wydatki: czerwony wskaźnik niezapłaconych, stuknięcie zmie
   assert.equal(await row.getAttribute('aria-pressed'), 'false');
   assert.ok(await row.locator('.paid-dot.is-unpaid').isVisible());
   await row.click();
+  await page.locator('dialog').getByRole('button', { name: 'Anuluj' }).click(); // confirmation required: Cancel changes nothing
+  assert.equal(await row.getAttribute('aria-pressed'), 'false');
+  await row.click();
+  await page.locator('dialog').getByRole('button', { name: 'Zapłacone' }).click();
   assert.equal(await page.locator('.paid-row[data-item="cat_loans/sub_loan_adam"]').getAttribute('aria-pressed'), 'true');
   assert.ok(await page.locator('.paid-row[data-item="cat_loans/sub_loan_adam"] .paid-dot.is-paid').isVisible());
   assert.match(await page.locator('#fixed-summary').textContent(), new RegExp(`Niezapłacone: ${before - 1} z`));
@@ -389,7 +393,7 @@ await step('Stałe wydatki: czerwony wskaźnik niezapłaconych, stuknięcie zmie
   await page.click('button[aria-label="Następny miesiąc"]');
   assert.equal(await page.locator('.paid-row.is-paid').count(), 0);
   await page.click('button[aria-label="Poprzedni miesiąc"]');
-  // saving an entry for a sub-category marks it paid
+  // adding an entry for a sub-category never changes the paid status
   await goAdd(page, 'spend');
   await go(page, 'add');
   await page.click('#add-type-spend');
@@ -399,7 +403,7 @@ await step('Stałe wydatki: czerwony wskaźnik niezapłaconych, stuknięcie zmie
   for (const k of ['9', '9']) await page.click(`#entry-sheet .key[data-key="${k}"]`);
   await page.click('#sheet-save');
   await page.waitForSelector('#entry-sheet', { state: 'detached' });
-  assert.equal(await flag(), before - 2);
+  assert.equal(await flag(), before - 1); // the entry was added, the status is still the user's own decision
   assert.ok(await page.locator('#tile-expense-cat_loans .tile__paid').count() === 1);
 });
 

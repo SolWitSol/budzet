@@ -159,3 +159,15 @@ test('paid marks: tracked items, per month, summary and counter, merged between 
   assert.ok(paidItems(s).some((x) => x.label === 'Media' && x.subId === ''));
   assert.ok(!paidItems(s).some((x) => /Nadpłata|Poza/.test(x.label)));
 });
+
+test('a recurring fixed cost adds entries by itself but never touches the paid marks', async () => {
+  const { dueRecurring, makeRecurring } = await import('../src/js/core/recurring.js');
+  const s = createDefaultState();
+  const first = tx('expense', '2026-10-15', 120000, { categoryId: 'cat_media', subId: 'sub_rent' });
+  s.transactions.push(first);
+  s.recurring.push(makeRecurring(first, 'rec1'));
+  const due = dueRecurring(s, '2026-12-20', 1);
+  assert.ok(due.txs.length >= 1);
+  assert.deepEqual(s.paid, {});
+  assert.equal(unpaidCount(s, '2026-12'), 7); // still unpaid until the user confirms
+});
