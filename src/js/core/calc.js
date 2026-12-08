@@ -1,0 +1,161 @@
+import { convertCents } from './money.js';
+import { lastDayOfMonth, monthKey, monthsOfYear } from './dates.js';
+import { SNAPSHOT_FIELDS } from './model.js';
+import { effectiveRate } from './fx.js';
+
+/** Balance of every virtual account after all transactions dated on or before `uptoDate` (null = all). */
+export function accountBalances(state, uptoDate = null) {
+  const balances = new Map(state.accounts.map((a) => [a.id, a.opening]));
+  for (const t of state.transactions) {
+    if (uptoDate && t.date > uptoDate) continue;
+    if (t.type === 'deposit') add(balances, t.accountId, t.amount);
+    else if (t.type === 'spend') add(balances, t.accountId, -t.amount);
+    else if (t.type === 'transfer') {
+      add(balances, t.accountId, -t.amount);
+      add(balances, t.toAccountId, t.amount);
+    }
+  }
+  return balances;
+}
+
+function add(map, key, value) {
+  if (map.has(key)) map.set(key, map.get(key) + value);
+}
+
+/** 'negative' below zero, 'low' at or under the warning threshold, otherwise 'ok'. */
+export function accountStatus(balance, threshold) {
+  if (balance < 0) return 'negative';
+  if (balance <= threshold) return 'low';
+  return 'ok';
+}
+
+/** Income, outflow and the rest for one month (YYYY-MM). */
+export function monthStats(state, key) {
+  const stats = {
+    month: key, income: 0, incomeByPerson: { Adam: 0, Ada: 0 }, deposits: 0, fixed: 0, loans: 0,
+    accountSpend: 0, outflow: 0, left: 0, entries: 0,
+    byCategory: new Map(), depositsByAccount: new Map(), spendByAccount: new Map(),
+  };
+  const loanIds = new Set(state.categories.filter((c) => c.loan).map((c) => c.id));
+  for (const t of state.transactions) {
+    if (monthKey(t.date) !== key) continue;
+    stats.entries += 1;
+    switch (t.type) {
+      case 'income':
+        stats.income += t.amount;
+        stats.incomeByPerson[t.person] = (stats.incomeByPerson[t.person] || 0) + t.amount;
+        break;
+      case 'deposit':
+        stats.deposits += t.amount;
+        inc(stats.depositsByAccount, t.accountId, t.amount);
+        break;
+      case 'spend':
+        stats.accountSpend += t.amount;
+        inc(stats.spendByAccount, t.accountId, t.amount);
+        break;
+      case 'expense':
+        stats.fixed += t.amount;
+        if (loanIds.has(t.categoryId)) stats.loans += t.amount;
+        inc(stats.byCategory, t.categoryId, t.amount);
+        break;
+      default:
+        break; // transfers move money between accounts, they are not spending
+    }
+  }
+  // Deposits to virtual accounts leave the monthly budget. Spending from those accounts is paid
+  // from money already set aside, so it is only counted when the user explicitly asks for it.
+  stats.outflow = stats.deposits + stats.fixed + (state.settings.countAccountSpendInMonthly ? stats.accountSpend : 0);
+  stats.left = stats.income - stats.outflow;
+  return stats;
+}
+
+function inc(map, key, value) {
+  map.set(key, (map.get(key) || 0) + value);
+}
+
+/**
+ * Bank/cash balances for a month. Each field carries forward the latest value entered
+ * in that month or earlier, so a forgotten field does not drop to zero.
+ */
+export function resolveSnapshot(state, key) {
+  const result = {};
+  for (const f of [...SNAPSHOT_FIELDS, 'usdRate', 'eurRate']) result[f] = { value: null, from: null };
+  for (const sn of state.snapshots) {
+    if (sn.month > key) break; // snapshots are kept sorted by month
+    for (const f of Object.keys(result)) {
+      if (sn[f] !== null && sn[f] !== undefined) result[f] = { value: sn[f], from: sn.month };
+    }
+  }
+  return result;
+}
+
+/**
+ * Full money position at the end of `key` month, or "now" when `uptoDate` is today.
+ * razem = ING + OKO + accounts kept elsewhere + ŻR + cash in USD/EUR (in PLN).
+ * Accounts on OKO/ING are already inside those bank balances, so they are not added twice.
+ */
+export function position(state, { month, uptoDate = null, useSnapshotRates = false }) {
+  const date = uptoDate || lastDayOfMonth(month);
+  const balances = accountBalances(state, date);
+  const sums = { oko: 0, ing: 0, own: 0 };
+  for (const a of state.accounts) sums[a.location] += balances.get(a.id);
+  const snap = resolveSnapshot(state, month);
+  const val = (f) => snap[f].value ?? 0;
+
+  const rates = {};
+  for (const cur of ['USD', 'EUR']) {
+    const snapRate = snap[`${cur.toLowerCase()}Rate`].value;
+    const current = effectiveRate(state.fx[cur]);
+    rates[cur] = useSnapshotRates && snapRate ? { rate: snapRate, source: 'snapshot', date: null } : current;
+  }
+  const usdPLN = rates.USD.rate ? convertCents(val('usd'), rates.USD.rate) : 0;
+  const eurPLN = rates.EUR.rate ? convertCents(val('eur'), rates.EUR.rate) : 0;
+  const missingRates = ['USD', 'EUR'].filter((c) => !rates[c].rate && val(c.toLowerCase()) > 0);
+
+  const oko = val('oko');
+  const ing = val('ing');
+  const zr = val('zr');
+  const virtualTotal = sums.oko + sums.ing + sums.own;
+  return {
+    month, date, balances, snapshot: snap, rates, missingRates,
+    oko, ing, zr, usd: val('usd'), eur: val('eur'), usdPLN, eurPLN,
+    virtualOnOko: sums.oko, virtualOnIng: sums.ing, virtualOwn: sums.own, virtualTotal,
+    savings: oko - sums.oko,
+    ingFree: ing - sums.ing,
+    cash: zr + usdPLN + eurPLN,
+    total: ing + oko + sums.own + zr + usdPLN + eurPLN,
+    hasSnapshot: SNAPSHOT_FIELDS.some((f) => snap[f].value !== null),
+  };
+}
+
+/** Aggregated stats for a calendar year. */
+export function yearStats(state, year) {
+  const months = monthsOfYear(year).map((k) => monthStats(state, k));
+  const totals = {
+    income: 0, incomeAdam: 0, incomeAda: 0, deposits: 0, fixed: 0, loans: 0, accountSpend: 0, outflow: 0, left: 0,
+    byCategory: new Map(), depositsByAccount: new Map(), spendByAccount: new Map(),
+  };
+  for (const m of months) {
+    totals.income += m.income;
+    totals.incomeAdam += m.incomeByPerson.Adam || 0;
+    totals.incomeAda += m.incomeByPerson.Ada || 0;
+    totals.deposits += m.deposits;
+    totals.fixed += m.fixed;
+    totals.loans += m.loans;
+    totals.accountSpend += m.accountSpend;
+    totals.outflow += m.outflow;
+    totals.left += m.left;
+    for (const [k, v] of m.byCategory) inc(totals.byCategory, k, v);
+    for (const [k, v] of m.depositsByAccount) inc(totals.depositsByAccount, k, v);
+    for (const [k, v] of m.spendByAccount) inc(totals.spendByAccount, k, v);
+  }
+  return { year, months, totals };
+}
+
+/** Years that have any transaction or snapshot, plus the current year. */
+export function availableYears(state, currentYear) {
+  const years = new Set([currentYear]);
+  for (const t of state.transactions) years.add(Number(t.date.slice(0, 4)));
+  for (const s of state.snapshots) years.add(Number(s.month.slice(0, 4)));
+  return [...years].sort((a, b) => b - a);
+}

@@ -1,0 +1,27 @@
+# Stan projektu
+
+**Stack:** czysty HTML/CSS/JS (bez bibliotek), build do jednego pliku `dist/budzet.html`.
+
+## Model danych (`src/js/core/model.js`, wersja 1)
+- `accounts` – konta wirtualne: `location` = `oko` (część OKO Adam), `ing` (część Adam ING), `own` (osobne konto). Saldo = `opening` + wpłaty − wydatki ± przeniesienia.
+- `categories` – wydatki stałe poza kontami (flaga `loan` = kredyt → „Kredyty ogółem”).
+- `transactions` – `income` (Adam/Ada), `deposit`, `spend`, `expense`, `transfer`. Kwoty w groszach (int).
+- `snapshots` – salda miesięczne: ING, OKO, ŻR, USD, EUR (+ kurs z chwili zapisu). Puste pole = wartość przeniesiona z wcześniejszego miesiąca.
+- `fx` – kurs USD/EUR: tryb auto (NBP) / ręczny; offline używa ostatniego kursu NBP lub ręcznego.
+
+## Kluczowe wzory (`src/js/core/calc.js`)
+- Oszczędności = OKO − konta wirtualne na OKO.
+- Razem do dyspozycji = ING + OKO + konta osobne + ŻR + $·kurs + €·kurs (= ING + oszczędności + wszystkie konta wirtualne + gotówka; konta „na ING” są w saldzie ING).
+- Wydatki miesiąca = wpłaty na konta wirtualne + wydatki stałe (+ wydatki z kont, jeśli włączone w ustawieniach). Zostało = przychody − wydatki.
+
+## Decyzje
+- Domyślnie wydatki z kont wirtualnych NIE są wliczane do „Wydatków” miesiąca (pieniądze zeszły z budżetu przy wpłacie na konto) – przełącznik w „Plik i kopie”.
+- Konta/kategorie z historią nie mogą być usunięte – tylko archiwizowane (historia sald się nie zmienia).
+- Podsumowanie roku: reguły w `core/summary.js`, bez AI.
+
+## Znane ograniczenia
+- Zapis do pliku tylko w Chrome/Edge (File System Access API).
+- Przeniesienie między kontem na OKO a kontem osobnym zmienia sumę „Razem” do czasu wpisania nowego salda OKO (realny przelew bankowy trzeba odzwierciedlić w saldach).
+
+## Ostatnie prace
+- 2026-12-08: pierwsza wersja, 40 testów logiki + 30 kroków testu w przeglądarce.

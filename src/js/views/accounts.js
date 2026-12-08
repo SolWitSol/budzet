@@ -1,0 +1,150 @@
+import { h, select, confirmDialog, toast } from '../ui/dom.js';
+import { parseAmount, centsToInput, formatMoney } from '../core/money.js';
+import { LOCATIONS, DEFAULT_THRESHOLD, validateAccountInput, validateCategoryInput, canDeleteAccount, canDeleteCategory, accountUsage, categoryUsage, newId, nextAccountColor } from '../core/model.js';
+import { accountBalances } from '../core/calc.js';
+import { update } from '../store.js';
+import { section } from './common.js';
+
+const LOCATION_OPTS = Object.entries(LOCATIONS);
+
+function readAccountForm(form) {
+  const data = new FormData(form);
+  const opening = parseAmount(data.get('opening'), { allowNegative: true });
+  const threshold = parseAmount(data.get('threshold'));
+  if (!opening.ok) return { error: `Saldo początkowe: ${opening.error}` };
+  if (!threshold.ok) return { error: `Próg ostrzeżenia: ${threshold.error}` };
+  return {
+    value: {
+      name: String(data.get('name') || '').trim(),
+      location: String(data.get('location')),
+      opening: opening.value ?? 0,
+      threshold: threshold.value ?? 0,
+      color: String(data.get('color') || '#257de0'),
+    },
+  };
+}
+
+function accountFields(prefix, a) {
+  return [
+    h('div', { class: 'field' }, h('label', { for: `${prefix}-name` }, 'Nazwa'), h('input', { id: `${prefix}-name`, name: 'name', type: 'text', maxlength: 40, required: true, value: a.name })),
+    h('div', { class: 'field' }, h('label', { for: `${prefix}-loc` }, 'Gdzie leżą pieniądze'), select(LOCATION_OPTS, a.location, { id: `${prefix}-loc`, name: 'location' })),
+    h('div', { class: 'field' }, h('label', { for: `${prefix}-open` }, 'Saldo początkowe (zł)'), h('input', { id: `${prefix}-open`, name: 'opening', type: 'text', inputmode: 'decimal', value: centsToInput(a.opening) })),
+    h('div', { class: 'field' }, h('label', { for: `${prefix}-thr` }, 'Ostrzegaj poniżej (zł)'), h('input', { id: `${prefix}-thr`, name: 'threshold', type: 'text', inputmode: 'decimal', value: centsToInput(a.threshold) })),
+    h('div', { class: 'field field--color' }, h('label', { for: `${prefix}-color` }, 'Kolor'), h('input', { id: `${prefix}-color`, name: 'color', type: 'color', value: a.color })),
+  ];
+}
+
+function accountRow(state, a, balance) {
+  const usage = accountUsage(state, a.id);
+  const errEl = h('p', { class: 'form-error', role: 'alert' });
+  const form = h('form', { class: `row-form${a.archived ? ' is-archived' : ''}`, 'data-account': a.id, novalidate: true },
+    h('div', { class: 'row-form__head' },
+      h('span', { class: 'acc-card__dot', style: `background:${a.color}`, 'aria-hidden': 'true' }),
+      h('strong', {}, a.name), a.archived ? h('span', { class: 'badge badge--info' }, 'zarchiwizowane') : null,
+      h('span', { class: 'row-form__meta' }, `saldo ${formatMoney(balance)} · wpisów: ${usage}`)),
+    h('div', { class: 'form-grid' }, accountFields(`acc-${a.id}`, a)),
+    errEl,
+    h('div', { class: 'form-actions' },
+      h('button', { type: 'submit', class: 'btn btn--primary btn--small' }, 'Zapisz'),
+      h('button', { type: 'button', class: 'btn btn--small', onclick: () => {
+        update((s) => { const x = s.accounts.find((y) => y.id === a.id); x.archived = !x.archived; });
+        toast(a.archived ? 'Przywrócono konto.' : 'Zarchiwizowano konto. Jego saldo nadal wlicza się do sum.');
+      } }, a.archived ? 'Przywróć' : 'Archiwizuj'),
+      h('button', { type: 'button', class: 'btn btn--small btn--danger-ghost', onclick: async () => {
+        if (!canDeleteAccount(state, a.id)) {
+          errEl.textContent = `Nie można usunąć – konto ma ${usage} wpisów lub saldo początkowe. Zarchiwizuj je, aby ukryć je w formularzach bez zmiany historii.`;
+          return;
+        }
+        if (!(await confirmDialog(`Usunąć konto „${a.name}”?`))) return;
+        update((s) => { s.accounts = s.accounts.filter((x) => x.id !== a.id); });
+        toast('Usunięto konto.');
+      } }, 'Usuń')));
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const { value, error } = readAccountForm(form);
+    const err = error || validateAccountInput(value, state, a.id);
+    if (err) { errEl.textContent = err; return; }
+    update((s) => { Object.assign(s.accounts.find((x) => x.id === a.id), value); });
+    toast('Zapisano konto.', 'success');
+  });
+  return form;
+}
+
+function newAccountForm(state) {
+  const blank = { name: '', location: 'oko', opening: 0, threshold: DEFAULT_THRESHOLD, color: nextAccountColor(state) };
+  const errEl = h('p', { class: 'form-error', role: 'alert' });
+  const form = h('form', { class: 'row-form row-form--new', id: 'new-account', novalidate: true },
+    h('div', { class: 'form-grid' }, accountFields('acc-new', blank)), errEl,
+    h('div', { class: 'form-actions' }, h('button', { type: 'submit', class: 'btn btn--primary' }, 'Dodaj konto')));
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const { value, error } = readAccountForm(form);
+    const err = error || validateAccountInput(value, state);
+    if (err) { errEl.textContent = err; return; }
+    update((s) => { s.accounts.push({ id: newId('acc'), archived: false, ...value }); });
+    toast(`Dodano konto „${value.name}”.`, 'success');
+  });
+  return form;
+}
+
+function categoryRow(state, c) {
+  const usage = categoryUsage(state, c.id);
+  const errEl = h('p', { class: 'form-error', role: 'alert' });
+  const form = h('form', { class: `cat-row${c.archived ? ' is-archived' : ''}`, 'data-category': c.id, novalidate: true },
+    h('label', { class: 'sr-only', for: `cat-${c.id}-name` }, 'Nazwa kategorii'),
+    h('input', { id: `cat-${c.id}-name`, name: 'name', type: 'text', maxlength: 40, value: c.name }),
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'loan', checked: c.loan }), 'kredyt'),
+    h('span', { class: 'muted' }, `wpisów: ${usage}`),
+    h('button', { type: 'submit', class: 'btn btn--small' }, 'Zapisz'),
+    h('button', { type: 'button', class: 'btn btn--small', onclick: () => update((s) => { const x = s.categories.find((y) => y.id === c.id); x.archived = !x.archived; }) }, c.archived ? 'Przywróć' : 'Archiwizuj'),
+    h('button', { type: 'button', class: 'btn btn--small btn--danger-ghost', onclick: async () => {
+      if (!canDeleteCategory(state, c.id)) { errEl.textContent = `Kategoria ma ${usage} wpisów – zarchiwizuj ją zamiast usuwać.`; return; }
+      if (!(await confirmDialog(`Usunąć kategorię „${c.name}”?`))) return;
+      update((s) => { s.categories = s.categories.filter((x) => x.id !== c.id); });
+    } }, 'Usuń'),
+    errEl);
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const data = new FormData(form);
+    const name = String(data.get('name') || '').trim();
+    const err = validateCategoryInput({ name }, state, c.id);
+    if (err) { errEl.textContent = err; return; }
+    update((s) => { Object.assign(s.categories.find((x) => x.id === c.id), { name, loan: data.get('loan') === 'on' }); });
+    toast('Zapisano kategorię.', 'success');
+  });
+  return form;
+}
+
+function newCategoryForm(state) {
+  const errEl = h('p', { class: 'form-error', role: 'alert' });
+  const form = h('form', { class: 'cat-row cat-row--new', id: 'new-category', novalidate: true },
+    h('label', { class: 'sr-only', for: 'cat-new-name' }, 'Nazwa nowej kategorii'),
+    h('input', { id: 'cat-new-name', name: 'name', type: 'text', maxlength: 40, placeholder: 'Nowa kategoria, np. Internet' }),
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'loan' }), 'kredyt'),
+    h('button', { type: 'submit', class: 'btn btn--primary btn--small' }, 'Dodaj kategorię'),
+    errEl);
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const data = new FormData(form);
+    const name = String(data.get('name') || '').trim();
+    const err = validateCategoryInput({ name }, state);
+    if (err) { errEl.textContent = err; return; }
+    update((s) => { s.categories.push({ id: newId('cat'), name, loan: data.get('loan') === 'on', archived: false }); });
+    toast(`Dodano kategorię „${name}”.`, 'success');
+  });
+  return form;
+}
+
+export function renderAccounts(ctx) {
+  const { state, today } = ctx;
+  const balances = accountBalances(state, today);
+  return h('div', { class: 'stack' },
+    section('Konta wirtualne',
+      h('p', { class: 'muted' }, 'Konta „na OKO” to podział pieniędzy leżących na koncie OKO Adam – odejmują się od oszczędności. Konta „osobne” leżą na innych kontach i dodają się do sumy „Razem do dyspozycji”. Konta „na ING” są już wliczone w saldo Adam ING.'),
+      state.accounts.map((a) => accountRow(state, a, balances.get(a.id)))),
+    section('Nowe konto wirtualne', newAccountForm(state)),
+    section('Kategorie wydatków stałych (poza kontami)',
+      h('p', { class: 'muted' }, 'Zaznacz „kredyt”, aby kategoria liczyła się do sumy „Kredyty ogółem”.'),
+      h('div', { class: 'stack stack--tight' }, state.categories.map((c) => categoryRow(state, c))),
+      newCategoryForm(state)));
+}

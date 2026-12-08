@@ -1,0 +1,429 @@
+// Browser test of the built single file (dist/budzet.html) in headless Chrome.
+// Run: node tests/e2e.mjs   (needs Playwright + Chrome; NBP is mocked so it works offline)
+import { chromium } from 'playwright';
+import assert from 'node:assert/strict';
+import { pathToFileURL } from 'node:url';
+import { resolve } from 'node:path';
+import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+
+const FILE = pathToFileURL(resolve('dist/budzet.html')).href;
+const SHOTS = resolve('tests/screenshots');
+mkdirSync(SHOTS, { recursive: true });
+const results = [];
+let failures = 0;
+
+async function step(name, fn) {
+  try {
+    await fn();
+    results.push(`✓ ${name}`);
+  } catch (err) {
+    failures += 1;
+    results.push(`✗ ${name}\n    ${err.message.split('\n').join('\n    ')}`);
+  }
+}
+
+const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--allow-file-access-from-files'] });
+const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'pl-PL', acceptDownloads: true });
+const page = await context.newPage();
+await page.clock.setFixedTime(new Date('2026-12-08T12:00:00'));
+const consoleErrors = [];
+page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()); });
+page.on('pageerror', (e) => consoleErrors.push(e.message));
+let dialogs = 0;
+page.on('dialog', async (d) => { dialogs += 1; await d.dismiss(); });
+
+let nbpMode = 'ok';
+await context.route('https://api.nbp.pl/**', async (route) => {
+  if (nbpMode === 'fail') return route.abort('internetdisconnected');
+  const code = route.request().url().includes('/usd/') ? 'USD' : 'EUR';
+  const mid = code === 'USD' ? 4.0 : 4.25;
+  return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify({ table: 'A', code, rates: [{ no: '237/A/NBP/2026', effectiveDate: '2026-12-08', mid }] }) });
+});
+
+const cents = async (selector) => Number(await page.locator(selector).first().getAttribute('data-cents'));
+const tab = async (name) => { await page.getByRole('link', { name, exact: true }).click(); };
+const kpiByLabel = (label) => page.locator('.kpi', { has: page.locator('.kpi__label', { hasText: new RegExp(`^${label}$`) }) }).locator('.kpi__value');
+const kpiCents = async (label) => Number(await kpiByLabel(label).first().getAttribute('data-cents'));
+const accBalance = async (id) => Number(await page.locator(`.acc-card[data-account="${id}"] .acc-card__balance`).getAttribute('data-cents'));
+
+async function addEntry({ type, amount, date = '2026-12-05', account, to, category, person, note }) {
+  await tab('Wpisy');
+  const form = page.locator('form[aria-label="Nowy wpis"]').first();
+  const typeLabel = { income: 'Przychód', deposit: 'Wpłata na konto', spend: 'Wydatek z konta', expense: 'Wydatek stały', transfer: 'Przeniesienie' }[type];
+  await form.locator('.segmented__opt', { hasText: typeLabel }).click();
+  await form.locator('#add-date').fill(date);
+  await form.locator('#add-amount').fill(amount);
+  if (person) await form.locator('#add-person').selectOption({ label: person });
+  if (account && type === 'transfer') await form.locator('#add-from').selectOption({ label: account });
+  else if (account) await form.locator('#add-account').selectOption({ label: account });
+  if (to) await form.locator('#add-to').selectOption({ label: to });
+  if (category) await form.locator('#add-category').selectOption({ label: category });
+  if (note) await form.locator('#add-note').fill(note);
+  await form.getByRole('button', { name: 'Dodaj wpis' }).click();
+}
+
+await page.goto(`${FILE}#dashboard`);
+await page.waitForSelector('#total-now');
+
+await step('Pusty start: 0 zł, 7 kont, brak AGD/Rotacyjne, baner o saldach', async () => {
+  assert.equal(await cents('#total-now'), 0);
+  const names = await page.locator('.acc-card__name').allTextContents();
+  assert.deepEqual(names, ['Żarcie', 'Zdrowie', 'Randki', 'Auto', 'Subskrypcje', 'Wolne środki Adam', 'Wolne środki Ada']);
+  assert.ok(await page.getByText('Nie wpisano jeszcze sald').isVisible());
+  assert.equal(await page.locator('.badge--negative').count(), 0);
+});
+
+await step('Kursy NBP pobrane automatycznie przy starcie', async () => {
+  await tab('Salda i waluty');
+  await page.waitForFunction(() => document.querySelector('[data-currency="USD"] [data-rate]')?.getAttribute('data-rate') === '4');
+  assert.equal(await page.locator('[data-currency="EUR"] [data-rate]').getAttribute('data-rate'), '4.25');
+});
+
+await step('Wpisanie sald: ING, OKO, ŻR, $ i € – przeliczenie na zł', async () => {
+  await page.fill('#snap-ing', '1000');
+  await page.fill('#snap-oko', '10 000');
+  await page.fill('#snap-zr', '500');
+  await page.fill('#snap-usd', '100');
+  await page.fill('#snap-eur', '50');
+  await page.getByRole('button', { name: 'Zapisz salda' }).click();
+  await tab('Pulpit');
+  assert.equal(await kpiCents('Gotówka \\$ w PLN'), 40000);
+  assert.equal(await kpiCents('Gotówka € w PLN'), 21250);
+  assert.equal(await cents('#total-now'), 100000 + 1000000 + 50000 + 40000 + 21250);
+  assert.equal(await kpiCents('Oszczędności'), 1000000);
+});
+
+await step('Walidacja salda: litery i ujemna gotówka są odrzucane', async () => {
+  await tab('Salda i waluty');
+  await page.fill('#snap-zr', 'abc');
+  await page.getByRole('button', { name: 'Zapisz salda' }).click();
+  assert.match(await page.locator('#snapshot-form .form-error').textContent(), /ŻR.*Wpisz liczbę/);
+  await page.fill('#snap-zr', '-5');
+  await page.getByRole('button', { name: 'Zapisz salda' }).click();
+  assert.match(await page.locator('#snapshot-form .form-error').textContent(), /nie może być ujemna/);
+  await page.fill('#snap-zr', '500');
+});
+
+await step('Wpisy: przychód, wpłaty (OKO i osobne), wydatek stały, wydatek z konta', async () => {
+  await addEntry({ type: 'income', amount: '5000', person: 'Adam' });
+  await addEntry({ type: 'income', amount: '3000,50', person: 'Ada' });
+  await addEntry({ type: 'deposit', amount: '1500', account: 'Auto' });
+  await addEntry({ type: 'deposit', amount: '200', account: 'Subskrypcje' });
+  await addEntry({ type: 'expense', amount: '750,10', category: 'Czynsz' });
+  await addEntry({ type: 'spend', amount: '300', account: 'Auto', note: 'paliwo' });
+  assert.equal(await page.locator('#entries-table tbody tr').count(), 6);
+  await tab('Pulpit');
+  assert.equal(await accBalance('acc_car'), 120000);
+  assert.equal(await accBalance('acc_subs'), 20000);
+  assert.equal(await kpiCents('Oszczędności'), 1000000 - 120000);
+  assert.equal(await kpiCents('Na kontach wirtualnych'), 140000);
+  // total = ING + OKO + own accounts + ŻR + $ + €
+  assert.equal(await cents('#total-now'), 100000 + 1000000 + 20000 + 50000 + 40000 + 21250);
+  assert.equal(await cents('#kpi-month-income .kpi__value'), 800050);
+  assert.equal(await cents('#kpi-month-outflow .kpi__value'), 150000 + 20000 + 75010);
+  assert.equal(await cents('#kpi-month-left .kpi__value'), 800050 - 245010);
+});
+
+await step('Walidacja wpisu: pusta kwota, tekst, brak konta, to samo konto w przeniesieniu', async () => {
+  await tab('Wpisy');
+  const form = page.locator('form[aria-label="Nowy wpis"]');
+  await form.locator('.segmented__opt', { hasText: 'Wpłata na konto' }).click();
+  await form.locator('#add-amount').fill('');
+  await form.getByRole('button', { name: 'Dodaj wpis' }).click();
+  assert.match(await page.locator('#add-amount-err').textContent(), /większą od zera/);
+  await form.locator('#add-amount').fill('12,345');
+  await form.getByRole('button', { name: 'Dodaj wpis' }).click();
+  assert.match(await page.locator('#add-amount-err').textContent(), /2 miejsca/);
+  await form.locator('#add-amount').fill('10');
+  await form.getByRole('button', { name: 'Dodaj wpis' }).click();
+  assert.match(await page.locator('#add-account-err').textContent(), /Wybierz konto/);
+  await form.locator('.segmented__opt', { hasText: 'Przeniesienie' }).click();
+  await form.locator('#add-amount').fill('10');
+  await form.locator('#add-from').selectOption({ label: 'Auto' });
+  await form.locator('#add-to').selectOption({ label: 'Auto' });
+  await form.getByRole('button', { name: 'Dodaj wpis' }).click();
+  assert.match(await page.locator('#add-to-err').textContent(), /różne/);
+  await form.locator('#add-date').fill('');
+  await form.getByRole('button', { name: 'Dodaj wpis' }).click();
+  assert.match(await page.locator('#add-date-err').textContent(), /datę/);
+  assert.equal(await page.locator('#entries-table tbody tr').count(), 6);
+});
+
+await step('Przeniesienie między kontami OKO → osobne zmienia oszczędności i sumę', async () => {
+  await addEntry({ type: 'transfer', amount: '100', account: 'Auto', to: 'Wolne środki Adam' });
+  await tab('Pulpit');
+  assert.equal(await accBalance('acc_car'), 110000);
+  assert.equal(await accBalance('acc_free_adam'), 10000);
+  assert.equal(await kpiCents('Oszczędności'), 1000000 - 110000);
+  // Note: a real transfer would also change OKO; total rises by 100 zł until OKO saldo is updated
+  assert.equal(await cents('#total-now'), 100000 + 1000000 + 30000 + 50000 + 40000 + 21250);
+  assert.equal(await cents('#kpi-month-outflow .kpi__value'), 245010); // transfer is not spending
+});
+
+await step('Ostrzeżenia kolorami: konto na minusie i blisko zera', async () => {
+  await addEntry({ type: 'spend', amount: '80', account: 'Randki' });
+  await addEntry({ type: 'deposit', amount: '150', account: 'Zdrowie' });
+  await tab('Pulpit');
+  assert.ok(await page.locator('.acc-card--negative[data-account="acc_dates"]').isVisible());
+  assert.ok(await page.locator('.acc-card--low[data-account="acc_health"]').isVisible());
+  assert.ok(await page.locator('.acc-card--ok[data-account="acc_car"]').isVisible());
+  assert.match(await page.locator('.banner--danger').textContent(), /Zdrowie|Randki/);
+});
+
+await step('Ręczny kurs nadpisuje NBP i zmienia sumę', async () => {
+  await tab('Salda i waluty');
+  const f = page.locator('[data-currency="USD"]');
+  await f.getByLabel('Ręcznie').check();
+  await f.locator('input[name="manual"]').fill('5');
+  await f.getByRole('button', { name: 'Zapisz kurs' }).click();
+  await tab('Pulpit');
+  assert.equal(await kpiCents('Gotówka \\$ w PLN'), 50000);
+  await tab('Salda i waluty');
+  await page.locator('[data-currency="USD"]').getByLabel('Automatycznie z NBP').check();
+  await page.locator('[data-currency="USD"]').getByRole('button', { name: 'Zapisz kurs' }).click();
+  await tab('Pulpit');
+  assert.equal(await kpiCents('Gotówka \\$ w PLN'), 40000);
+});
+
+await step('Ręczny tryb bez kursu jest odrzucany; zły format kursu też', async () => {
+  await tab('Salda i waluty');
+  const f = page.locator('[data-currency="EUR"]');
+  await f.getByLabel('Ręcznie').check();
+  await f.locator('input[name="manual"]').fill('');
+  await f.getByRole('button', { name: 'Zapisz kurs' }).click();
+  assert.match(await f.locator('.form-error').textContent(), /wpisz kurs/);
+  await f.locator('input[name="manual"]').fill('4,123456');
+  await f.getByRole('button', { name: 'Zapisz kurs' }).click();
+  assert.match(await f.locator('.form-error').textContent(), /4 miejscami/);
+});
+
+await step('Brak internetu: komunikat i dalsze użycie ostatniego kursu', async () => {
+  nbpMode = 'fail';
+  await page.getByRole('button', { name: 'Pobierz kursy z NBP' }).click();
+  await page.waitForFunction(() => /Nie udało się pobrać kursów/.test(document.getElementById('toast').textContent));
+  assert.equal(await page.locator('[data-currency="USD"] [data-rate]').getAttribute('data-rate'), '4');
+  nbpMode = 'ok';
+});
+
+await step('Edycja i usuwanie wpisu', async () => {
+  await tab('Wpisy');
+  const row = page.locator('#entries-table tbody tr', { hasText: 'paliwo' });
+  await row.getByRole('button', { name: /Edytuj/ }).click();
+  await page.fill('#edit-amount', '400');
+  await page.getByRole('button', { name: 'Zapisz zmiany' }).click();
+  await tab('Pulpit');
+  assert.equal(await accBalance('acc_car'), 100000);
+  await tab('Wpisy');
+  await page.locator('#entries-table tbody tr', { hasText: 'paliwo' }).getByRole('button', { name: /Usuń/ }).click();
+  await page.locator('dialog').getByRole('button', { name: 'Anuluj' }).click();
+  assert.equal(await page.locator('#entries-table tbody tr', { hasText: 'paliwo' }).count(), 1);
+  await page.locator('#entries-table tbody tr', { hasText: 'paliwo' }).getByRole('button', { name: /Usuń/ }).click();
+  await page.locator('dialog').getByRole('button', { name: 'Usuń' }).click();
+  assert.equal(await page.locator('#entries-table tbody tr', { hasText: 'paliwo' }).count(), 0);
+  await tab('Pulpit');
+  assert.equal(await accBalance('acc_car'), 140000);
+});
+
+await step('Filtry wpisów: rodzaj i konto', async () => {
+  await tab('Wpisy');
+  await page.selectOption('#flt-type', 'deposit');
+  assert.equal(await page.locator('#entries-table tbody tr').count(), 3);
+  await page.selectOption('#flt-type', 'all');
+  await page.selectOption('#flt-target', { label: 'Konto: Auto' });
+  assert.equal(await page.locator('#entries-table tbody tr').count(), 2); // deposit + transfer
+  await page.selectOption('#flt-target', 'all');
+  await page.getByRole('button', { name: 'Poprzedni miesiąc' }).click();
+  assert.ok(await page.getByText('Brak wpisów dla wybranych filtrów').isVisible());
+  await page.getByRole('button', { name: 'Następny miesiąc' }).click();
+});
+
+await step('Konta: dodanie, zmiana lokalizacji, blokada usunięcia, archiwizacja, usunięcie', async () => {
+  await tab('Konta i kategorie');
+  await page.fill('#acc-new-name', 'Wakacje');
+  await page.selectOption('#acc-new-loc', 'own');
+  await page.fill('#acc-new-open', '1000');
+  await page.getByRole('button', { name: 'Dodaj konto' }).click();
+  await tab('Pulpit');
+  assert.equal(await page.locator('.acc-card', { hasText: 'Wakacje' }).count(), 1);
+  await tab('Konta i kategorie');
+  // duplicate name
+  await page.fill('#acc-new-name', 'auto');
+  await page.getByRole('button', { name: 'Dodaj konto' }).click();
+  assert.match(await page.locator('#new-account .form-error').textContent(), /już istnieje/);
+  // move Auto from OKO to own account: savings up, total up by Auto balance
+  const auto = page.locator('form[data-account="acc_car"]');
+  await auto.locator('select[name="location"]').selectOption('own');
+  await auto.getByRole('button', { name: 'Zapisz' }).click();
+});
+
+await step('Konta: wartości po zmianie lokalizacji konta Auto', async () => {
+  await tab('Pulpit');
+  const onOko = 15000 - 8000; // Zdrowie 150 + Randki -80 (Żarcie 0)
+  assert.equal(await kpiCents('Oszczędności'), 1000000 - onOko);
+  const own = 140000 + 20000 + 10000 + 100000; // Auto + Subskrypcje + Wolne Adam + Wakacje (opening 1000)
+  assert.equal(await cents('#total-now'), 100000 + 1000000 + own + 50000 + 40000 + 21250);
+  await tab('Konta i kategorie');
+  const auto = page.locator('form[data-account="acc_car"]');
+  await auto.locator('select[name="location"]').selectOption('oko');
+  await auto.getByRole('button', { name: 'Zapisz' }).click();
+});
+
+await step('Konta: usunięcie zablokowane dla konta z historią, archiwizacja działa', async () => {
+  await tab('Konta i kategorie');
+  const auto = page.locator('form[data-account="acc_car"]');
+  await auto.getByRole('button', { name: 'Usuń' }).click();
+  assert.match(await auto.locator('.form-error').textContent(), /Nie można usunąć/);
+  await auto.getByRole('button', { name: 'Archiwizuj' }).click();
+  await tab('Wpisy');
+  const form = page.locator('form[aria-label="Nowy wpis"]');
+  await form.locator('.segmented__opt', { hasText: 'Wpłata na konto' }).click();
+  const opts = await form.locator('#add-account option').allTextContents();
+  assert.ok(!opts.includes('Auto'));
+  await tab('Pulpit');
+  assert.equal(await page.locator('.acc-card[data-account="acc_car"]').count(), 1); // still shown (non-zero balance)
+  await tab('Konta i kategorie');
+  await page.locator('form[data-account="acc_car"]').getByRole('button', { name: 'Przywróć' }).click();
+  // Wakacje has an opening balance -> must be zeroed before deleting
+  const wak = page.locator('.row-form', { hasText: 'Wakacje' }).first();
+  await wak.locator('input[name="opening"]').fill('0');
+  await wak.getByRole('button', { name: 'Zapisz' }).click();
+  await page.locator('.row-form', { hasText: 'Wakacje' }).first().getByRole('button', { name: 'Usuń' }).click();
+  await page.locator('dialog').getByRole('button', { name: 'Usuń' }).click();
+  assert.equal(await page.locator('.row-form', { hasText: 'Wakacje' }).count(), 0);
+});
+
+await step('Kategorie: dodanie, zmiana nazwy, oznaczenie kredytu, usunięcie', async () => {
+  await tab('Konta i kategorie');
+  await page.fill('#cat-new-name', 'Internet');
+  await page.getByRole('button', { name: 'Dodaj kategorię' }).click();
+  const catNames = () => page.locator('.stack--tight form.cat-row input[name="name"]').evaluateAll((els) => els.map((e) => e.value));
+  assert.equal((await catNames()).at(-1), 'Internet');
+  const row = page.locator('.stack--tight form.cat-row').last();
+  await row.locator('input[name="name"]').fill('Internet światłowód');
+  await row.getByRole('button', { name: 'Zapisz' }).click();
+  assert.equal((await catNames()).at(-1), 'Internet światłowód');
+  await addEntry({ type: 'expense', amount: '1000', category: 'Rata Dacia' });
+  await tab('Statystyki');
+  assert.equal(await kpiCents('Kredyty ogółem'), 100000);
+  await tab('Konta i kategorie');
+  await page.locator('.stack--tight form.cat-row').last().getByRole('button', { name: 'Usuń' }).click();
+  await page.locator('dialog').getByRole('button', { name: 'Usuń' }).click();
+  assert.ok(!(await catNames()).includes('Internet światłowód'));
+  // a category in use cannot be deleted
+  await page.locator('.stack--tight form.cat-row', { has: page.locator('#cat-cat_loan_dacia-name') }).getByRole('button', { name: 'Usuń' }).click();
+  assert.match(await page.locator('.stack--tight form.cat-row', { has: page.locator('#cat-cat_loan_dacia-name') }).locator('.form-error').textContent(), /zarchiwizuj/);
+});
+
+await step('Ustawienie: wliczanie wydatków z kont do wydatków miesiąca', async () => {
+  await addEntry({ type: 'spend', amount: '250', account: 'Auto' });
+  await tab('Pulpit');
+  const before = await cents('#kpi-month-outflow .kpi__value');
+  await tab('Plik i kopie');
+  await page.check('#set-count-spend');
+  await tab('Pulpit');
+  const spent = 8000 + 25000; // Randki 80 + Auto 250
+  assert.equal(await cents('#kpi-month-outflow .kpi__value'), before + spent);
+  await tab('Plik i kopie');
+  await page.uncheck('#set-count-spend');
+});
+
+await step('Dane przetrwają przeładowanie strony', async () => {
+  await tab('Pulpit');
+  const total = await cents('#total-now');
+  await page.reload();
+  await page.waitForSelector('#total-now');
+  assert.equal(await cents('#total-now'), total);
+  assert.equal(await accBalance('acc_car'), 115000);
+});
+
+await step('Statystyki: wykresy SVG i tabele danych', async () => {
+  await tab('Statystyki');
+  assert.ok((await page.locator('.chart svg').count()) >= 3);
+  assert.ok((await page.locator('.chart__bar').count()) >= 2);
+  assert.ok((await page.locator('.hbars__row').count()) >= 2);
+  await page.locator('.chart__bar').first().hover();
+  assert.ok(await page.locator('.chart-tip.is-visible').isVisible());
+});
+
+await step('Podsumowanie roku: wnioski regułowe', async () => {
+  await tab('Podsumowanie roku');
+  const t = await page.locator('#insights').textContent();
+  assert.match(t, /Najwięcej pieniędzy poszło na/);
+  assert.match(t, /Konto „Randki” jest na minusie/);
+  assert.match(t, /podsumowanie wstępne/);
+  assert.doesNotMatch(t, /NaN|undefined|Infinity/);
+});
+
+await step('Eksport i import kopii JSON', async () => {
+  await tab('Plik i kopie');
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Pobierz kopię (JSON)' }).click()]);
+  const path = resolve(SHOTS, 'kopia.json');
+  await download.saveAs(path);
+  const data = JSON.parse(readFileSync(path, 'utf8'));
+  assert.equal(data.version, 1);
+  const count = data.transactions.length;
+  await page.getByRole('button', { name: 'Wyczyść wszystkie dane' }).click();
+  await page.locator('dialog').getByRole('button', { name: 'Usuń wszystko' }).click();
+  await tab('Pulpit');
+  assert.equal(await cents('#total-now'), 0);
+  await tab('Plik i kopie');
+  await page.setInputFiles('#import-file', path);
+  await page.locator('dialog').getByRole('button', { name: 'Zastąp' }).click();
+  await tab('Wpisy');
+  await page.selectOption('#flt-month', 'all');
+  assert.equal(await page.locator('#entries-table tbody tr').count(), count);
+  // broken import is rejected with a message, data untouched
+  const bad = resolve(SHOTS, 'zly.json');
+  writeFileSync(bad, '{"version":1,"accounts":"x"}');
+  await tab('Plik i kopie');
+  await page.setInputFiles('#import-file', bad);
+  await page.waitForFunction(() => /Nie udało się wczytać pliku/.test(document.getElementById('toast').textContent));
+});
+
+await step('Bezpieczeństwo: nazwa konta z HTML nie wykonuje kodu', async () => {
+  await tab('Konta i kategorie');
+  await page.fill('#acc-new-name', '<img src=x onerror=alert(1)>');
+  await page.getByRole('button', { name: 'Dodaj konto' }).click();
+  await tab('Pulpit');
+  assert.equal(await page.locator('.acc-card img').count(), 0);
+  assert.equal(dialogs, 0);
+  assert.ok(await page.getByText('<img src=x onerror=alert(1)>').first().isVisible());
+});
+
+await step('Plik danych: przycisk dostępny (File System Access API w Chrome)', async () => {
+  await tab('Plik i kopie');
+  assert.ok(await page.getByRole('button', { name: 'Utwórz plik danych' }).isVisible());
+  assert.ok(await page.evaluate(() => 'showSaveFilePicker' in window));
+});
+
+const widths = [360, 768, 1024, 1440];
+for (const w of widths) {
+  await step(`Responsywność ${w}px: brak poziomego przewijania na każdej zakładce`, async () => {
+    await page.setViewportSize({ width: w, height: 900 });
+    for (const [hash, name] of [['dashboard', 'Pulpit'], ['entries', 'Wpisy'], ['balances', 'Salda i waluty'], ['accounts', 'Konta i kategorie'], ['stats', 'Statystyki'], ['summary', 'Podsumowanie roku'], ['data', 'Plik i kopie']]) {
+      await page.goto(`${FILE}#${hash}`);
+      await page.waitForSelector('main');
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      assert.ok(overflow <= 0, `${name}: przewijanie poziome o ${overflow}px`);
+      if (w === 360 || w === 1440) await page.screenshot({ path: `${SHOTS}/${w}-${hash}.png`, fullPage: true });
+    }
+  });
+}
+
+await step('Mobile: przyciski i pola mają min. 44 px wysokości', async () => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto(`${FILE}#entries`);
+  const small = await page.evaluate(() => [...document.querySelectorAll('main input[type="text"], main input[type="date"], main select, form .btn--primary')]
+    .filter((el) => el.offsetParent && el.getBoundingClientRect().height < 44).map((el) => el.id || el.textContent));
+  assert.deepEqual(small, []);
+});
+
+await step('Konsola przeglądarki bez błędów', async () => {
+  // The offline test deliberately blocks NBP; Chrome logs that network failure itself.
+  assert.deepEqual(consoleErrors.filter((e) => !/ERR_INTERNET_DISCONNECTED/.test(e)), []);
+});
+
+await browser.close();
+console.log(results.join('\n'));
+console.log(`\n${results.length - failures}/${results.length} kroków OK`);
+process.exit(failures ? 1 : 0);
