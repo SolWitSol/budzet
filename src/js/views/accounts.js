@@ -1,9 +1,9 @@
 import { h, select, confirmDialog, toast } from '../ui/dom.js';
 import { parseAmount, centsToInput, formatMoney } from '../core/money.js';
-import { LOCATIONS, DEFAULT_THRESHOLD, validateAccountInput, validateCategoryInput, canDeleteAccount, canDeleteCategory, accountUsage, categoryUsage, newId, nextAccountColor } from '../core/model.js';
+import { LOCATIONS, DEFAULT_THRESHOLD, validateAccountInput, validateCategoryInput, canDeleteAccount, canDeleteCategory, accountUsage, categoryUsage, newId, nextAccountColor, nextColor } from '../core/model.js';
 import { accountBalances } from '../core/calc.js';
 import { update } from '../store.js';
-import { section } from './common.js';
+import { section, colorPicker } from './common.js';
 import { setBalancesSection } from './setBalances.js';
 
 const LOCATION_OPTS = Object.entries(LOCATIONS);
@@ -20,7 +20,7 @@ function readAccountForm(form) {
       location: String(data.get('location')),
       opening: opening.value ?? 0,
       threshold: threshold.value ?? 0,
-      color: String(data.get('color') || '#257de0'),
+      color: String(data.get('color') || '#22d3ee'),
     },
   };
 }
@@ -31,7 +31,7 @@ function accountFields(prefix, a) {
     h('div', { class: 'field' }, h('label', { for: `${prefix}-loc` }, 'Gdzie leżą pieniądze'), select(LOCATION_OPTS, a.location, { id: `${prefix}-loc`, name: 'location' })),
     h('div', { class: 'field' }, h('label', { for: `${prefix}-open` }, 'Saldo początkowe (zł)'), h('input', { id: `${prefix}-open`, name: 'opening', type: 'text', inputmode: 'decimal', value: centsToInput(a.opening) })),
     h('div', { class: 'field' }, h('label', { for: `${prefix}-thr` }, 'Ostrzegaj poniżej (zł)'), h('input', { id: `${prefix}-thr`, name: 'threshold', type: 'text', inputmode: 'decimal', value: centsToInput(a.threshold), 'aria-describedby': `${prefix}-thr-hint` }), h('p', { class: 'field__hint', id: `${prefix}-thr-hint` }, '0 = bez ostrzeżenia (minus i tak będzie czerwony)')),
-    h('div', { class: 'field field--color' }, h('label', { for: `${prefix}-color` }, 'Kolor'), h('input', { id: `${prefix}-color`, name: 'color', type: 'color', value: a.color })),
+    colorPicker({ value: a.color, id: `${prefix}-color` }),
   ];
 }
 
@@ -94,6 +94,8 @@ function categoryRow(state, c) {
   const form = h('form', { class: `cat-row${c.archived ? ' is-archived' : ''}`, 'data-category': c.id, novalidate: true },
     h('label', { class: 'sr-only', for: `cat-${c.id}-name` }, 'Nazwa kategorii'),
     h('input', { id: `cat-${c.id}-name`, name: 'name', type: 'text', maxlength: 40, value: c.name }),
+    h('label', { class: 'cat-row__limit' }, h('span', {}, 'Limit (zł/mies.)'), h('input', { name: 'limit', type: 'text', inputmode: 'decimal', placeholder: 'brak', 'aria-label': `Limit miesięczny: ${c.name}`, value: c.limit ? centsToInput(c.limit) : '' })),
+    colorPicker({ value: c.color, id: `cat-${c.id}-color`, name: 'color' }),
     h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'loan', checked: c.loan }), 'kredyt'),
     h('span', { class: 'muted' }, `wpisów: ${usage}`),
     h('button', { type: 'submit', class: 'btn btn--small' }, 'Zapisz'),
@@ -108,9 +110,10 @@ function categoryRow(state, c) {
     e.preventDefault();
     const data = new FormData(form);
     const name = String(data.get('name') || '').trim();
-    const err = validateCategoryInput({ name }, state, c.id);
+    const limit = parseAmount(data.get('limit'));
+    const err = validateCategoryInput({ name }, state, c.id) || (limit.ok ? null : `Limit: ${limit.error}`);
     if (err) { errEl.textContent = err; return; }
-    update((s) => { Object.assign(s.categories.find((x) => x.id === c.id), { name, loan: data.get('loan') === 'on' }); });
+    update((s) => { Object.assign(s.categories.find((x) => x.id === c.id), { name, loan: data.get('loan') === 'on', color: String(data.get('color')), limit: limit.value || 0 }); });
     toast('Zapisano kategorię.', 'success');
   });
   return form;
@@ -121,6 +124,8 @@ function newCategoryForm(state) {
   const form = h('form', { class: 'cat-row cat-row--new', id: 'new-category', novalidate: true },
     h('label', { class: 'sr-only', for: 'cat-new-name' }, 'Nazwa nowej kategorii'),
     h('input', { id: 'cat-new-name', name: 'name', type: 'text', maxlength: 40, placeholder: 'Nowa kategoria, np. Internet' }),
+    h('label', { class: 'cat-row__limit' }, h('span', {}, 'Limit (zł/mies.)'), h('input', { name: 'limit', type: 'text', inputmode: 'decimal', placeholder: 'brak', 'aria-label': 'Limit miesięczny nowej kategorii' })),
+    colorPicker({ value: nextColor(state), id: 'cat-new-color', name: 'color' }),
     h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'loan' }), 'kredyt'),
     h('button', { type: 'submit', class: 'btn btn--primary btn--small' }, 'Dodaj kategorię'),
     errEl);
@@ -128,9 +133,10 @@ function newCategoryForm(state) {
     e.preventDefault();
     const data = new FormData(form);
     const name = String(data.get('name') || '').trim();
-    const err = validateCategoryInput({ name }, state);
+    const limit = parseAmount(data.get('limit'));
+    const err = validateCategoryInput({ name }, state) || (limit.ok ? null : `Limit: ${limit.error}`);
     if (err) { errEl.textContent = err; return; }
-    update((s) => { s.categories.push({ id: newId('cat'), name, loan: data.get('loan') === 'on', archived: false }); });
+    update((s) => { s.categories.push({ id: newId('cat'), name, loan: data.get('loan') === 'on', archived: false, color: String(data.get('color')), limit: limit.value || 0 }); });
     toast(`Dodano kategorię „${name}”.`, 'success');
   });
   return form;

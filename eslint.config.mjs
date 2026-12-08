@@ -8,11 +8,11 @@ export default [
       globals: {
         window: 'readonly', document: 'readonly', localStorage: 'readonly', indexedDB: 'readonly', navigator: 'readonly',
         location: 'readonly', history: 'readonly', fetch: 'readonly', AbortController: 'readonly', setTimeout: 'readonly',
-        clearTimeout: 'readonly', Node: 'readonly', FormData: 'readonly', CustomEvent: 'readonly', Blob: 'readonly', URL: 'readonly',
-        structuredClone: 'readonly', queueMicrotask: 'readonly', Event: 'readonly', CSS: 'readonly', console: 'readonly', Intl: 'readonly', process: 'readonly',
+        clearTimeout: 'readonly', Node: 'readonly', FormData: 'readonly', CustomEvent: 'readonly', HTMLInputElement: 'readonly', Blob: 'readonly', URL: 'readonly',
+        structuredClone: 'readonly', queueMicrotask: 'readonly', getComputedStyle: 'readonly', Event: 'readonly', HTMLInputElement: 'readonly', CSS: 'readonly', console: 'readonly', Intl: 'readonly', process: 'readonly',
       },
     },
-    rules: { 'no-unused-vars': 'error', 'no-undef': 'error', eqeqeq: 'error', 'no-shadow': 'off' },
+    rules: { 'no-unused-vars': ['error', { ignoreRestSiblings: true }], 'no-undef': 'error', eqeqeq: 'error', 'no-shadow': 'off' },
   },
   {
     files: ['src/web/sw.js'],

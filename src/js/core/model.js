@@ -43,20 +43,26 @@ const DEFAULT_ACCOUNTS = [
 ];
 
 const DEFAULT_CATEGORIES = [
-  ['cat_loan_adam', 'Rata Adam', true],
-  ['cat_loan_ada', 'Rata Ada', true],
-  ['cat_loan_medlinker', 'Rata Medlinker', true],
-  ['cat_loan_dacia', 'Rata Dacia', true],
-  ['cat_power', 'Prąd', false],
-  ['cat_rent', 'Czynsz', false],
-  ['cat_zus', 'ZUS', false],
-  ['cat_accounting', 'Księgowość', false],
-  ['cat_play', 'PLAY', false],
-  ['cat_overpay', 'Nadpłata', false],
-  ['cat_outside', 'Poza budżetem', false],
+  ['cat_loan_adam', 'Rata Adam', true, '#f43f5e'],
+  ['cat_loan_ada', 'Rata Ada', true, '#fb7185'],
+  ['cat_loan_medlinker', 'Rata Medlinker', true, '#e879f9'],
+  ['cat_loan_dacia', 'Rata Dacia', true, '#c084fc'],
+  ['cat_power', 'Prąd', false, '#fde047'],
+  ['cat_rent', 'Czynsz', false, '#38bdf8'],
+  ['cat_zus', 'ZUS', false, '#818cf8'],
+  ['cat_accounting', 'Księgowość', false, '#5eead4'],
+  ['cat_play', 'PLAY', false, '#a3e635'],
+  ['cat_overpay', 'Nadpłata', false, '#fdba74'],
+  ['cat_outside', 'Poza budżetem', false, '#94a3b8'],
 ];
 
-export const ACCOUNT_COLORS = ['#22d3ee', '#fb923c', '#2dd4bf', '#facc15', '#f472b6', '#60a5fa', '#a78bfa', '#e879f9'];
+/** Colors offered for accounts and categories (bright enough on both the dark and the light theme). */
+export const PALETTE = [
+  '#22d3ee', '#38bdf8', '#60a5fa', '#818cf8', '#a78bfa', '#c084fc', '#e879f9', '#f472b6',
+  '#fb7185', '#f43f5e', '#fb923c', '#fdba74', '#facc15', '#a3e635', '#2dd4bf', '#94a3b8',
+];
+export const ACCOUNT_COLORS = PALETTE;
+const HEX_RE = /^#[0-9a-f]{6}$/i;
 
 export function createDefaultState() {
   return {
@@ -65,8 +71,9 @@ export function createDefaultState() {
     accounts: DEFAULT_ACCOUNTS.map(([id, name, location, color]) => ({
       id, name, location, color, opening: 0, threshold: DEFAULT_THRESHOLD, archived: false,
     })),
-    categories: DEFAULT_CATEGORIES.map(([id, name, loan]) => ({ id, name, loan, archived: false })),
+    categories: DEFAULT_CATEGORIES.map(([id, name, loan, color]) => ({ id, name, loan, color, limit: 0, archived: false })),
     transactions: [],
+    recurring: [],
     snapshots: [],
     fx: {
       USD: { mode: 'auto', manual: null, fetched: null, fetchedDate: null },
@@ -93,6 +100,7 @@ export function validateTransaction(tx, state) {
   if (!Object.hasOwn(TX_TYPES, tx.type) && tx.type !== SET_BALANCE) return 'Wybierz rodzaj wpisu.';
   if (!isValidDate(tx.date)) return 'Podaj prawidłową datę.';
   if (typeof tx.note !== 'string' || tx.note.length > 200) return 'Opis może mieć maks. 200 znaków.';
+  if (tx.by !== undefined && tx.by !== null && !PEOPLE.includes(tx.by)) return 'Nieprawidłowa osoba.';
   const accountIds = new Set(state.accounts.map((a) => a.id));
   if (tx.type === SET_BALANCE) {
     if (!isInt(tx.amount) || Math.abs(tx.amount) > 1e13) return 'Saldo jest nieprawidłowe.';
@@ -125,6 +133,8 @@ export function validateTransaction(tx, state) {
 /** Keeps only the fields relevant for the transaction type, so stale ids never leak into calculations. */
 export function cleanTransaction(tx) {
   const base = { id: tx.id, type: tx.type, date: tx.date, amount: tx.amount, note: (tx.note || '').trim() };
+  if (PEOPLE.includes(tx.by)) base.by = tx.by; // who added the entry
+  if (isInt(tx.at) && tx.at > 0) base.at = tx.at; // when (ms since 1970), for the "latest entries" list
   if (tx.type === 'income') return { ...base, person: tx.person };
   if (tx.type === 'deposit' || tx.type === 'spend' || tx.type === SET_BALANCE) return { ...base, accountId: tx.accountId };
   if (tx.type === 'expense') return { ...base, categoryId: tx.categoryId };
@@ -154,7 +164,11 @@ export function normalizeState(input) {
   if (!Array.isArray(input.categories)) fail('Brak listy kategorii.');
   s.categories = input.categories.map((c, i) => {
     if (!c || !isNonEmptyString(c.id) || !isNonEmptyString(c.name)) fail(`Kategoria #${i + 1} jest nieprawidłowa.`);
-    return { id: c.id, name: c.name.trim(), loan: c.loan === true, archived: c.archived === true };
+    return {
+      id: c.id, name: c.name.trim(), loan: c.loan === true, archived: c.archived === true,
+      color: typeof c.color === 'string' && HEX_RE.test(c.color) ? c.color : PALETTE[(i + 3) % PALETTE.length],
+      limit: isInt(c.limit) && c.limit > 0 ? c.limit : 0, // monthly limit in grosze, 0 = none
+    };
   });
   const ids = [...s.accounts.map((a) => a.id), ...s.categories.map((c) => c.id)];
   if (new Set(ids).size !== ids.length) fail('Zduplikowane identyfikatory kont lub kategorii.');
@@ -169,6 +183,8 @@ export function normalizeState(input) {
     if (err) fail(`Wpis #${i + 1} (${String(tx.date)}): ${err}`);
     return cleanTransaction(tx);
   });
+
+  s.recurring = normalizeRecurring(input.recurring, s);
 
   if (!Array.isArray(input.snapshots)) fail('Brak listy sald.');
   const months = new Set();
@@ -200,6 +216,25 @@ export function normalizeState(input) {
   }
   s.savedAt = typeof input.savedAt === 'string' ? input.savedAt : null;
   return s;
+}
+
+/** Standing monthly entries. Broken items are dropped instead of failing the whole file. */
+function normalizeRecurring(list, state) {
+  if (!Array.isArray(list)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const r of list) {
+    if (!r || !isNonEmptyString(r.id, 100) || seen.has(r.id)) continue;
+    const tx = { id: 'x', date: '2000-01-01', note: r.note || '', ...r, type: r.type };
+    if (!['expense', 'spend', 'deposit', 'income'].includes(r.type) || validateTransaction(tx, state)) continue;
+    if (!isInt(r.day) || r.day < 1 || r.day > 28 || !isValidMonth(r.lastMonth)) continue;
+    seen.add(r.id);
+    const clean = cleanTransaction({ ...tx, date: '2000-01-01' });
+    delete clean.date;
+    delete clean.at;
+    out.push({ ...clean, id: r.id, day: r.day, lastMonth: r.lastMonth, active: r.active !== false });
+  }
+  return out;
 }
 
 // ---------- accounts & categories ----------
@@ -241,7 +276,9 @@ export function canDeleteCategory(state, categoryId) {
   return categoryUsage(state, categoryId) === 0;
 }
 
-export function nextAccountColor(state) {
-  const used = new Set(state.accounts.map((a) => a.color));
-  return ACCOUNT_COLORS.find((c) => !used.has(c)) || ACCOUNT_COLORS[state.accounts.length % ACCOUNT_COLORS.length];
+/** First palette color not used by any account or category yet (so every item stands out). */
+export function nextColor(state) {
+  const used = new Set([...state.accounts, ...state.categories].map((x) => x.color));
+  return PALETTE.find((c) => !used.has(c)) || PALETTE[(state.accounts.length + state.categories.length) % PALETTE.length];
 }
+export const nextAccountColor = nextColor;

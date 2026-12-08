@@ -4,6 +4,7 @@ import { todayISO, isValidDate, monthKey, monthLabel } from '../core/dates.js';
 import { monthStats } from '../core/calc.js';
 import { TX_TYPES, PEOPLE, validateTransaction, cleanTransaction, newId } from '../core/model.js';
 import { update, getState } from '../store.js';
+import { getPref } from '../prefs.js';
 import { activeAccounts, activeCategories, chipGroup } from './common.js';
 
 // Remember the last type/date so adding several entries in a row is quick.
@@ -118,6 +119,7 @@ export function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultTyp
     const candidate = cleanTransaction({
       id: tx ? tx.id : newId('tx'), type: values.type, date: values.date, amount: amount.value,
       person: values.person, accountId: values.accountId, toAccountId: values.toAccountId, categoryId: values.categoryId, note: values.note,
+      by: tx ? tx.by : getPref('me'), at: tx ? tx.at : Date.now(), // keep who added it and when when editing
     });
     if (!errors.amount) {
       const err = validateTransaction(candidate, getState());

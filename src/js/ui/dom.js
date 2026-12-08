@@ -55,14 +55,31 @@ export function select(options, value, attrs = {}) {
 }
 
 let toastTimer = null;
-/** Short status message in a polite live region. */
-export function toast(message, kind = 'info') {
+/** Short status message in a polite live region. `action` = { label, onclick } adds a button (e.g. "Cofnij"). */
+export function toast(message, kind = 'info', action = null) {
   const el = document.getElementById('toast');
   if (!el) return;
-  el.textContent = message;
+  el.replaceChildren(...[h('span', {}, message), action ? h('button', { type: 'button', class: 'toast__action', onclick: () => { el.classList.remove('is-visible'); action.onclick(); } }, action.label) : null].filter(Boolean));
   el.className = `toast toast--${kind} is-visible`;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('is-visible'), 4000);
+  toastTimer = setTimeout(() => el.classList.remove('is-visible'), action ? 7000 : 4000);
+}
+
+/**
+ * Modal window. `build(close)` returns the content. `sheet: true` = slides up from the bottom on phones.
+ * Closes with Esc, the ✕ button or a click on the backdrop. Returns close().
+ */
+export function openDialog({ title, build, sheet = false, id = null, onClose = null }) {
+  const dlg = h('dialog', { class: `dialog${sheet ? ' dialog--sheet' : ''}`, id, 'aria-label': title });
+  const close = () => { if (dlg.open) dlg.close(); };
+  dlg.append(
+    h('div', { class: 'dialog__head' }, h('h2', { class: 'dialog__title' }, title), h('button', { type: 'button', class: 'btn btn--icon dialog__close', 'aria-label': 'Zamknij', onclick: close }, '✕')),
+    h('div', { class: 'dialog__body' }, build(close)));
+  dlg.addEventListener('click', (e) => { if (e.target === dlg) close(); });
+  dlg.addEventListener('close', () => { dlg.remove(); if (onClose) onClose(); });
+  document.body.append(dlg);
+  dlg.showModal();
+  return close;
 }
 
 /** Native confirm dialog replacement built on <dialog>, resolves to true/false. */

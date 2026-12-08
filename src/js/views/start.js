@@ -1,0 +1,149 @@
+import { h, confirmDialog, toast } from '../ui/dom.js';
+import { formatMoney, formatShort } from '../core/money.js';
+import { monthKey, monthLabel, formatDate } from '../core/dates.js';
+import { PEOPLE, accountUsage } from '../core/model.js';
+import { position, monthStats, accountBalances, accountFill, limitStatus, accountStatus, recentEntries } from '../core/calc.js';
+import { reminderDue } from '../core/reminder.js';
+import { update, getFileHandle } from '../store.js';
+import { supportsFileAccess } from '../storage.js';
+import { getPref, setPref } from '../prefs.js';
+import { cloud, cloudActions, cloudEnabled } from '../cloud/cloud.js';
+import { activeAccounts, activeCategories, miniBar } from './common.js';
+import { openEntrySheet } from './entrySheet.js';
+import { newAccountDialog, newCategoryDialog, editEntryDialog } from './itemDialogs.js';
+import { describeTarget } from './entries.js';
+
+// Start screen: the first thing you see is "add an expense" – tiles of accounts and categories, each in its own color.
+
+const TYPES = [['spend', 'Wydatek'], ['deposit', 'Wpłata'], ['income', 'Przychód']];
+const PERSON_COLOR = { Adam: '#38bdf8', Ada: '#f472b6' };
+
+function tile({ kind, target, name, color, sub, subTone = '', bar = null, id }) {
+  return h('button', { type: 'button', class: `tile${subTone ? ` tile--${subTone}` : ''}`, id, 'data-kind': kind, 'data-target': target, style: `--tc:${color}`, onclick: () => openEntrySheet({ kind, target }) },
+    h('span', { class: 'tile__name' }, name),
+    h('span', { class: 'tile__sub' }, sub),
+    bar);
+}
+
+const addTile = (label, id, onclick) => h('button', { type: 'button', class: 'tile tile--add', id, onclick }, h('span', { class: 'tile__plus', 'aria-hidden': 'true' }, '＋'), h('span', { class: 'tile__name' }, label));
+
+function accountTiles(state, today, kind) {
+  const balances = accountBalances(state, today);
+  return activeAccounts(state).map((a) => {
+    const bal = balances.get(a.id);
+    // A new account that was never used is not a warning just because it is empty.
+    const untouched = bal === 0 && a.opening === 0 && accountUsage(state, a.id) === 0;
+    const status = untouched ? 'ok' : accountStatus(bal, a.threshold);
+    const fill = accountFill(state, a, today);
+    return tile({
+      kind, target: a.id, name: a.name, color: a.color, id: `tile-${kind}-${a.id}`,
+      sub: formatShort(bal), subTone: status === 'negative' ? 'bad' : status === 'low' ? 'warn' : '',
+      bar: miniBar(fill.fraction, a.color, status === 'negative' ? 'bad' : status === 'low' ? 'warn' : 'ok'),
+    });
+  });
+}
+
+function categoryTiles(state, month) {
+  const spent = monthStats(state, month).byCategory;
+  return activeCategories(state).map((c) => {
+    const s = spent.get(c.id) || 0;
+    const l = limitStatus(s, c.limit);
+    return tile({
+      kind: 'expense', target: c.id, name: c.name, color: c.color, id: `tile-expense-${c.id}`,
+      sub: c.limit ? `zostało ${formatShort(l.left)}` : s ? formatShort(s) : '–',
+      subTone: l.level === 'over' ? 'bad' : l.level === 'warn' ? 'warn' : '',
+      bar: c.limit ? miniBar(l.fraction, c.color, l.level === 'over' ? 'bad' : l.level === 'warn' ? 'warn' : 'ok') : null,
+    });
+  });
+}
+
+function recentSection(state, ui, rerender) {
+  const me = getPref('me');
+  const onlyMine = Boolean(me) && ui.onlyMine;
+  const list = recentEntries(state, { count: 3, by: onlyMine ? me : null });
+  const colorOf = (t) => (t.type === 'income' ? PERSON_COLOR[t.person] : (state.accounts.find((a) => a.id === t.accountId) || state.categories.find((c) => c.id === t.categoryId))?.color) || '#94a3b8';
+  const sign = { income: '+', deposit: '−', spend: '−', expense: '−', transfer: '' };
+  return h('section', { class: 'recent', 'aria-labelledby': 'recent-title' },
+    h('div', { class: 'recent__head' },
+      h('h2', { id: 'recent-title', class: 'section-title' }, 'Ostatnie wpisy'),
+      me ? h('label', { class: 'chipbtn chipbtn--check' }, h('input', { type: 'checkbox', id: 'only-mine', checked: onlyMine, onchange: (e) => { ui.onlyMine = e.target.checked; rerender(); } }), h('span', {}, 'Tylko moje')) : null),
+    list.length
+      ? h('ul', { class: 'recent__list', id: 'recent-list' }, list.map((t) => h('li', { class: 'recent__row', 'data-id': t.id, style: `--tc:${colorOf(t)}` },
+        h('span', { class: 'recent__dot', 'aria-hidden': 'true' }),
+        h('div', { class: 'recent__main' },
+          h('strong', { class: 'recent__title' }, describeTarget(state, t)),
+          h('span', { class: 'recent__meta' }, [formatDate(t.date), t.by, t.note].filter(Boolean).join(' · '))),
+        h('span', { class: `recent__amount${t.type === 'income' ? ' is-in' : ''}` }, `${sign[t.type]}${formatMoney(t.amount)}`),
+        h('button', { type: 'button', class: 'btn btn--icon', 'aria-label': `Edytuj wpis ${describeTarget(state, t)}`, onclick: () => editEntryDialog(t) }, '✎'),
+        h('button', { type: 'button', class: 'btn btn--icon btn--danger-ghost', 'aria-label': `Usuń wpis ${describeTarget(state, t)}`, onclick: async () => {
+          if (!(await confirmDialog(`Usunąć wpis „${describeTarget(state, t)}” na ${formatMoney(t.amount)}?`))) return;
+          update((s) => { s.transactions = s.transactions.filter((x) => x.id !== t.id); });
+          toast('Usunięto wpis.', 'info', { label: 'Cofnij', onclick: () => update((s) => { s.transactions.push(t); }) });
+        } }, '✕'))))
+      : h('p', { class: 'muted', id: 'recent-empty' }, onlyMine ? 'Nie dodałeś(-aś) jeszcze żadnych wpisów.' : 'Tu pojawią się trzy ostatnie wpisy.'));
+}
+
+/** At most one slim notice at a time, so the tiles always stay on the first screen. Most important first. */
+function notice(ctx) {
+  const { state, today, go, rerender, actions } = ctx;
+  const bar = (id, text, tone, ...buttons) => h('div', { class: `banner banner--${tone} banner--compact`, id, role: 'status' }, h('span', {}, text), ...buttons);
+  const small = (label, onclick, extra = '', id = null) => h('button', { type: 'button', class: `btn btn--small${extra}`, id, onclick }, label);
+  if (cloudEnabled() && cloud.info.ok && !cloud.user && cloud.kind === 'signed-out') {
+    return bar('login-banner', 'Zaloguj się, żeby dane były wspólne na telefonach.', 'warn', small('Zaloguj przez Google', () => cloudActions.signIn(), ' btn--primary', 'login-btn'));
+  }
+  if (cloudEnabled() && cloud.info.ok && !cloud.user && cloud.kind === 'unavailable') {
+    return bar('login-banner', 'Brak połączenia z chmurą – wpisy zapisują się na telefonie.', 'warn');
+  }
+  if (!getPref('me')) {
+    return bar('who-banner', 'Kto korzysta z tego telefonu?', 'info', PEOPLE.map((p) => small(p, () => { setPref('me', p); rerender(); })));
+  }
+  if (reminderDue(state, today, getPref('remindDismissed'))) {
+    return bar('reminder-banner', `Minęło 10. – uzupełnij przychody za ${monthLabel(monthKey(today)).toLowerCase()}.`, 'info',
+      small('Później', () => { setPref('remindDismissed', monthKey(today)); rerender(); }));
+  }
+  if (state.accounts.length && !state.snapshots.length && !state.transactions.length) {
+    return bar('balances-banner', 'Na start ustaw aktualne salda kont.', 'info', small('Ustaw salda', () => go('manage')));
+  }
+  if (!cloudEnabled() && !getFileHandle() && supportsFileAccess() && state.transactions.length === 0) {
+    return bar('file-banner', 'Wybierz plik, w którym zapisują się dane (albo zostaw zapis w przeglądarce).', 'info',
+      small('Utwórz plik', actions.createFile, ' btn--primary'), small('Otwórz', actions.openFile));
+  }
+  return null;
+}
+
+export function renderStart(ctx) {
+  const { state, ui, today, go, rerender } = ctx;
+  const month = monthKey(today);
+  const m = monthStats(state, month);
+  const p = position(state, { month, uptoDate: today });
+  const type = ui.addType || 'spend';
+
+  const groups = [];
+  if (type === 'spend') {
+    groups.push(h('section', { class: 'tiles-group', 'aria-label': 'Z kont wirtualnych' },
+      h('h2', { class: 'section-title' }, 'Z konta wirtualnego'),
+      h('div', { class: 'tiles' }, accountTiles(state, today, 'spend'), addTile('Nowe konto', 'add-account-tile', () => newAccountDialog()))));
+    groups.push(h('section', { class: 'tiles-group', 'aria-label': 'Kategorie' },
+      h('h2', { class: 'section-title' }, 'Stałe wydatki i kategorie'),
+      h('div', { class: 'tiles' }, categoryTiles(state, month), addTile('Nowa kategoria', 'add-category-tile', () => newCategoryDialog()))));
+  } else if (type === 'deposit') {
+    groups.push(h('section', { class: 'tiles-group', 'aria-label': 'Wpłata na konto' },
+      h('h2', { class: 'section-title' }, 'Wpłata na konto wirtualne'),
+      h('p', { class: `free-line${m.toDistribute < 0 ? ' is-neg' : ''}`, id: 'free-line' }, 'Do rozdysponowania: ', h('strong', { 'data-cents': m.toDistribute }, formatMoney(m.toDistribute))),
+      h('div', { class: 'tiles' }, accountTiles(state, today, 'deposit'), addTile('Nowe konto', 'add-account-tile', () => newAccountDialog()))));
+  } else {
+    groups.push(h('section', { class: 'tiles-group', 'aria-label': 'Przychód' },
+      h('h2', { class: 'section-title' }, 'Czyj przychód?'),
+      h('div', { class: 'tiles' }, PEOPLE.map((person) => tile({ kind: 'income', target: person, name: person, color: PERSON_COLOR[person], sub: `w tym mies.: ${formatShort(m.incomeByPerson[person] || 0)}`, id: `tile-income-${person}` })))));
+  }
+
+  return h('div', { class: 'start' },
+    notice(ctx),
+    h('button', { type: 'button', class: 'glance', id: 'glance', onclick: () => go('accounts'), 'aria-label': 'Przejdź do kont' },
+      h('span', { class: 'glance__item' }, h('span', { class: 'glance__label' }, 'Razem do dyspozycji'), h('strong', { class: p.total < 0 ? 'is-neg' : '', 'data-cents': p.total, id: 'glance-total' }, formatShort(p.total))),
+      h('span', { class: 'glance__item' }, h('span', { class: 'glance__label' }, 'Do rozdysponowania'), h('strong', { class: m.toDistribute < 0 ? 'is-neg' : '', 'data-cents': m.toDistribute, id: 'glance-free' }, formatShort(m.toDistribute)))),
+    h('div', { class: 'segmented segmented--tabs', role: 'group', 'aria-label': 'Rodzaj wpisu' },
+      TYPES.map(([id, label]) => h('button', { type: 'button', class: `segmented__opt${type === id ? ' is-active' : ''}`, id: `add-type-${id}`, 'aria-pressed': type === id ? 'true' : 'false', onclick: () => { ui.addType = id; rerender(); } }, label))),
+    ...groups,
+    recentSection(state, ui, rerender));
+}

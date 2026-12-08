@@ -5,6 +5,7 @@ import { TX_TYPES, SET_BALANCE, SET_BALANCE_LABEL } from '../core/model.js';
 
 const TYPE_LABELS = { ...TX_TYPES, [SET_BALANCE]: SET_BALANCE_LABEL };
 import { update } from '../store.js';
+import { getPref } from '../prefs.js';
 import { section, emptyState } from './common.js';
 import { entryForm } from './entryForm.js';
 
@@ -28,6 +29,8 @@ export function renderEntries(ctx) {
   const { state, ui, rerender, today } = ctx;
   const f = ui.entries;
   if (!f.month) f.month = monthKey(today);
+  const me = getPref('me');
+  if (!f.who) f.who = 'all';
 
   const months = new Set([monthKey(today), ...state.transactions.map((t) => monthKey(t.date))]);
   const monthOpts = [['all', 'Wszystkie miesiące'], ...[...months].sort().reverse().map((k) => [k, monthLabel(k)])];
@@ -37,6 +40,7 @@ export function renderEntries(ctx) {
     .filter((t) => f.month === 'all' || monthKey(t.date) === f.month)
     .filter((t) => f.type === 'all' || t.type === f.type)
     .filter((t) => f.target === 'all' || t.accountId === f.target || t.toAccountId === f.target || t.categoryId === f.target)
+    .filter((t) => f.who === 'all' || t.by === (f.who === 'mine' ? me : f.who))
     .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
 
   const filters = h('div', { class: 'filters' },
@@ -48,7 +52,9 @@ export function renderEntries(ctx) {
     h('label', { class: 'sr-only', for: 'flt-type' }, 'Rodzaj'),
     select([['all', 'Wszystkie rodzaje'], ...Object.entries(TYPE_LABELS)], f.type, { id: 'flt-type', onchange: (e) => { f.type = e.target.value; rerender(); } }),
     h('label', { class: 'sr-only', for: 'flt-target' }, 'Konto lub kategoria'),
-    select(targetOpts, f.target, { id: 'flt-target', onchange: (e) => { f.target = e.target.value; rerender(); } }));
+    select(targetOpts, f.target, { id: 'flt-target', onchange: (e) => { f.target = e.target.value; rerender(); } }),
+    h('label', { class: 'sr-only', for: 'flt-who' }, 'Kto dodał'),
+    select([['all', 'Wszyscy'], ...(me ? [['mine', 'Tylko moje']] : []), ['Adam', 'Dodał Adam'], ['Ada', 'Dodała Ada']], f.who, { id: 'flt-who', onchange: (e) => { f.who = e.target.value; rerender(); } }));
 
   const editing = ui.entries.editingId ? state.transactions.find((t) => t.id === ui.entries.editingId) : null;
 
@@ -57,6 +63,7 @@ export function renderEntries(ctx) {
     h('td', {}, TYPE_SHORT[t.type]),
     h('td', {}, describeTarget(state, t)),
     h('td', { class: 'note' }, t.note),
+    h('td', { class: 'by' }, t.by || ''),
     h('td', { class: `num amount amount--${SIGN[t.type] > 0 ? 'in' : SIGN[t.type] < 0 ? 'out' : 'neutral'}` }, `${t.type === SET_BALANCE ? '= ' : SIGN[t.type] > 0 ? '+' : SIGN[t.type] < 0 ? '−' : ''}${formatMoney(t.amount)}`),
     h('td', { class: 'actions' },
       t.type === SET_BALANCE ? null : h('button', { class: 'btn btn--small', type: 'button', 'aria-label': `Edytuj wpis z ${formatDate(t.date)}`, onclick: () => { ui.entries.editingId = t.id; rerender(); document.getElementById('edit-form')?.scrollIntoView({ block: 'center' }); } }, 'Edytuj'),
@@ -72,7 +79,7 @@ export function renderEntries(ctx) {
     section('Wpisy', filters,
       list.length
         ? h('div', { class: 'table-wrap' }, h('table', { class: 'table', id: 'entries-table' },
-          h('thead', {}, h('tr', {}, ['Data', 'Rodzaj', 'Konto / kategoria', 'Opis', 'Kwota', ''].map((c, i) => h('th', { scope: 'col', class: i === 4 ? 'num' : '' }, c)))),
+          h('thead', {}, h('tr', {}, ['Data', 'Rodzaj', 'Konto / kategoria', 'Opis', 'Kto', 'Kwota', ''].map((c, i) => h('th', { scope: 'col', class: i === 5 ? 'num' : '' }, c)))),
           h('tbody', {}, rows)))
         : emptyState('Brak wpisów dla wybranych filtrów.'),
       list.length ? h('p', { class: 'muted' }, `Liczba wpisów: ${list.length}`) : null));

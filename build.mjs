@@ -39,7 +39,7 @@ const modules = order.map((file) => {
 });
 
 const script = `'use strict';\n(() => {\nconst __modules = {};\n${modules.join('\n\n')}\n})();`;
-const styles = ['tokens.css', 'base.css', 'components.css'].map((f) => readFileSync(join(src, 'css', f), 'utf8')).join('\n');
+const styles = ['tokens.css', 'base.css', 'components.css', 'mobile.css'].map((f) => readFileSync(join(src, 'css', f), 'utf8')).join('\n');
 const template = readFileSync(join(src, 'index.html'), 'utf8');
 if (script.includes('</script')) throw new Error('Script contains a closing script tag');
 const html = template.replace('/*__STYLES__*/', () => styles).replace('/*__SCRIPTS__*/', () => script);

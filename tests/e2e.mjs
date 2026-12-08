@@ -41,7 +41,9 @@ await context.route('https://api.nbp.pl/**', async (route) => {
 });
 
 const cents = async (selector) => Number(await page.locator(selector).first().getAttribute('data-cents'));
-const tab = async (name) => { await page.getByRole('link', { name, exact: true }).click(); };
+// Screens by their menu/page names. Bottom menu: Dodaj, Konta, Statystyki, Arkusz, Więcej; the rest open from "Więcej".
+const ROUTES = { Pulpit: 'accounts', Konta: 'accounts', Dodaj: 'add', Wpisy: 'entries', 'Salda i waluty': 'balances', 'Konta i kategorie': 'manage', Statystyki: 'stats', 'Podsumowanie roku': 'summary', 'Plik i kopie': 'data', Arkusz: 'sheet', 'Wiele wpisów': 'bulk', Ustawienia: 'settings' };
+const tab = async (name) => { await page.evaluate((h) => { location.hash = h; }, ROUTES[name]); await page.waitForSelector(`#main`); await page.waitForTimeout(30); };
 const kpiByLabel = (label) => page.locator('.kpi', { has: page.locator('.kpi__label', { hasText: new RegExp(`^${label}$`) }) }).locator('.kpi__value');
 const kpiCents = async (label) => Number(await kpiByLabel(label).first().getAttribute('data-cents'));
 const accBalance = async (id) => Number(await page.locator(`.acc-card[data-account="${id}"] .acc-card__balance`).getAttribute('data-cents'));
@@ -63,7 +65,7 @@ async function addEntry({ type, amount, date = '2026-12-05', account, to, catego
   await form.getByRole('button', { name: 'Dodaj wpis' }).click();
 }
 
-await page.goto(`${FILE}#dashboard`);
+await page.goto(`${FILE}#accounts`);
 await page.waitForSelector('#total-now');
 
 await step('Pusty start: 0 zł, 7 kont, brak AGD/Rotacyjne, baner o saldach', async () => {
@@ -403,12 +405,13 @@ await step('Arkusz: wpisywanie w kolumnach kategorii, Tab przechodzi dalej, sumy
   await page.waitForFunction(() => document.getElementById('c-income-Adam-2026-12').dataset.cents === '500000');
 });
 
-await step('Szybki wpis: wszystkie pola widoczne naraz, puste pomijane, błąd blokuje zapis', async () => {
-  await tab('Pulpit');
+await step('Wiele wpisów naraz: wszystkie pola widoczne, puste pomijane, błąd blokuje zapis', async () => {
+  await tab('Konta');
+  const before = { income: await cents('#kpi-month-income .kpi__value'), outflow: await cents('#kpi-month-outflow .kpi__value'), spending: await cents('#kpi-month-spending .kpi__value'), free: await cents('#kpi-month-free .kpi__value') };
+  await tab('Wiele wpisów');
   const form = page.locator('#quick-form');
   const nInputs = await form.locator('.quick__input').count();
   assert.equal(nInputs, 2 + 11 + 7 + 7); // Adam/Ada + 11 categories + deposits and purchases for 7 accounts
-  const before = { income: await cents('#kpi-month-income .kpi__value'), outflow: await cents('#kpi-month-outflow .kpi__value'), spending: await cents('#kpi-month-spending .kpi__value'), free: await cents('#kpi-month-free .kpi__value') };
   assert.equal(Number(await page.locator('#q-avail-total strong').first().getAttribute('data-cents')), before.free);
   await page.fill('#q-date', '2026-12-06');
   await page.fill('#q-income_Adam', '100');
@@ -419,13 +422,14 @@ await step('Szybki wpis: wszystkie pola widoczne naraz, puste pomijane, błąd b
   assert.equal(Number(await page.locator('#q-avail-total .avail__after').getAttribute('data-cents')), before.free + 10000 - 5000 - 2000);
   await form.getByRole('button', { name: 'Zapisz wszystko' }).click();
   assert.match(await page.locator('#q-spend_acc_dates-err').textContent(), /Wpisz liczbę/);
-  assert.equal(await cents('#kpi-month-income .kpi__value'), before.income); // nothing saved
   await page.fill('#q-spend_acc_dates', '');
   await page.locator('#q-spend_acc_car').press('Enter');
+  await tab('Konta');
   await page.waitForFunction((v) => Number(document.querySelector('#kpi-month-income .kpi__value').dataset.cents) === v, before.income + 10000);
   assert.equal(await cents('#kpi-month-outflow .kpi__value'), before.outflow + 5000 + 2000);
   assert.equal(await cents('#kpi-month-spending .kpi__value'), before.spending + 5000 + 1000);
   assert.equal(await cents('#kpi-month-free .kpi__value'), before.free + 10000 - 5000 - 2000);
+  await tab('Wiele wpisów');
   assert.equal(await page.inputValue('#q-income_Adam'), ''); // form cleared after save
   // over-allocation warning
   await page.fill('#q-deposit_acc_car', '999999');

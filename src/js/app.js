@@ -1,11 +1,19 @@
 import { h, clear, toast } from './ui/dom.js';
 import { installChartTooltip } from './ui/charts.js';
 import { todayISO } from './core/dates.js';
+import { dueRecurring, applyRecurring } from './core/recurring.js';
+import { icon } from './ui/icons.js';
+import { applyTheme } from './prefs.js';
 import { createDefaultState } from './core/model.js';
-import { initState, getState, subscribe, replaceState, setFileHandle, getFileHandle, flushToFile, saveStatus } from './store.js';
-import { loadLocal, restoreHandle, requestHandlePermission, readFromHandle, writeToHandle, createDataFile, openDataFile, forgetHandle, pickNewer, supportsFileAccess } from './storage.js';
+import { initState, getState, subscribe, replaceState, update, setFileHandle, getFileHandle, flushToFile, saveStatus } from './store.js';
+import { loadLocal, restoreHandle, requestHandlePermission, readFromHandle, writeToHandle, createDataFile, openDataFile, forgetHandle, pickNewer } from './storage.js';
 import { refreshRates } from './rates.js';
-import { renderDashboard } from './views/dashboard.js';
+import { renderAccountsOverview } from './views/dashboard.js';
+import { renderStart } from './views/start.js';
+import { renderMore } from './views/more.js';
+import { renderSettings } from './views/settings.js';
+import { bulkForm } from './views/bulkForm.js';
+import { section } from './views/common.js';
 import { renderEntries } from './views/entries.js';
 import { renderSheet } from './views/sheet.js';
 import { renderAccounts } from './views/accounts.js';
@@ -15,19 +23,33 @@ import { renderSummary } from './views/summary.js';
 import { renderData } from './views/data.js';
 import { initCloud, cloudEnabled, cloudStatusText, cloud } from './cloud/cloud.js';
 
-const TABS = [
-  ['dashboard', 'Pulpit', renderDashboard],
-  ['sheet', 'Arkusz', renderSheet],
-  ['entries', 'Wpisy', renderEntries],
-  ['balances', 'Salda i waluty', renderBalances],
-  ['accounts', 'Konta i kategorie', renderAccounts],
-  ['stats', 'Statystyki', renderStats],
-  ['summary', 'Podsumowanie roku', renderSummary],
-  ['data', 'Plik i kopie', renderData],
+// Bottom menu (phone) / top tabs (computer).
+const NAV = [
+  ['add', 'Dodaj', 'add', renderStart],
+  ['accounts', 'Konta', 'accounts', renderAccountsOverview],
+  ['stats', 'Statystyki', 'stats', renderStats],
+  ['sheet', 'Arkusz', 'sheet', renderSheet],
+  ['more', 'Więcej', 'more', renderMore],
 ];
+// Screens opened from "Więcej" (the menu item "Więcej" stays highlighted).
+const PAGES = [
+  ['entries', 'Wpisy', renderEntries],
+  ['summary', 'Podsumowanie roku', renderSummary],
+  ['balances', 'Salda i waluty', renderBalances],
+  ['bulk', 'Wiele wpisów naraz', () => h('div', { class: 'stack' }, section('Wiele wpisów naraz', bulkForm()))],
+  ['manage', 'Konta i kategorie', renderAccounts],
+  ['settings', 'Ustawienia i wygląd', renderSettings],
+  ['data', 'Chmura i kopie zapasowe', renderData],
+];
+const ALIASES = { dashboard: 'add' };
+const ROUTES = [...NAV.map(([id, , , view]) => [id, view]), ...PAGES.map(([id, , view]) => [id, view])];
+const isRoute = (id) => ROUTES.some(([r]) => r === id);
+const navOf = (tab) => (NAV.some(([id]) => id === tab) ? tab : 'more');
 
 const ui = {
-  tab: 'dashboard',
+  tab: 'add',
+  addType: 'spend',
+  onlyMine: false,
   entries: { month: null, type: 'all', target: 'all', editingId: null },
   balances: { month: null, year: null, base: null },
   stats: { year: null },
@@ -102,7 +124,8 @@ async function attachHandle(handle) {
 }
 
 function go(tab) {
-  if (!TABS.some(([id]) => id === tab)) tab = 'dashboard';
+  tab = ALIASES[tab] || tab;
+  if (!isRoute(tab)) tab = 'add';
   ui.tab = tab;
   if (location.hash !== `#${tab}`) history.replaceState(null, '', `#${tab}`);
   render();
@@ -117,7 +140,7 @@ function statusPill() {
   const handle = getFileHandle();
   return {
     cls: `save-status--${saveStatus.kind}`,
-    text: handle || saveStatus.kind === 'error' || saveStatus.kind === 'pending' ? saveStatus.text : 'Zapis w przeglądarce',
+    text: handle || saveStatus.kind === 'error' || saveStatus.kind === 'pending' ? saveStatus.text : 'Zapis lokalny',
   };
 }
 
@@ -135,9 +158,14 @@ function renderHeader() {
     h('div', { class: 'topbar__inner' },
       h('h1', { class: 'brand' }, h('span', { class: 'brand__mark', 'aria-hidden': 'true' }, '◆'), 'Budżet domowy'),
       h('button', { type: 'button', class: `save-status ${pill.cls}`, id: 'save-status', title: 'Zobacz ustawienia zapisu', onclick: () => go('data') },
-        '● ', pill.text)),
-    h('nav', { class: 'tabs', 'aria-label': 'Sekcje' },
-      h('ul', {}, TABS.map(([id, label]) => h('li', {}, h('a', { href: `#${id}`, class: `tabs__link${ui.tab === id ? ' is-active' : ''}`, 'aria-current': ui.tab === id ? 'page' : null, onclick: (e) => { e.preventDefault(); go(id); } }, label))))));
+        '● ', pill.text)));
+}
+
+// Outside <header>: the blurred header would otherwise trap the fixed bottom bar.
+function renderNav() {
+  const current = navOf(ui.tab);
+  return h('nav', { class: 'tabs', 'aria-label': 'Sekcje' },
+      h('ul', {}, NAV.map(([id, label, ico]) => h('li', {}, h('a', { href: `#${id}`, class: `tabs__link${current === id ? ' is-active' : ''}`, 'aria-current': current === id ? 'page' : null, onclick: (e) => { e.preventDefault(); go(id); } }, icon(ico), h('span', { class: 'tabs__label' }, label))))));
 }
 
 function render() {
@@ -147,27 +175,36 @@ function render() {
   const sheetScroll = document.getElementById('sheet-wrap')?.scrollLeft || 0;
   const state = getState();
   const today = todayISO();
-  const view = TABS.find(([id]) => id === ui.tab)[2];
+  const view = ROUTES.find(([id]) => id === ui.tab)[1];
+  const page = PAGES.find(([id]) => id === ui.tab);
   let content;
   try {
     content = view({ state, ui, today, go, rerender: render, actions });
   } catch (err) {
     console.error(err);
-    content = h('div', { class: 'banner banner--danger' }, 'Wystąpił błąd podczas wyświetlania tej sekcji. Dane są bezpieczne – spróbuj odświeżyć stronę lub zrób kopię zapasową w zakładce „Plik i kopie”.');
+    content = h('div', { class: 'banner banner--danger' }, 'Wystąpił błąd podczas wyświetlania tej sekcji. Dane są bezpieczne – spróbuj odświeżyć stronę lub zrób kopię zapasową w Więcej → „Chmura i kopie zapasowe”.');
   }
   clear(root).append(
     renderHeader(),
     h('main', { id: 'main', class: `container${ui.tab === 'sheet' ? ' container--wide' : ''}`, tabindex: '-1' },
       ui.reconnect ? h('div', { class: 'banner banner--info' }, h('span', {}, `Kliknij, aby ponownie połączyć plik danych „${ui.reconnect.name}”.`), h('button', { type: 'button', class: 'btn btn--small btn--primary', id: 'reconnect-btn', onclick: actions.reconnect }, 'Połącz plik')) : null,
-      !cloudEnabled() && !getFileHandle() && !ui.reconnect && supportsFileAccess() && state.transactions.length === 0 && ui.tab === 'dashboard'
-        ? h('div', { class: 'banner banner--info' }, h('span', {}, 'Witaj! Wybierz plik, w którym będą zapisywane dane (albo zostaw zapis w przeglądarce).'), h('button', { type: 'button', class: 'btn btn--small btn--primary', onclick: actions.createFile }, 'Utwórz plik danych'), h('button', { type: 'button', class: 'btn btn--small', onclick: actions.openFile }, 'Otwórz istniejący'))
-        : null,
+      page ? h('div', { class: 'page-head' }, h('a', { href: '#more', class: 'page-head__back', onclick: (e) => { e.preventDefault(); go('more'); } }, '‹ Więcej'), h('h2', { class: 'page-head__title' }, page[1])) : null,
       content),
+    renderNav(),
     h('footer', { class: 'footer container' }, cloud.info.ok ? 'Dane są na tym urządzeniu i we wspólnej chmurze Firebase. Kursy walut: NBP (tabela A).' : 'Dane zostają na tym komputerze. Kursy walut: NBP (tabela A).'));
   if (active && document.getElementById(active)) document.getElementById(active).focus({ preventScroll: true });
   window.scrollTo(0, scrollY);
   const sheet = document.getElementById('sheet-wrap');
   if (sheet) sheet.scrollLeft = sheetScroll;
+}
+
+/** Adds this month's standing entries (powtarzane co miesiąc) that are due and not yet created. */
+function addDueRecurring() {
+  const today = todayISO();
+  const { txs, advance } = dueRecurring(getState(), today);
+  if (!txs.length && !advance.size) return;
+  update((draft) => { applyRecurring(draft, today); });
+  if (txs.length) toast(txs.length === 1 ? 'Dodano wpis powtarzany co miesiąc.' : `Dodano ${txs.length} wpisy powtarzane co miesiąc.`, 'info');
 }
 
 async function start() {
@@ -185,12 +222,16 @@ async function start() {
     }
   }
 
-  const hash = location.hash.slice(1);
-  if (TABS.some(([id]) => id === hash)) ui.tab = hash;
+  applyTheme();
+  addDueRecurring();
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') addDueRecurring(); });
+
+  const hash = ALIASES[location.hash.slice(1)] || location.hash.slice(1);
+  if (isRoute(hash)) ui.tab = hash;
   window.addEventListener('hashchange', () => go(location.hash.slice(1)));
   document.addEventListener('savestatus', updateStatusPill);
   subscribe(render);
-  initCloud({ onChange: () => { if (ui.tab === 'data') render(); else updateStatusPill(); } });
+  initCloud({ onChange: () => { if (ui.tab === 'data' || ui.tab === 'add') render(); else updateStatusPill(); } });
   installChartTooltip();
   render();
 

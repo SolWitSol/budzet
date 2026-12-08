@@ -7,7 +7,7 @@ import { newId, cleanTransaction, validateTransaction, SET_BALANCE } from './mod
  * rows: [{ key, kind: 'income'|'expense'|'deposit'|'spend', target, text }]. Empty fields are skipped.
  * Returns { txs, errors } where errors maps row key (or 'date') to a Polish message. Nothing is valid if errors exist.
  */
-export function buildBulkTransactions(state, { date, note = '', rows }) {
+export function buildBulkTransactions(state, { date, note = '', rows, by = null, now = Date.now() }) {
   const errors = {};
   const txs = [];
   if (!isValidDate(date)) errors.date = 'Podaj prawidłową datę.';
@@ -16,7 +16,7 @@ export function buildBulkTransactions(state, { date, note = '', rows }) {
     if (!parsed.ok) { errors[row.key] = parsed.error; continue; }
     if (!parsed.value) continue; // empty or 0
     const tx = cleanTransaction({
-      id: newId('tx'), type: row.kind, date, amount: parsed.value, note,
+      id: newId('tx'), type: row.kind, date, amount: parsed.value, note, by, at: now,
       person: row.kind === 'income' ? row.target : undefined,
       accountId: row.kind === 'deposit' || row.kind === 'spend' ? row.target : undefined,
       categoryId: row.kind === 'expense' ? row.target : undefined,

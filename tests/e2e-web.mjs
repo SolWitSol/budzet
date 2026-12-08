@@ -88,6 +88,7 @@ async function step(name, fn) {
 
 async function device(email, { sw = 'block' } = {}) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'pl-PL', serviceWorkers: sw });
+  await context.addInitScript(() => { if (!localStorage.getItem('budzet-domowy:prefs')) localStorage.setItem('budzet-domowy:prefs', JSON.stringify({ me: 'Adam' })); });
   await context.route('https://api.nbp.pl/**', (r) => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify({ table: 'A', code: 'USD', rates: [{ effectiveDate: '2026-12-08', mid: 4 }] }) }));
   await context.route(`${SDK}*`, (r) => {
     const name = r.request().url().split('/').pop();
@@ -110,12 +111,17 @@ async function device(email, { sw = 'block' } = {}) {
   return { context, page };
 }
 
-const tab = (page, name) => page.getByRole('link', { name, exact: true }).click();
+const ROUTES = { Pulpit: 'accounts', Konta: 'accounts', Wpisy: 'entries', 'Plik i kopie': 'data' };
+const tab = async (page, name) => { await page.evaluate((h) => { location.hash = h; }, ROUTES[name]); await page.waitForTimeout(40); };
 const cloudData = () => JSON.parse(cloud.doc.data);
+// Tile → on-screen keypad → Zapisz (the phone flow).
 async function addIncome(page, amount) {
-  await tab(page, 'Pulpit');
-  await page.fill('#q-income_Adam', amount);
-  await page.locator('#q-income_Adam').press('Enter');
+  await page.evaluate(() => { location.hash = 'add'; });
+  await page.click('#add-type-income');
+  await page.click('#tile-income-Adam');
+  for (const c of amount) await page.click(`#entry-sheet .key[data-key="${c}"]`);
+  await page.click('#sheet-save');
+  await page.waitForSelector('#entry-sheet', { state: 'detached' });
 }
 const waitStatus = (page, re) => page.waitForFunction((src) => new RegExp(src).test(document.getElementById('save-status')?.textContent || ''), re.source, { timeout: 8000 });
 
@@ -124,7 +130,9 @@ writeConfig({ firebase: FB, allowedEmails: ['adam@gmail.com', 'ada@gmail.com'], 
 const A = await device('adam@gmail.com');
 const B = await device('Ada@Gmail.com');
 
-await step('Wersja online startuje bez logowania i działa lokalnie', async () => {
+await step('Wersja online startuje bez logowania: na ekranie startowym prosi o zalogowanie, a wpisy działają lokalnie', async () => {
+  await A.page.goto(`${BASE}#add`);
+  await A.page.waitForSelector('#login-btn');
   await A.page.goto(`${BASE}#data`);
   await A.page.waitForSelector('#cloud-signin');
   await waitStatus(A.page, /Nie zalogowano/);
@@ -158,6 +166,21 @@ await step('Wpis na jednym urządzeniu pojawia się na drugim', async () => {
   await A.page.waitForFunction(() => Number(document.querySelector('#kpi-month-income .kpi__value')?.dataset.cents) === 125000, null, { timeout: 8000 });
 });
 
+await step('Autor wpisu synchronizuje się: drugi telefon widzi, kto dodał', async () => {
+  await B.page.evaluate(() => { location.hash = 'add'; });
+  await B.page.waitForSelector('#recent-list .recent__row');
+  assert.match(await B.page.locator('#recent-list .recent__row').first().textContent(), /Adam/);
+});
+
+await step('Zalogowanie zostaje po odświeżeniu strony: bez ponownego logowania', async () => {
+  await A.page.reload();
+  await A.page.evaluate(() => { location.hash = 'add'; });
+  await A.page.waitForSelector('.tile');
+  await waitStatus(A.page, /Zsynchronizowano/);
+  assert.equal(await A.page.locator('#login-banner').count(), 0, 'brak prośby o logowanie');
+  assert.equal(await A.page.locator('#cloud-signin').count(), 0);
+});
+
 await step('Offline: wpisy zostają, status „Offline”, po powrocie internetu wysyłają się same', async () => {
   await A.context.setOffline(true);
   await addIncome(A.page, '10');
@@ -167,6 +190,8 @@ await step('Offline: wpisy zostają, status „Offline”, po powrocie internetu
   await A.context.setOffline(false);
   await A.page.evaluate(() => window.dispatchEvent(new Event('online')));
   await waitStatus(A.page, /Zsynchronizowano/);
+  await tab(A.page, 'Pulpit');
+  await tab(B.page, 'Pulpit');
   await B.page.waitForFunction(() => Number(document.querySelector('#kpi-month-income .kpi__value')?.dataset.cents) === 128000, null, { timeout: 8000 });
   assert.equal(Number(await A.page.locator('#kpi-month-income .kpi__value').getAttribute('data-cents')), 128000);
   assert.equal(cloudData().transactions.length, 4);
@@ -240,6 +265,7 @@ await step('Nieuzupełniony config.js: aplikacja działa, jest jasna informacja 
   await page.waitForSelector('#cloud-setup');
   assert.ok((await page.locator('#cloud-setup + ul li').count()) >= 3);
   await addIncome(page, '5');
+  await tab(page, 'Pulpit');
   await page.waitForFunction(() => Number(document.querySelector('#kpi-month-income .kpi__value')?.dataset.cents) === 500);
   await context.close();
 });
@@ -269,6 +295,7 @@ await step('PWA: manifest, service worker i otwarcie bez internetu', async () =>
   await page.reload();
   await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
   await addIncome(page, '7');
+  await tab(page, 'Pulpit');
   await context.setOffline(true);
   await page.reload();
   await page.waitForSelector('#total-now');

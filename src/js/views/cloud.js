@@ -3,7 +3,7 @@ import { cloud, cloudActions, cloudStatusText } from '../cloud/cloud.js';
 import { buildRules, isValidEmail } from '../cloud/config.js';
 import { section } from './common.js';
 
-// "Chmura" section of the "Plik i kopie" tab (online version only).
+// "Chmura" section of the "Chmura i kopie zapasowe" page (online version only).
 
 const TIME = new Intl.DateTimeFormat('pl-PL', { hour: '2-digit', minute: '2-digit' });
 

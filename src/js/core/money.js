@@ -64,6 +64,14 @@ export function formatMoney(cents, currency = 'zł') {
   return `${grouped} ${currency}`;
 }
 
+/** Compact amount for small tiles: whole złoty ("1 235 zł"). */
+export function formatShort(cents) {
+  if (cents === null || cents === undefined || !Number.isFinite(cents)) return '—';
+  const zl = Math.round(Math.abs(cents) / 100);
+  const grouped = String(zl).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+  return `${cents < 0 ? '−' : ''}${grouped} zł`;
+}
+
 /** Value for <input> fields: "1234,56" or "" for null. */
 export function centsToInput(cents) {
   if (cents === null || cents === undefined) return '';

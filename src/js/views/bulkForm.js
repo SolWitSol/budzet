@@ -5,6 +5,7 @@ import { PEOPLE } from '../core/model.js';
 import { monthStats } from '../core/calc.js';
 import { buildBulkTransactions, pendingDelta } from '../core/bulk.js';
 import { update, getState } from '../store.js';
+import { getPref } from '../prefs.js';
 import { activeAccounts, activeCategories } from './common.js';
 
 // Quick entry: every income source, category and account has its own amount field, all visible at once.
@@ -73,7 +74,7 @@ export function bulkForm() {
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     const { txs, errors } = buildBulkTransactions(getState(), {
-      date: dateInput.value, note: noteInput.value.trim(),
+      date: dateInput.value, note: noteInput.value.trim(), by: getPref('me'),
       rows: rows.map((r) => ({ key: r.key, kind: r.kind, target: r.target, text: r.input.value })),
     });
     dateErr.textContent = errors.date || '';

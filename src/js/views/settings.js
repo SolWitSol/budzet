@@ -1,0 +1,43 @@
+import { h, toast, confirmDialog } from '../ui/dom.js';
+import { formatMoney } from '../core/money.js';
+import { PEOPLE } from '../core/model.js';
+import { describeRecurring } from '../core/recurring.js';
+import { buildReminderIcs, REMINDER_DAY } from '../core/reminder.js';
+import { update } from '../store.js';
+import { getPref, setPref, applyTheme } from '../prefs.js';
+import { section, chipGroup } from './common.js';
+
+function downloadReminder() {
+  const blob = new Blob([buildReminderIcs()], { type: 'text/calendar;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = h('a', { href: url, download: 'budzet-przypomnienie.ics' });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function renderSettings({ state, rerender }) {
+  const me = getPref('me');
+  const theme = getPref('theme', 'dark');
+  return h('div', { class: 'stack' },
+    section('Ten telefon',
+      h('p', { class: 'muted' }, 'Wybór dotyczy tylko tego urządzenia. Wpisy dodane stąd będą podpisane tym imieniem.'),
+      chipGroup({ legend: 'Kto z niego korzysta', id: 'set-me', name: 'set-me', value: me, options: PEOPLE.map((p) => [p, p]), onchange: (v) => { setPref('me', v); toast(`Wpisy będą podpisane: ${v}.`, 'success'); rerender(); } }),
+      chipGroup({ legend: 'Wygląd', id: 'set-theme', name: 'set-theme', value: theme, options: [['dark', 'Ciemny'], ['light', 'Jasny']], onchange: (v) => { setPref('theme', v); applyTheme(v); rerender(); } })),
+    section('Powtarzane co miesiąc',
+      h('p', { class: 'muted' }, 'Dodajesz je przy wpisie przyciskiem „Co miesiąc”. Aplikacja sama doda taki wpis w wybranym dniu każdego miesiąca (przy najbliższym otwarciu, jeśli telefon był wyłączony).'),
+      state.recurring.length
+        ? h('ul', { class: 'rec-list', id: 'recurring-list' }, state.recurring.map((r) => h('li', { class: `rec-row${r.active ? '' : ' is-paused'}`, 'data-id': r.id },
+          h('div', { class: 'rec-row__main' }, h('strong', {}, describeRecurring(state, r)), h('span', { class: 'muted' }, `${formatMoney(r.amount)} · ${r.day}. dnia miesiąca${r.active ? '' : ' · wstrzymane'}`)),
+          h('button', { type: 'button', class: 'btn btn--small', onclick: () => update((s) => { const x = s.recurring.find((y) => y.id === r.id); x.active = !x.active; }) }, r.active ? 'Wstrzymaj' : 'Wznów'),
+          h('button', { type: 'button', class: 'btn btn--small btn--danger-ghost', onclick: async () => {
+            if (!(await confirmDialog(`Przestać powtarzać „${describeRecurring(state, r)}”? Dotychczasowe wpisy zostają.`, 'Przestań'))) return;
+            update((s) => { s.recurring = s.recurring.filter((y) => y.id !== r.id); });
+          } }, 'Usuń'))))
+        : h('p', { class: 'muted', id: 'recurring-empty' }, 'Nic nie jest jeszcze powtarzane.')),
+    section('Przypomnienie',
+      h('p', {}, `Od ${REMINDER_DAY}. dnia miesiąca na ekranie startowym pojawia się przypomnienie o uzupełnieniu przychodów, dopóki nie dodacie przychodu za dany miesiąc.`),
+      h('p', { class: 'muted' }, `Strona internetowa bez własnego serwera nie może wiarygodnie wysyłać powiadomień, gdy aplikacja jest zamknięta. Jeśli chcecie sygnał z telefonu, pobierzcie wydarzenie do kalendarza: powtarza się co miesiąc ${REMINDER_DAY}. o 9:00 i przypomina nawet przy zamkniętej aplikacji (otwórzcie pobrany plik, a kalendarz zapyta o dodanie).`),
+      h('div', { class: 'form-actions' }, h('button', { type: 'button', class: 'btn', id: 'download-ics', onclick: downloadReminder }, '📅 Pobierz przypomnienie do kalendarza'))));
+}

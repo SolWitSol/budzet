@@ -18,7 +18,7 @@ Firefox/Safari nie pozwalają stronie zapisywać plików – wtedy dane są w pr
   Build **nie nadpisuje** `docs/config.js` (jedyny plik z ustawieniami Firebase).
 - Po zmianie kodu: `node build.mjs`, commit razem z `docs/` – GitHub Pages publikuje folder `docs/` z gałęzi `main`.
 - Testy logiki: `npm test` (node:test, bez zależności).
-- Testy w przeglądarce: `node tests/e2e.mjs` (wersja lokalna) i `node tests/e2e-web.mjs` (wersja online: logowanie, synchronizacja dwóch urządzeń, offline, PWA; Firebase podmieniony na atrapę). Wymagają Playwright + Chrome; NBP jest mockowane.
+- Testy w przeglądarce: `node tests/e2e.mjs` (wersja lokalna, szerokie ekrany), `node tests/e2e-mobile.mjs` (telefon 360 px: kafelki, klawiatura, limity, powtarzanie, motywy, przypomnienie) i `node tests/e2e-web.mjs` (wersja online: logowanie, synchronizacja dwóch urządzeń, offline, PWA; Firebase podmieniony na atrapę). Wymagają Playwright + Chrome; NBP jest mockowane.
 - Lint: `eslint .`
 - Brak sekretów. Konfiguracja Firebase w `docs/config.js` jest publiczna z założenia; dostęp chronią reguły Firestore (`docs/firestore.rules` lub generator w aplikacji).
 - Połączenia sieciowe: `https://api.nbp.pl` (kursy), w wersji online także Firebase (`www.gstatic.com`, `*.googleapis.com`, `*.firebaseapp.com`).

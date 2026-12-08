@@ -42,12 +42,13 @@ function repairReferences(result, ...sources) {
 export function mergeStates(base, local, remote) {
   if (!remote) return local;
   if (!local) return remote;
-  const b = base || { accounts: [], categories: [], transactions: [], snapshots: [], fx: {}, settings: {} };
+  const b = base || { accounts: [], categories: [], transactions: [], recurring: [], snapshots: [], fx: {}, settings: {} };
   const result = {
     ...remote,
     accounts: mergeList(b.accounts, local.accounts, remote.accounts, 'id'),
     categories: mergeList(b.categories, local.categories, remote.categories, 'id'),
     transactions: mergeList(b.transactions, local.transactions, remote.transactions, 'id'),
+    recurring: mergeList(b.recurring, local.recurring, remote.recurring, 'id'),
     snapshots: mergeList(b.snapshots, local.snapshots, remote.snapshots, 'month').sort((x, y) => x.month.localeCompare(y.month)),
     fx: {},
     settings: !same(b.settings, local.settings) ? local.settings : remote.settings,

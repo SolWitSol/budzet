@@ -1,7 +1,7 @@
 import { h } from '../ui/dom.js';
 import { formatMoney } from '../core/money.js';
 import { accountStatus } from '../core/calc.js';
-import { LOCATIONS } from '../core/model.js';
+import { LOCATIONS, PALETTE } from '../core/model.js';
 
 export const STATUS_LABEL = { negative: 'Na minusie', low: 'Kończą się środki', ok: 'OK' };
 export const STATUS_ICON = { negative: '⛔', low: '⚠', ok: '✓' };
@@ -28,15 +28,29 @@ export function kpi(label, cents, { hint, tone, big = false, id, kind } = {}) {
     hint ? h('span', { class: 'kpi__hint' }, hint) : null);
 }
 
+/** Row of color swatches (radio buttons) – every account and category can have its own color. */
+export function colorPicker({ name = 'color', value, id = 'color' }) {
+  return h('fieldset', { class: 'swatches', id },
+    h('legend', {}, 'Kolor'),
+    h('div', { class: 'swatches__list' }, PALETTE.map((c, i) => h('label', { class: 'swatch', style: `--sw:${c}`, title: c },
+      h('input', { type: 'radio', name, value: c, checked: c.toLowerCase() === String(value).toLowerCase() || (!value && i === 0), 'aria-label': `Kolor ${i + 1}` }),
+      h('span', { class: 'swatch__dot' })))));
+}
+
+/** Thin progress bar in a given color (width = fraction 0..1). */
+export function miniBar(fraction, color, level = 'ok') {
+  return h('span', { class: `minibar minibar--${level}`, 'aria-hidden': 'true', style: `--bar:${color}` }, h('i', { style: `width:${Math.round(Math.min(1, Math.max(0, fraction)) * 100)}%` }));
+}
+
 /** Card with balance and a colored warning. `used` = account has history; an unused empty account is not a warning. */
-export function accountCard(account, balance, used = true) {
+export function accountCard(account, balance, used = true, fill = null) {
   const status = !used && balance === 0 ? 'empty' : accountStatus(balance, account.threshold);
-  return h('article', { class: `acc-card acc-card--${status}`, 'data-account': account.id },
-    h('span', { class: 'acc-card__dot', style: `background:${account.color};color:${account.color}`, 'aria-hidden': 'true' }),
+  return h('article', { class: `acc-card acc-card--${status}`, 'data-account': account.id, title: LOCATIONS[account.location], style: `--ac:${account.color}` },
+    h('span', { class: 'acc-card__dot', 'aria-hidden': 'true' }),
     h('h3', { class: 'acc-card__name' }, account.name),
+    status === 'low' || status === 'negative' ? h('span', { class: `badge badge--${status} acc-card__badge`, title: STATUS_LABEL[status] }, STATUS_ICON[status]) : null,
     h('span', { class: 'acc-card__balance', 'data-cents': balance }, formatMoney(balance)),
-    h('p', { class: 'acc-card__where' }, LOCATIONS[account.location]),
-    status === 'low' || status === 'negative' ? h('span', { class: `badge badge--${status} acc-card__badge` }, `${STATUS_ICON[status]} ${STATUS_LABEL[status]}`) : null);
+    fill ? miniBar(fill.fraction, account.color, status === 'negative' ? 'bad' : status === 'low' ? 'warn' : 'ok') : null);
 }
 
 export const activeAccounts = (state) => state.accounts.filter((a) => !a.archived);

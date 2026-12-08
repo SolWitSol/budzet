@@ -60,14 +60,31 @@ function select(options, value, attrs = {}) {
 }
 
 let toastTimer = null;
-/** Short status message in a polite live region. */
-function toast(message, kind = 'info') {
+/** Short status message in a polite live region. `action` = { label, onclick } adds a button (e.g. "Cofnij"). */
+function toast(message, kind = 'info', action = null) {
   const el = document.getElementById('toast');
   if (!el) return;
-  el.textContent = message;
+  el.replaceChildren(...[h('span', {}, message), action ? h('button', { type: 'button', class: 'toast__action', onclick: () => { el.classList.remove('is-visible'); action.onclick(); } }, action.label) : null].filter(Boolean));
   el.className = `toast toast--${kind} is-visible`;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('is-visible'), 4000);
+  toastTimer = setTimeout(() => el.classList.remove('is-visible'), action ? 7000 : 4000);
+}
+
+/**
+ * Modal window. `build(close)` returns the content. `sheet: true` = slides up from the bottom on phones.
+ * Closes with Esc, the ✕ button or a click on the backdrop. Returns close().
+ */
+function openDialog({ title, build, sheet = false, id = null, onClose = null }) {
+  const dlg = h('dialog', { class: `dialog${sheet ? ' dialog--sheet' : ''}`, id, 'aria-label': title });
+  const close = () => { if (dlg.open) dlg.close(); };
+  dlg.append(
+    h('div', { class: 'dialog__head' }, h('h2', { class: 'dialog__title' }, title), h('button', { type: 'button', class: 'btn btn--icon dialog__close', 'aria-label': 'Zamknij', onclick: close }, '✕')),
+    h('div', { class: 'dialog__body' }, build(close)));
+  dlg.addEventListener('click', (e) => { if (e.target === dlg) close(); });
+  dlg.addEventListener('close', () => { dlg.remove(); if (onClose) onClose(); });
+  document.body.append(dlg);
+  dlg.showModal();
+  return close;
 }
 
 /** Native confirm dialog replacement built on <dialog>, resolves to true/false. */
@@ -89,7 +106,7 @@ function confirmDialog(message, confirmLabel = 'Usuń') {
   });
 }
 
-return { esc, h, clear, field, select, toast, confirmDialog };
+return { esc, h, clear, field, select, toast, openDialog, confirmDialog };
 })();
 
 // ---- ui/charts.js ----
@@ -361,20 +378,26 @@ const DEFAULT_ACCOUNTS = [
 ];
 
 const DEFAULT_CATEGORIES = [
-  ['cat_loan_adam', 'Rata Adam', true],
-  ['cat_loan_ada', 'Rata Ada', true],
-  ['cat_loan_medlinker', 'Rata Medlinker', true],
-  ['cat_loan_dacia', 'Rata Dacia', true],
-  ['cat_power', 'Prąd', false],
-  ['cat_rent', 'Czynsz', false],
-  ['cat_zus', 'ZUS', false],
-  ['cat_accounting', 'Księgowość', false],
-  ['cat_play', 'PLAY', false],
-  ['cat_overpay', 'Nadpłata', false],
-  ['cat_outside', 'Poza budżetem', false],
+  ['cat_loan_adam', 'Rata Adam', true, '#f43f5e'],
+  ['cat_loan_ada', 'Rata Ada', true, '#fb7185'],
+  ['cat_loan_medlinker', 'Rata Medlinker', true, '#e879f9'],
+  ['cat_loan_dacia', 'Rata Dacia', true, '#c084fc'],
+  ['cat_power', 'Prąd', false, '#fde047'],
+  ['cat_rent', 'Czynsz', false, '#38bdf8'],
+  ['cat_zus', 'ZUS', false, '#818cf8'],
+  ['cat_accounting', 'Księgowość', false, '#5eead4'],
+  ['cat_play', 'PLAY', false, '#a3e635'],
+  ['cat_overpay', 'Nadpłata', false, '#fdba74'],
+  ['cat_outside', 'Poza budżetem', false, '#94a3b8'],
 ];
 
-const ACCOUNT_COLORS = ['#22d3ee', '#fb923c', '#2dd4bf', '#facc15', '#f472b6', '#60a5fa', '#a78bfa', '#e879f9'];
+/** Colors offered for accounts and categories (bright enough on both the dark and the light theme). */
+const PALETTE = [
+  '#22d3ee', '#38bdf8', '#60a5fa', '#818cf8', '#a78bfa', '#c084fc', '#e879f9', '#f472b6',
+  '#fb7185', '#f43f5e', '#fb923c', '#fdba74', '#facc15', '#a3e635', '#2dd4bf', '#94a3b8',
+];
+const ACCOUNT_COLORS = PALETTE;
+const HEX_RE = /^#[0-9a-f]{6}$/i;
 
 function createDefaultState() {
   return {
@@ -383,8 +406,9 @@ function createDefaultState() {
     accounts: DEFAULT_ACCOUNTS.map(([id, name, location, color]) => ({
       id, name, location, color, opening: 0, threshold: DEFAULT_THRESHOLD, archived: false,
     })),
-    categories: DEFAULT_CATEGORIES.map(([id, name, loan]) => ({ id, name, loan, archived: false })),
+    categories: DEFAULT_CATEGORIES.map(([id, name, loan, color]) => ({ id, name, loan, color, limit: 0, archived: false })),
     transactions: [],
+    recurring: [],
     snapshots: [],
     fx: {
       USD: { mode: 'auto', manual: null, fetched: null, fetchedDate: null },
@@ -411,6 +435,7 @@ function validateTransaction(tx, state) {
   if (!Object.hasOwn(TX_TYPES, tx.type) && tx.type !== SET_BALANCE) return 'Wybierz rodzaj wpisu.';
   if (!isValidDate(tx.date)) return 'Podaj prawidłową datę.';
   if (typeof tx.note !== 'string' || tx.note.length > 200) return 'Opis może mieć maks. 200 znaków.';
+  if (tx.by !== undefined && tx.by !== null && !PEOPLE.includes(tx.by)) return 'Nieprawidłowa osoba.';
   const accountIds = new Set(state.accounts.map((a) => a.id));
   if (tx.type === SET_BALANCE) {
     if (!isInt(tx.amount) || Math.abs(tx.amount) > 1e13) return 'Saldo jest nieprawidłowe.';
@@ -443,6 +468,8 @@ function validateTransaction(tx, state) {
 /** Keeps only the fields relevant for the transaction type, so stale ids never leak into calculations. */
 function cleanTransaction(tx) {
   const base = { id: tx.id, type: tx.type, date: tx.date, amount: tx.amount, note: (tx.note || '').trim() };
+  if (PEOPLE.includes(tx.by)) base.by = tx.by; // who added the entry
+  if (isInt(tx.at) && tx.at > 0) base.at = tx.at; // when (ms since 1970), for the "latest entries" list
   if (tx.type === 'income') return { ...base, person: tx.person };
   if (tx.type === 'deposit' || tx.type === 'spend' || tx.type === SET_BALANCE) return { ...base, accountId: tx.accountId };
   if (tx.type === 'expense') return { ...base, categoryId: tx.categoryId };
@@ -472,7 +499,11 @@ function normalizeState(input) {
   if (!Array.isArray(input.categories)) fail('Brak listy kategorii.');
   s.categories = input.categories.map((c, i) => {
     if (!c || !isNonEmptyString(c.id) || !isNonEmptyString(c.name)) fail(`Kategoria #${i + 1} jest nieprawidłowa.`);
-    return { id: c.id, name: c.name.trim(), loan: c.loan === true, archived: c.archived === true };
+    return {
+      id: c.id, name: c.name.trim(), loan: c.loan === true, archived: c.archived === true,
+      color: typeof c.color === 'string' && HEX_RE.test(c.color) ? c.color : PALETTE[(i + 3) % PALETTE.length],
+      limit: isInt(c.limit) && c.limit > 0 ? c.limit : 0, // monthly limit in grosze, 0 = none
+    };
   });
   const ids = [...s.accounts.map((a) => a.id), ...s.categories.map((c) => c.id)];
   if (new Set(ids).size !== ids.length) fail('Zduplikowane identyfikatory kont lub kategorii.');
@@ -487,6 +518,8 @@ function normalizeState(input) {
     if (err) fail(`Wpis #${i + 1} (${String(tx.date)}): ${err}`);
     return cleanTransaction(tx);
   });
+
+  s.recurring = normalizeRecurring(input.recurring, s);
 
   if (!Array.isArray(input.snapshots)) fail('Brak listy sald.');
   const months = new Set();
@@ -518,6 +551,25 @@ function normalizeState(input) {
   }
   s.savedAt = typeof input.savedAt === 'string' ? input.savedAt : null;
   return s;
+}
+
+/** Standing monthly entries. Broken items are dropped instead of failing the whole file. */
+function normalizeRecurring(list, state) {
+  if (!Array.isArray(list)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const r of list) {
+    if (!r || !isNonEmptyString(r.id, 100) || seen.has(r.id)) continue;
+    const tx = { id: 'x', date: '2000-01-01', note: r.note || '', ...r, type: r.type };
+    if (!['expense', 'spend', 'deposit', 'income'].includes(r.type) || validateTransaction(tx, state)) continue;
+    if (!isInt(r.day) || r.day < 1 || r.day > 28 || !isValidMonth(r.lastMonth)) continue;
+    seen.add(r.id);
+    const clean = cleanTransaction({ ...tx, date: '2000-01-01' });
+    delete clean.date;
+    delete clean.at;
+    out.push({ ...clean, id: r.id, day: r.day, lastMonth: r.lastMonth, active: r.active !== false });
+  }
+  return out;
 }
 
 // ---------- accounts & categories ----------
@@ -559,12 +611,134 @@ function canDeleteCategory(state, categoryId) {
   return categoryUsage(state, categoryId) === 0;
 }
 
-function nextAccountColor(state) {
-  const used = new Set(state.accounts.map((a) => a.color));
-  return ACCOUNT_COLORS.find((c) => !used.has(c)) || ACCOUNT_COLORS[state.accounts.length % ACCOUNT_COLORS.length];
+/** First palette color not used by any account or category yet (so every item stands out). */
+function nextColor(state) {
+  const used = new Set([...state.accounts, ...state.categories].map((x) => x.color));
+  return PALETTE.find((c) => !used.has(c)) || PALETTE[(state.accounts.length + state.categories.length) % PALETTE.length];
+}
+const nextAccountColor = nextColor;
+
+return { SCHEMA_VERSION, LOCATIONS, TX_TYPES, SET_BALANCE, SET_BALANCE_LABEL, PEOPLE, CURRENCIES, SNAPSHOT_FIELDS, DEFAULT_THRESHOLD, newId, PALETTE, ACCOUNT_COLORS, createDefaultState, validateTransaction, cleanTransaction, normalizeState, validateAccountInput, validateCategoryInput, accountUsage, categoryUsage, canDeleteAccount, canDeleteCategory, nextColor, nextAccountColor };
+})();
+
+// ---- core/recurring.js ----
+__modules['core/recurring.js'] = (() => {
+const { monthKey, addMonths } = __modules['core/dates.js'];
+const { validateTransaction, cleanTransaction } = __modules['core/model.js'];
+// Standing monthly entries ("powtarzaj co miesiąc"). A recurring item is created together with its first entry;
+// afterwards the app adds one entry per month on the chosen day (1–28). The entry id is derived from the item
+// and the month, so two phones creating the same entry produce one entry after syncing.
+
+const MAX_CATCH_UP = 12;
+
+const recurringTxId = (recurringId, month) => `${recurringId}@${month}`;
+
+/** Recurring item that repeats `tx` every month (the first entry, dated `tx.date`, is already saved). */
+function makeRecurring(tx, id) {
+  const { id: _txId, date, at: _at, ...rest } = cleanTransaction(tx);
+  return { ...rest, id, day: Math.min(28, Number(date.slice(8, 10))), lastMonth: monthKey(date), active: true };
 }
 
-return { SCHEMA_VERSION, LOCATIONS, TX_TYPES, SET_BALANCE, SET_BALANCE_LABEL, PEOPLE, CURRENCIES, SNAPSHOT_FIELDS, DEFAULT_THRESHOLD, newId, ACCOUNT_COLORS, createDefaultState, validateTransaction, cleanTransaction, normalizeState, validateAccountInput, validateCategoryInput, accountUsage, categoryUsage, canDeleteAccount, canDeleteCategory, nextAccountColor };
+/** Entries that should exist by `today` but were not created yet, plus the items to advance. */
+function dueRecurring(state, today, nowMs = Date.now()) {
+  const thisMonth = monthKey(today);
+  const day = Number(today.slice(8, 10));
+  const existing = new Set(state.transactions.map((t) => t.id));
+  const txs = [];
+  const advance = new Map(); // recurring id -> { lastMonth, active }
+  for (const r of state.recurring) {
+    if (!r.active) continue;
+    let last = r.lastMonth;
+    let active = true;
+    for (let i = 0; i < MAX_CATCH_UP; i += 1) {
+      const next = addMonths(last, 1);
+      if (next > thisMonth || (next === thisMonth && r.day > day)) break;
+      last = next;
+      const date = `${next}-${String(r.day).padStart(2, '0')}`;
+      const { id: _id, day: _d, lastMonth: _l, active: _a, ...fields } = r;
+      const tx = cleanTransaction({ ...fields, id: recurringTxId(r.id, next), date, at: nowMs });
+      if (validateTransaction(tx, state)) { active = false; break; } // account/category was removed
+      if (!existing.has(tx.id)) txs.push(tx);
+    }
+    // Skipped far-behind months: jump to the latest month so catch-up never floods the list.
+    if (last !== r.lastMonth || !active) advance.set(r.id, { lastMonth: last, active });
+  }
+  return { txs, advance };
+}
+
+/** Applies `dueRecurring` to a state draft. Returns how many entries were added. */
+function applyRecurring(state, today, nowMs = Date.now()) {
+  const { txs, advance } = dueRecurring(state, today, nowMs);
+  state.transactions.push(...txs);
+  for (const r of state.recurring) {
+    const a = advance.get(r.id);
+    if (a) Object.assign(r, a);
+  }
+  return txs.length;
+}
+
+function describeRecurring(state, r) {
+  const name = (list, id) => state[list].find((x) => x.id === id)?.name ?? '?';
+  if (r.type === 'expense') return name('categories', r.categoryId);
+  if (r.type === 'income') return `Przychód ${r.person}`;
+  return `${r.type === 'deposit' ? 'Wpłata → ' : ''}${name('accounts', r.accountId)}`;
+}
+
+return { recurringTxId, makeRecurring, dueRecurring, applyRecurring, describeRecurring };
+})();
+
+// ---- ui/icons.js ----
+__modules['ui/icons.js'] = (() => {
+const { h } = __modules['ui/dom.js'];
+// Small line icons for the bottom menu (our own static markup, no user text inside).
+const PATHS = {
+  add: '<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',
+  accounts: '<path d="M4 7h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M4 7l11-3v3"/><circle cx="16" cy="13.5" r="1.2"/>',
+  stats: '<path d="M5 20V10M12 20V4M19 20v-7"/>',
+  sheet: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 10h16M4 15h16M10 4v16"/>',
+  more: '<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>',
+};
+
+function icon(name) {
+  return h('span', { class: 'icon', 'aria-hidden': 'true', html: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${PATHS[name] || ''}</svg>` });
+}
+
+return { icon };
+})();
+
+// ---- prefs.js ----
+__modules['prefs.js'] = (() => {
+// Settings that belong to this device only (not synced): who uses this phone, theme, dismissed reminder.
+
+const KEY = 'budzet-domowy:prefs';
+
+function read() {
+  try {
+    const v = JSON.parse(localStorage.getItem(KEY) || '{}');
+    return v && typeof v === 'object' ? v : {};
+  } catch { return {}; }
+}
+
+function getPref(name, fallback = null) {
+  return read()[name] ?? fallback;
+}
+
+function setPref(name, value) {
+  try {
+    localStorage.setItem(KEY, JSON.stringify({ ...read(), [name]: value }));
+  } catch { /* storage full or blocked: preference is simply not remembered */ }
+}
+
+const THEMES = ['dark', 'light'];
+
+function applyTheme(theme = getPref('theme', 'dark')) {
+  const t = THEMES.includes(theme) ? theme : 'dark';
+  document.documentElement.dataset.theme = t;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', t === 'light' ? '#f3f6fc' : '#070b1d');
+  return t;
+}
+
+return { getPref, setPref, THEMES, applyTheme };
 })();
 
 // ---- storage.js ----
@@ -928,6 +1102,14 @@ function formatMoney(cents, currency = 'zł') {
   return `${grouped} ${currency}`;
 }
 
+/** Compact amount for small tiles: whole złoty ("1 235 zł"). */
+function formatShort(cents) {
+  if (cents === null || cents === undefined || !Number.isFinite(cents)) return '—';
+  const zl = Math.round(Math.abs(cents) / 100);
+  const grouped = String(zl).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+  return `${cents < 0 ? '−' : ''}${grouped} zł`;
+}
+
 /** Value for <input> fields: "1234,56" or "" for null. */
 function centsToInput(cents) {
   if (cents === null || cents === undefined) return '';
@@ -946,13 +1128,13 @@ function formatPercent(ratio, digits = 0) {
   return `${(ratio * 100).toFixed(digits).replace('.', ',')}%`;
 }
 
-return { parseAmount, parseRate, convertCents, sumCents, formatMoney, centsToInput, formatRate, formatPercent };
+return { parseAmount, parseRate, convertCents, sumCents, formatMoney, formatShort, centsToInput, formatRate, formatPercent };
 })();
 
 // ---- core/calc.js ----
 __modules['core/calc.js'] = (() => {
 const { convertCents } = __modules['core/money.js'];
-const { lastDayOfMonth, monthKey, monthsOfYear } = __modules['core/dates.js'];
+const { lastDayOfMonth, monthKey, monthsOfYear, addDays } = __modules['core/dates.js'];
 const { SNAPSHOT_FIELDS, SET_BALANCE } = __modules['core/model.js'];
 const { effectiveRate } = __modules['core/fx.js'];
 /** Balance of every virtual account after all transactions dated on or before `uptoDate` (null = all). */
@@ -1135,7 +1317,42 @@ function availableYears(state, currentYear) {
   return [...years].sort((a, b) => b - a);
 }
 
-return { accountBalances, balanceSettingOn, accountStatus, monthStats, resolveSnapshot, position, yearStats, availableYears };
+/**
+ * How full an account is: current balance as a share of what was available this month
+ * (balance at the start of the month + deposits + transfers in). Used for the small bars.
+ */
+function accountFill(state, account, today) {
+  const key = monthKey(today);
+  const monthStart = `${key}-01`;
+  const balance = accountBalances(state, today).get(account.id) ?? 0;
+  const before = accountBalances(state, addDays(monthStart, -1)).get(account.id) ?? 0;
+  let available = Math.max(before, 0);
+  for (const t of state.transactions) {
+    if (t.date < monthStart || t.date > today) continue;
+    if (t.type === 'deposit' && t.accountId === account.id) available += t.amount;
+    else if (t.type === 'transfer' && t.toAccountId === account.id) available += t.amount;
+  }
+  available = Math.max(available, balance, 1);
+  return { balance, available, fraction: Math.min(1, Math.max(0, balance / available)) };
+}
+
+/** Monthly category limit: share used and level ('ok' < 80%, 'warn' from 80%, 'over' above the limit). */
+function limitStatus(spent, limit) {
+  if (!limit || limit <= 0) return { level: 'none', fraction: 0, left: null };
+  const fraction = spent / limit;
+  const level = spent > limit ? 'over' : fraction >= 0.8 ? 'warn' : 'ok';
+  return { level, fraction: Math.min(1, fraction), left: limit - spent };
+}
+
+/** The `count` most recently added entries (not balance settings), newest first; `by` limits them to one person's. */
+function recentEntries(state, { count = 3, by = null } = {}) {
+  return state.transactions
+    .filter((t) => t.type !== SET_BALANCE && (!by || t.by === by))
+    .sort((a, b) => (b.at || 0) - (a.at || 0) || b.date.localeCompare(a.date) || b.id.localeCompare(a.id))
+    .slice(0, count);
+}
+
+return { accountBalances, balanceSettingOn, accountStatus, monthStats, resolveSnapshot, position, yearStats, availableYears, accountFill, limitStatus, recentEntries };
 })();
 
 // ---- views/common.js ----
@@ -1143,7 +1360,7 @@ __modules['views/common.js'] = (() => {
 const { h } = __modules['ui/dom.js'];
 const { formatMoney } = __modules['core/money.js'];
 const { accountStatus } = __modules['core/calc.js'];
-const { LOCATIONS } = __modules['core/model.js'];
+const { LOCATIONS, PALETTE } = __modules['core/model.js'];
 const STATUS_LABEL = { negative: 'Na minusie', low: 'Kończą się środki', ok: 'OK' };
 const STATUS_ICON = { negative: '⛔', low: '⚠', ok: '✓' };
 
@@ -1169,15 +1386,29 @@ function kpi(label, cents, { hint, tone, big = false, id, kind } = {}) {
     hint ? h('span', { class: 'kpi__hint' }, hint) : null);
 }
 
+/** Row of color swatches (radio buttons) – every account and category can have its own color. */
+function colorPicker({ name = 'color', value, id = 'color' }) {
+  return h('fieldset', { class: 'swatches', id },
+    h('legend', {}, 'Kolor'),
+    h('div', { class: 'swatches__list' }, PALETTE.map((c, i) => h('label', { class: 'swatch', style: `--sw:${c}`, title: c },
+      h('input', { type: 'radio', name, value: c, checked: c.toLowerCase() === String(value).toLowerCase() || (!value && i === 0), 'aria-label': `Kolor ${i + 1}` }),
+      h('span', { class: 'swatch__dot' })))));
+}
+
+/** Thin progress bar in a given color (width = fraction 0..1). */
+function miniBar(fraction, color, level = 'ok') {
+  return h('span', { class: `minibar minibar--${level}`, 'aria-hidden': 'true', style: `--bar:${color}` }, h('i', { style: `width:${Math.round(Math.min(1, Math.max(0, fraction)) * 100)}%` }));
+}
+
 /** Card with balance and a colored warning. `used` = account has history; an unused empty account is not a warning. */
-function accountCard(account, balance, used = true) {
+function accountCard(account, balance, used = true, fill = null) {
   const status = !used && balance === 0 ? 'empty' : accountStatus(balance, account.threshold);
-  return h('article', { class: `acc-card acc-card--${status}`, 'data-account': account.id },
-    h('span', { class: 'acc-card__dot', style: `background:${account.color};color:${account.color}`, 'aria-hidden': 'true' }),
+  return h('article', { class: `acc-card acc-card--${status}`, 'data-account': account.id, title: LOCATIONS[account.location], style: `--ac:${account.color}` },
+    h('span', { class: 'acc-card__dot', 'aria-hidden': 'true' }),
     h('h3', { class: 'acc-card__name' }, account.name),
+    status === 'low' || status === 'negative' ? h('span', { class: `badge badge--${status} acc-card__badge`, title: STATUS_LABEL[status] }, STATUS_ICON[status]) : null,
     h('span', { class: 'acc-card__balance', 'data-cents': balance }, formatMoney(balance)),
-    h('p', { class: 'acc-card__where' }, LOCATIONS[account.location]),
-    status === 'low' || status === 'negative' ? h('span', { class: `badge badge--${status} acc-card__badge` }, `${STATUS_ICON[status]} ${STATUS_LABEL[status]}`) : null);
+    fill ? miniBar(fill.fraction, account.color, status === 'negative' ? 'bad' : status === 'low' ? 'warn' : 'ok') : null);
 }
 
 const activeAccounts = (state) => state.accounts.filter((a) => !a.archived);
@@ -1198,252 +1429,7 @@ function chipGroup({ legend, id, name, options, value, onchange, error }) {
     h('p', { class: 'field__error', id: `${id}-err`, role: error ? 'alert' : null }, error || ''));
 }
 
-return { STATUS_LABEL, STATUS_ICON, section, kpi, accountCard, activeAccounts, activeCategories, emptyState, chipGroup };
-})();
-
-// ---- core/bulk.js ----
-__modules['core/bulk.js'] = (() => {
-const { parseAmount } = __modules['core/money.js'];
-const { isValidDate } = __modules['core/dates.js'];
-const { newId, cleanTransaction, validateTransaction, SET_BALANCE } = __modules['core/model.js'];
-/**
- * Turns the quick-entry form (one amount field per income source, category and account) into transactions.
- * rows: [{ key, kind: 'income'|'expense'|'deposit'|'spend', target, text }]. Empty fields are skipped.
- * Returns { txs, errors } where errors maps row key (or 'date') to a Polish message. Nothing is valid if errors exist.
- */
-function buildBulkTransactions(state, { date, note = '', rows }) {
-  const errors = {};
-  const txs = [];
-  if (!isValidDate(date)) errors.date = 'Podaj prawidłową datę.';
-  for (const row of rows) {
-    const parsed = parseAmount(row.text);
-    if (!parsed.ok) { errors[row.key] = parsed.error; continue; }
-    if (!parsed.value) continue; // empty or 0
-    const tx = cleanTransaction({
-      id: newId('tx'), type: row.kind, date, amount: parsed.value, note,
-      person: row.kind === 'income' ? row.target : undefined,
-      accountId: row.kind === 'deposit' || row.kind === 'spend' ? row.target : undefined,
-      categoryId: row.kind === 'expense' ? row.target : undefined,
-    });
-    if (!errors.date) {
-      const err = validateTransaction(tx, state);
-      if (err) { errors[row.key] = err; continue; }
-    }
-    txs.push(tx);
-  }
-  return { txs: Object.keys(errors).length ? [] : txs, errors };
-}
-
-/** Effect of the typed (not yet saved) amounts on the money left to distribute. */
-function pendingDelta(rows) {
-  let delta = 0;
-  for (const row of rows) {
-    const p = parseAmount(row.text);
-    if (!p.ok || !p.value) continue;
-    if (row.kind === 'income') delta += p.value;
-    else if (row.kind === 'expense' || row.kind === 'deposit') delta -= p.value;
-  }
-  return delta;
-}
-
-/**
- * Balance settings for many accounts at once. Empty fields leave the account alone;
- * an existing setting on the same day for that account is replaced (not duplicated).
- * Mutates `state` only when there are no errors. Returns { count, errors }.
- */
-function applyBalanceSettings(state, { date, rows }) {
-  const errors = {};
-  if (!isValidDate(date)) errors.date = 'Podaj prawidłową datę.';
-  const changes = [];
-  for (const row of rows) {
-    const parsed = parseAmount(row.text, { allowNegative: true });
-    if (!parsed.ok) { errors[row.accountId] = parsed.error; continue; }
-    if (parsed.value === null) continue;
-    if (!state.accounts.some((a) => a.id === row.accountId)) { errors[row.accountId] = 'Nieznane konto.'; continue; }
-    changes.push({ accountId: row.accountId, amount: parsed.value });
-  }
-  if (Object.keys(errors).length) return { count: 0, errors };
-  for (const c of changes) {
-    state.transactions = state.transactions.filter((t) => !(t.type === SET_BALANCE && t.accountId === c.accountId && t.date === date));
-    state.transactions.push({ id: newId('bal'), type: SET_BALANCE, date, amount: c.amount, note: '', accountId: c.accountId });
-  }
-  return { count: changes.length, errors };
-}
-
-/** Fresh start: removes all entries and bank balances, keeps accounts (opening 0), categories and rates. */
-function clearHistory(state) {
-  state.transactions = [];
-  state.snapshots = [];
-  for (const a of state.accounts) a.opening = 0;
-}
-
-return { buildBulkTransactions, pendingDelta, applyBalanceSettings, clearHistory };
-})();
-
-// ---- views/bulkForm.js ----
-__modules['views/bulkForm.js'] = (() => {
-const { h, toast } = __modules['ui/dom.js'];
-const { formatMoney } = __modules['core/money.js'];
-const { todayISO, isValidDate, monthKey, monthLabel } = __modules['core/dates.js'];
-const { PEOPLE } = __modules['core/model.js'];
-const { monthStats } = __modules['core/calc.js'];
-const { buildBulkTransactions, pendingDelta } = __modules['core/bulk.js'];
-const { update, getState } = __modules['store.js'];
-const { activeAccounts, activeCategories } = __modules['views/common.js'];
-// Quick entry: every income source, category and account has its own amount field, all visible at once.
-
-const safeId = (key) => `q-${key.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
-
-function bulkForm() {
-  const state = getState();
-  const groups = [
-    { title: 'Przychody', kind: 'income', items: PEOPLE.map((p) => ({ target: p, label: p })) },
-    { title: 'Wydatki stałe', kind: 'expense', items: activeCategories(state).map((c) => ({ target: c.id, label: c.name })) },
-    { title: 'Wpłaty na konta wirtualne', kind: 'deposit', items: activeAccounts(state).map((a) => ({ target: a.id, label: a.name, color: a.color })) },
-    { title: 'Wydatki z kont wirtualnych', kind: 'spend', items: activeAccounts(state).map((a) => ({ target: a.id, label: a.name, color: a.color })) },
-  ].filter((g) => g.items.length);
-
-  const rows = [];
-  const dateInput = h('input', { type: 'date', id: 'q-date', value: todayISO(), required: true, 'aria-describedby': 'q-date-err' });
-  const noteInput = h('input', { type: 'text', id: 'q-note', maxlength: 200, placeholder: 'np. wypłata, rachunki za grudzień' });
-  const dateErr = h('p', { class: 'field__error', id: 'q-date-err' });
-  const availEls = [];
-  const makeAvail = (id) => { const el = h('div', { class: 'avail', id, 'aria-live': 'polite' }); availEls.push(el); return el; };
-
-  function refreshAvail() {
-    const date = dateInput.value;
-    const entered = rows.map((r) => ({ kind: r.kind, text: r.input.value }));
-    for (const el of availEls) {
-      if (!isValidDate(date)) { el.replaceChildren(); continue; }
-      const key = monthKey(date);
-      const now = monthStats(getState(), key).toDistribute;
-      const after = now + pendingDelta(entered);
-      el.className = `avail${after < 0 ? ' avail--over' : ''}`;
-      el.replaceChildren(...[
-        h('span', {}, `Do rozdysponowania (${monthLabel(key)}): `), h('strong', { 'data-cents': now }, formatMoney(now)),
-        after !== now ? h('span', {}, ' → po zapisie: ', h('strong', { 'data-cents': after, class: 'avail__after' }, formatMoney(after))) : null,
-        after < 0 ? h('span', { class: 'avail__warn' }, ' ⚠ Więcej niż zostało z przychodów wspólnych.') : null].filter(Boolean));
-    }
-  }
-
-  const sections = groups.map((g) => h('fieldset', { class: 'quick__group', 'data-kind': g.kind },
-    h('legend', {}, g.title),
-    g.kind === 'deposit' ? makeAvail('q-avail-deposit') : null,
-    g.items.map((item) => {
-      const key = `${g.kind}:${item.target}`;
-      const id = safeId(key);
-      const input = h('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', id, class: 'quick__input', placeholder: '0,00', 'aria-describedby': `${id}-err`, oninput: refreshAvail });
-      const err = h('p', { class: 'field__error', id: `${id}-err` });
-      rows.push({ key, kind: g.kind, target: item.target, input, err });
-      return h('div', { class: 'quick__row' },
-        h('label', { for: id }, item.color ? h('span', { class: 'acc-card__dot', style: `background:${item.color};color:${item.color}`, 'aria-hidden': 'true' }) : null, item.label),
-        input, err);
-    })));
-
-  dateInput.addEventListener('input', refreshAvail);
-  const form = h('form', { class: 'quick', id: 'quick-form', novalidate: true, 'aria-label': 'Szybki wpis' },
-    h('div', { class: 'quick__meta' },
-      h('div', { class: 'field' }, h('label', { for: 'q-date' }, 'Data wpisów'), dateInput, dateErr),
-      h('div', { class: 'field' }, h('label', { for: 'q-note' }, 'Opis (opcjonalnie, dla wszystkich)'), noteInput)),
-    sections,
-    makeAvail('q-avail-total'),
-    h('div', { class: 'form-actions quick__actions' },
-      h('button', { type: 'submit', class: 'btn btn--primary' }, 'Zapisz wszystko'),
-      h('button', { type: 'reset', class: 'btn' }, 'Wyczyść pola')),
-    h('p', { class: 'muted' }, 'Wypełnij tylko potrzebne pola – puste są pomijane. Enter zapisuje. Każda kwota tworzy osobny wpis z wybraną datą. Przeniesienia między kontami dodasz w zakładce „Wpisy”.'));
-
-  form.addEventListener('reset', () => setTimeout(() => { for (const r of rows) { r.err.textContent = ''; r.input.removeAttribute('aria-invalid'); } refreshAvail(); }, 0));
-  form.addEventListener('submit', (e) => {
-    e.preventDefault();
-    const { txs, errors } = buildBulkTransactions(getState(), {
-      date: dateInput.value, note: noteInput.value.trim(),
-      rows: rows.map((r) => ({ key: r.key, kind: r.kind, target: r.target, text: r.input.value })),
-    });
-    dateErr.textContent = errors.date || '';
-    if (errors.date) dateInput.setAttribute('aria-invalid', 'true'); else dateInput.removeAttribute('aria-invalid');
-    for (const r of rows) {
-      r.err.textContent = errors[r.key] || '';
-      if (errors[r.key]) r.input.setAttribute('aria-invalid', 'true'); else r.input.removeAttribute('aria-invalid');
-    }
-    if (Object.keys(errors).length) {
-      form.querySelector('[aria-invalid="true"]')?.focus();
-      toast('Popraw zaznaczone pola – nic nie zostało zapisane.', 'error');
-      return;
-    }
-    if (!txs.length) { toast('Wpisz przynajmniej jedną kwotę.', 'error'); return; }
-    update((s) => { s.transactions.push(...txs); });
-    toast(`Zapisano ${txs.length} ${txs.length === 1 ? 'wpis' : txs.length < 5 ? 'wpisy' : 'wpisów'}.`, 'success');
-  });
-
-  refreshAvail();
-  return form;
-}
-
-return { bulkForm };
-})();
-
-// ---- views/dashboard.js ----
-__modules['views/dashboard.js'] = (() => {
-const { h } = __modules['ui/dom.js'];
-const { formatMoney, formatRate } = __modules['core/money.js'];
-const { monthKey, monthLabel, formatDate } = __modules['core/dates.js'];
-const { position, monthStats, accountStatus } = __modules['core/calc.js'];
-const { section, kpi, accountCard } = __modules['views/common.js'];
-const { bulkForm } = __modules['views/bulkForm.js'];
-/** Breakdown of the current money position, shared by the dashboard and the balances view. */
-function positionBreakdown(p) {
-  const fxLine = (cur, amount) => {
-    const r = p.rates[cur];
-    const src = r.source === 'manual' ? 'kurs ręczny' : r.source === 'nbp' ? `NBP ${r.date ? formatDate(r.date) : ''}` : r.source === 'snapshot' ? 'kurs z miesiąca' : 'brak kursu';
-    return `${formatMoney(amount, cur === 'USD' ? '$' : '€')} × ${r.rate ? formatRate(r.rate) : '—'} (${src})`;
-  };
-  return h('div', { class: 'kpi-grid' },
-    kpi('Adam ING', p.ing, { id: 'kpi-ing', hint: p.virtualOnIng ? `w tym konta wirtualne: ${formatMoney(p.virtualOnIng)}` : null }),
-    kpi('OKO Adam', p.oko, { id: 'kpi-oko', hint: 'oszczędności + konta wirtualne na OKO' }),
-    kpi('Oszczędności', p.savings, { id: 'kpi-savings', hint: 'OKO minus konta wirtualne na OKO' }),
-    kpi('Na kontach wirtualnych', p.virtualTotal, { id: 'kpi-virtual', hint: `na OKO ${formatMoney(p.virtualOnOko)} · osobno ${formatMoney(p.virtualOwn)}${p.virtualOnIng ? ` · na ING ${formatMoney(p.virtualOnIng)}` : ''}` }),
-    kpi('ŻR – żelazna rezerwa', p.zr, { id: 'kpi-zr', hint: 'gotówka w PLN' }),
-    kpi('Gotówka $ w PLN', p.usdPLN, { id: 'kpi-usd', hint: fxLine('USD', p.usd) }),
-    kpi('Gotówka € w PLN', p.eurPLN, { id: 'kpi-eur', hint: fxLine('EUR', p.eur) }));
-}
-
-function renderDashboard(ctx) {
-  const { state, today, go } = ctx;
-  const month = monthKey(today);
-  const p = position(state, { month, uptoDate: today });
-  const m = monthStats(state, month);
-  const visible = state.accounts.filter((a) => !a.archived || p.balances.get(a.id) !== 0);
-  const used = (a) => a.opening !== 0 || state.transactions.some((t) => t.accountId === a.id || t.toAccountId === a.id);
-  const alerts = visible.filter((a) => used(a) && accountStatus(p.balances.get(a.id), a.threshold) !== 'ok');
-
-  return h('div', { class: 'stack' },
-    today.slice(5, 7) === '12' || today.slice(5, 7) === '01'
-      ? h('div', { class: 'banner banner--info' }, h('span', {}, `Koniec roku – podsumowanie ${today.slice(5, 7) === '12' ? today.slice(0, 4) : Number(today.slice(0, 4)) - 1} roku jest gotowe.`), h('button', { class: 'btn btn--small', type: 'button', onclick: () => go('summary') }, 'Zobacz podsumowanie'))
-      : null,
-    section(null,
-      h('div', { class: 'hero' },
-        h('span', { class: 'hero__label' }, 'Razem do dyspozycji'),
-        h('span', { class: `hero__value${p.total < 0 ? ' is-neg' : ''}`, id: 'total-now', 'data-cents': p.total }, formatMoney(p.total)),
-        h('span', { class: 'hero__hint' }, 'Adam ING + OKO Adam (oszczędności i konta wirtualne) + konta osobne + ŻR + gotówka w walutach')),
-      !p.hasSnapshot ? h('div', { class: 'banner banner--warn' }, h('span', {}, 'Nie wpisano jeszcze sald kont i gotówki.'), h('button', { class: 'btn btn--small', type: 'button', onclick: () => go('balances') }, 'Wpisz salda')) : null,
-      p.missingRates.length ? h('div', { class: 'banner banner--warn' }, h('span', {}, `Brak kursu ${p.missingRates.join(' i ')} – gotówka w tej walucie nie jest liczona.`), h('button', { class: 'btn btn--small', type: 'button', onclick: () => go('balances') }, 'Ustaw kurs')) : null,
-      positionBreakdown(p)),
-    section(`Bieżący miesiąc – ${monthLabel(month)}`,
-      h('div', { class: 'kpi-grid' },
-        kpi('Przychody Adam', m.incomeByPerson.Adam || 0),
-        kpi('Przychody Ada', m.incomeByPerson.Ada || 0),
-        kpi('Wspólnie', m.income, { id: 'kpi-month-income' }),
-        kpi('Wydatki z budżetu', m.outflow, { id: 'kpi-month-outflow', hint: `wpłaty na konta ${formatMoney(m.deposits)} + stałe ${formatMoney(m.fixed)}` }),
-        kpi('Do rozdysponowania', m.toDistribute, { id: 'kpi-month-free', hint: 'wspólne przychody − wydatki stałe − wpłaty na konta' }),
-        kpi('Faktycznie wydane', m.spending, { id: 'kpi-month-spending', hint: `stałe ${formatMoney(m.fixed)} + z kont wirtualnych ${formatMoney(m.accountSpend)}` }))),
-    section('Konta wirtualne',
-      h('div', { class: 'form-actions' }, h('button', { type: 'button', class: 'btn btn--small', id: 'go-set-balances', onclick: () => go('accounts') }, 'Ustaw aktualne salda kont')),
-      alerts.length ? h('p', { class: 'banner banner--danger', role: 'status' }, `Uwaga: ${alerts.map((a) => a.name).join(', ')} – kończą się pieniądze lub saldo jest ujemne.`) : null,
-      h('div', { class: 'acc-grid' }, visible.map((a) => accountCard(a, p.balances.get(a.id), used(a))))),
-    section('Szybki wpis', bulkForm()));
-}
-
-return { positionBreakdown, renderDashboard };
+return { STATUS_LABEL, STATUS_ICON, section, kpi, colorPicker, miniBar, accountCard, activeAccounts, activeCategories, emptyState, chipGroup };
 })();
 
 // ---- views/entryForm.js ----
@@ -1454,6 +1440,7 @@ const { todayISO, isValidDate, monthKey, monthLabel } = __modules['core/dates.js
 const { monthStats } = __modules['core/calc.js'];
 const { TX_TYPES, PEOPLE, validateTransaction, cleanTransaction, newId } = __modules['core/model.js'];
 const { update, getState } = __modules['store.js'];
+const { getPref } = __modules['prefs.js'];
 const { activeAccounts, activeCategories, chipGroup } = __modules['views/common.js'];
 // Remember the last type/date so adding several entries in a row is quick.
 const lastAdd = { type: null, date: null };
@@ -1567,6 +1554,7 @@ function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultType = 'sp
     const candidate = cleanTransaction({
       id: tx ? tx.id : newId('tx'), type: values.type, date: values.date, amount: amount.value,
       person: values.person, accountId: values.accountId, toAccountId: values.toAccountId, categoryId: values.categoryId, note: values.note,
+      by: tx ? tx.by : getPref('me'), at: tx ? tx.at : Date.now(), // keep who added it and when when editing
     });
     if (!errors.amount) {
       const err = validateTransaction(candidate, getState());
@@ -1601,6 +1589,901 @@ function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultType = 'sp
 return { entryForm };
 })();
 
+// ---- views/itemDialogs.js ----
+__modules['views/itemDialogs.js'] = (() => {
+const { h, openDialog, toast } = __modules['ui/dom.js'];
+const { parseAmount } = __modules['core/money.js'];
+const { todayISO } = __modules['core/dates.js'];
+const { LOCATIONS, DEFAULT_THRESHOLD, validateAccountInput, validateCategoryInput, validateTransaction, cleanTransaction, newId, nextColor } = __modules['core/model.js'];
+const { update, getState } = __modules['store.js'];
+const { getPref } = __modules['prefs.js'];
+const { colorPicker, chipGroup, activeAccounts } = __modules['views/common.js'];
+const { entryForm } = __modules['views/entryForm.js'];
+// Small windows opened from the start screen and the account list: new account, new category, transfer, edit entry.
+
+const errorLine = () => h('p', { class: 'form-error', role: 'alert' });
+
+function field(label, input, id) {
+  return h('div', { class: 'field' }, h('label', { for: id }, label), input);
+}
+
+function newAccountDialog({ onAdded = null } = {}) {
+  const state = getState();
+  openDialog({
+    title: 'Nowe konto wirtualne',
+    build: (close) => {
+      const err = errorLine();
+      const loc = { value: 'oko' };
+      const locGroup = () => chipGroup({ legend: 'Gdzie leżą pieniądze', id: 'na-loc', name: 'na-loc', value: loc.value, options: Object.entries(LOCATIONS), onchange: (v) => { loc.value = v; } });
+      const form = h('form', { class: 'dialog-form', id: 'new-account-dialog', novalidate: true },
+        field('Nazwa', h('input', { id: 'na-name', name: 'name', type: 'text', maxlength: 40, autocomplete: 'off', required: true }), 'na-name'),
+        locGroup(),
+        colorPicker({ value: nextColor(state), id: 'na-color' }),
+        err,
+        h('div', { class: 'form-actions' }, h('button', { type: 'submit', class: 'btn btn--primary', id: 'na-save' }, 'Dodaj konto'), h('button', { type: 'button', class: 'btn', onclick: close }, 'Anuluj')));
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const data = new FormData(form);
+        const value = { name: String(data.get('name') || '').trim(), location: loc.value, opening: 0, threshold: DEFAULT_THRESHOLD, color: String(data.get('color')) };
+        const problem = validateAccountInput(value, getState());
+        if (problem) { err.textContent = problem; return; }
+        const id = newId('acc');
+        update((s) => { s.accounts.push({ id, archived: false, ...value }); });
+        toast(`Dodano konto „${value.name}”.`, 'success');
+        close();
+        if (onAdded) onAdded(id);
+      });
+      setTimeout(() => form.querySelector('#na-name')?.focus(), 50);
+      return form;
+    },
+  });
+}
+
+function newCategoryDialog({ onAdded = null } = {}) {
+  const state = getState();
+  openDialog({
+    title: 'Nowa kategoria wydatków',
+    build: (close) => {
+      const err = errorLine();
+      const form = h('form', { class: 'dialog-form', id: 'new-category-dialog', novalidate: true },
+        field('Nazwa', h('input', { id: 'nc-name', name: 'name', type: 'text', maxlength: 40, autocomplete: 'off', required: true }), 'nc-name'),
+        field('Limit miesięczny (zł, opcjonalnie)', h('input', { id: 'nc-limit', name: 'limit', type: 'text', inputmode: 'decimal', autocomplete: 'off', placeholder: 'bez limitu' }), 'nc-limit'),
+        colorPicker({ value: nextColor(state), id: 'nc-color' }),
+        h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'loan' }), 'to jest kredyt (liczy się do „Kredyty ogółem”)'),
+        err,
+        h('div', { class: 'form-actions' }, h('button', { type: 'submit', class: 'btn btn--primary', id: 'nc-save' }, 'Dodaj kategorię'), h('button', { type: 'button', class: 'btn', onclick: close }, 'Anuluj')));
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const data = new FormData(form);
+        const name = String(data.get('name') || '').trim();
+        const limit = parseAmount(data.get('limit'));
+        const problem = validateCategoryInput({ name }, getState()) || (limit.ok ? null : `Limit: ${limit.error}`);
+        if (problem) { err.textContent = problem; return; }
+        const id = newId('cat');
+        update((s) => { s.categories.push({ id, name, loan: data.get('loan') === 'on', archived: false, color: String(data.get('color')), limit: limit.value || 0 }); });
+        toast(`Dodano kategorię „${name}”.`, 'success');
+        close();
+        if (onAdded) onAdded(id);
+      });
+      setTimeout(() => form.querySelector('#nc-name')?.focus(), 50);
+      return form;
+    },
+  });
+}
+
+/** Transfer between two virtual accounts, from a small window (no separate screen). */
+function transferDialog() {
+  const accounts = activeAccounts(getState());
+  openDialog({
+    title: 'Przelew między kontami',
+    build: (close) => {
+      const v = { from: '', to: '' };
+      const err = errorLine();
+      const chips = () => [
+        chipGroup({ legend: 'Z konta', id: 'tr-from', name: 'tr-from', value: v.from, options: accounts.map((a) => [a.id, a.name, a.color]), onchange: (x) => { v.from = x; } }),
+        chipGroup({ legend: 'Na konto', id: 'tr-to', name: 'tr-to', value: v.to, options: accounts.map((a) => [a.id, a.name, a.color]), onchange: (x) => { v.to = x; } })];
+      const amount = h('input', { id: 'tr-amount', type: 'text', inputmode: 'decimal', autocomplete: 'off', placeholder: '0,00' });
+      const date = h('input', { id: 'tr-date', type: 'date', value: todayISO() });
+      const form = h('form', { class: 'dialog-form', id: 'transfer-form', novalidate: true },
+        ...chips(), field('Kwota (zł)', amount, 'tr-amount'), field('Data', date, 'tr-date'), err,
+        h('div', { class: 'form-actions' }, h('button', { type: 'submit', class: 'btn btn--primary', id: 'tr-save' }, 'Przelej'), h('button', { type: 'button', class: 'btn', onclick: close }, 'Anuluj')));
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const parsed = parseAmount(amount.value);
+        if (!parsed.ok) { err.textContent = parsed.error; return; }
+        const tx = cleanTransaction({ id: newId('tx'), type: 'transfer', date: date.value, amount: parsed.value ?? 0, note: '', accountId: v.from, toAccountId: v.to, by: getPref('me'), at: Date.now() });
+        const problem = validateTransaction(tx, getState());
+        if (problem) { err.textContent = problem; return; }
+        update((s) => { s.transactions.push(tx); });
+        toast('Zapisano przelew.', 'success', { label: 'Cofnij', onclick: () => update((s) => { s.transactions = s.transactions.filter((t) => t.id !== tx.id); }) });
+        close();
+      });
+      return form;
+    },
+  });
+}
+
+function editEntryDialog(tx) {
+  openDialog({ title: 'Edytuj wpis', build: (close) => entryForm({ tx, idPrefix: 'edit', onDone: close }) });
+}
+
+return { newAccountDialog, newCategoryDialog, transferDialog, editEntryDialog };
+})();
+
+// ---- views/dashboard.js ----
+__modules['views/dashboard.js'] = (() => {
+const { h } = __modules['ui/dom.js'];
+const { formatMoney, formatRate } = __modules['core/money.js'];
+const { monthKey, monthLabel, formatDate } = __modules['core/dates.js'];
+const { position, monthStats, accountStatus, accountFill } = __modules['core/calc.js'];
+const { section, kpi, accountCard } = __modules['views/common.js'];
+const { transferDialog, newAccountDialog } = __modules['views/itemDialogs.js'];
+/** Breakdown of the current money position, shared by the dashboard and the balances view. */
+function positionBreakdown(p) {
+  const fxLine = (cur, amount) => {
+    const r = p.rates[cur];
+    const src = r.source === 'manual' ? 'kurs ręczny' : r.source === 'nbp' ? `NBP ${r.date ? formatDate(r.date) : ''}` : r.source === 'snapshot' ? 'kurs z miesiąca' : 'brak kursu';
+    return `${formatMoney(amount, cur === 'USD' ? '$' : '€')} × ${r.rate ? formatRate(r.rate) : '—'} (${src})`;
+  };
+  return h('div', { class: 'kpi-grid' },
+    kpi('Adam ING', p.ing, { id: 'kpi-ing', hint: p.virtualOnIng ? `w tym konta wirtualne: ${formatMoney(p.virtualOnIng)}` : null }),
+    kpi('OKO Adam', p.oko, { id: 'kpi-oko', hint: 'oszczędności + konta wirtualne na OKO' }),
+    kpi('Oszczędności', p.savings, { id: 'kpi-savings', hint: 'OKO minus konta wirtualne na OKO' }),
+    kpi('Na kontach wirtualnych', p.virtualTotal, { id: 'kpi-virtual', hint: `na OKO ${formatMoney(p.virtualOnOko)} · osobno ${formatMoney(p.virtualOwn)}${p.virtualOnIng ? ` · na ING ${formatMoney(p.virtualOnIng)}` : ''}` }),
+    kpi('ŻR – żelazna rezerwa', p.zr, { id: 'kpi-zr', hint: 'gotówka w PLN' }),
+    kpi('Gotówka $ w PLN', p.usdPLN, { id: 'kpi-usd', hint: fxLine('USD', p.usd) }),
+    kpi('Gotówka € w PLN', p.eurPLN, { id: 'kpi-eur', hint: fxLine('EUR', p.eur) }));
+}
+
+/** "Konta": total, compact account list with bars, transfer and new account buttons. */
+function renderAccountsOverview(ctx) {
+  const { state, today, go } = ctx;
+  const month = monthKey(today);
+  const p = position(state, { month, uptoDate: today });
+  const m = monthStats(state, month);
+  const visible = state.accounts.filter((a) => !a.archived || p.balances.get(a.id) !== 0);
+  const used = (a) => a.opening !== 0 || state.transactions.some((t) => t.accountId === a.id || t.toAccountId === a.id);
+  const alerts = visible.filter((a) => used(a) && accountStatus(p.balances.get(a.id), a.threshold) !== 'ok');
+
+  return h('div', { class: 'stack' },
+    h('section', { class: 'card card--hero' },
+      h('div', { class: 'hero' },
+        h('span', { class: 'hero__label' }, 'Razem do dyspozycji'),
+        h('span', { class: `hero__value${p.total < 0 ? ' is-neg' : ''}`, id: 'total-now', 'data-cents': p.total }, formatMoney(p.total))),
+      !p.hasSnapshot ? h('div', { class: 'banner banner--warn' }, h('span', {}, 'Nie wpisano jeszcze sald kont i gotówki.'), h('button', { class: 'btn btn--small', type: 'button', onclick: () => go('balances') }, 'Wpisz salda')) : null,
+      p.missingRates.length ? h('div', { class: 'banner banner--warn' }, h('span', {}, `Brak kursu ${p.missingRates.join(' i ')} – gotówka w tej walucie nie jest liczona.`), h('button', { class: 'btn btn--small', type: 'button', onclick: () => go('balances') }, 'Ustaw kurs')) : null,
+      h('details', { class: 'details', id: 'position-details' }, h('summary', {}, 'Skąd ta suma'), positionBreakdown(p))),
+    section('Konta wirtualne',
+      alerts.length ? h('p', { class: 'banner banner--danger', role: 'status' }, `Uwaga: ${alerts.map((a) => a.name).join(', ')} – kończą się pieniądze lub saldo jest ujemne.`) : null,
+      h('div', { class: 'acc-grid', id: 'account-list' }, visible.map((a) => accountCard(a, p.balances.get(a.id), used(a), accountFill(state, a, today)))),
+      h('div', { class: 'form-actions' },
+        h('button', { type: 'button', class: 'btn btn--small', id: 'transfer-btn', onclick: () => transferDialog() }, '⇄ Przelew między kontami'),
+        h('button', { type: 'button', class: 'btn btn--small', id: 'new-account-btn', onclick: () => newAccountDialog() }, '＋ Nowe konto'),
+        h('button', { type: 'button', class: 'btn btn--small', id: 'go-set-balances', onclick: () => go('manage') }, 'Ustaw salda kont'))),
+    h('section', { class: 'card' },
+      h('details', { class: 'details', id: 'month-details', open: true },
+        h('summary', {}, `Ten miesiąc – ${monthLabel(month)}`),
+        h('div', { class: 'kpi-grid' },
+          kpi('Przychody Adam', m.incomeByPerson.Adam || 0),
+          kpi('Przychody Ada', m.incomeByPerson.Ada || 0),
+          kpi('Wspólnie', m.income, { id: 'kpi-month-income' }),
+          kpi('Wydatki z budżetu', m.outflow, { id: 'kpi-month-outflow', hint: `wpłaty na konta ${formatMoney(m.deposits)} + stałe ${formatMoney(m.fixed)}` }),
+          kpi('Do rozdysponowania', m.toDistribute, { id: 'kpi-month-free', hint: 'wspólne przychody − wydatki stałe − wpłaty na konta' }),
+          kpi('Faktycznie wydane', m.spending, { id: 'kpi-month-spending', hint: `stałe ${formatMoney(m.fixed)} + z kont wirtualnych ${formatMoney(m.accountSpend)}` })))));
+}
+
+return { positionBreakdown, renderAccountsOverview };
+})();
+
+// ---- core/reminder.js ----
+__modules['core/reminder.js'] = (() => {
+const { monthKey } = __modules['core/dates.js'];
+const REMINDER_DAY = 10;
+
+/**
+ * Reminder to fill in the month: from the 10th on, as long as no income has been entered for the month
+ * and the reminder was not dismissed for it. `dismissedMonth` = month key the user already said "later" to.
+ */
+function reminderDue(state, today, dismissedMonth = null) {
+  const key = monthKey(today);
+  if (Number(today.slice(8, 10)) < REMINDER_DAY || dismissedMonth === key) return false;
+  return !state.transactions.some((t) => t.type === 'income' && monthKey(t.date) === key);
+}
+
+/**
+ * Calendar file with a monthly reminder on the 10th at 9:00 (the phone's calendar notifies even when the app is closed –
+ * a web app without its own server cannot do that reliably itself).
+ */
+function buildReminderIcs(now = new Date()) {
+  const stamp = now.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  const year = now.getUTCFullYear();
+  const lines = [
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Budzet domowy//PL', 'CALSCALE:GREGORIAN',
+    'BEGIN:VEVENT', 'UID:budzet-przypomnienie-10@budzet-domowy', `DTSTAMP:${stamp}`,
+    `DTSTART:${year}0110T090000`, 'DTEND:' + `${year}0110T091500`, 'RRULE:FREQ=MONTHLY;BYMONTHDAY=10',
+    'SUMMARY:Budżet domowy – uzupełnij wpisy', 'DESCRIPTION:Dodaj przychody i wpłaty na konta wirtualne za ten miesiąc.',
+    'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Budżet domowy – uzupełnij wpisy', 'TRIGGER:PT0S', 'END:VALARM',
+    'END:VEVENT', 'END:VCALENDAR',
+  ];
+  return `${lines.join('\r\n')}\r\n`;
+}
+
+return { REMINDER_DAY, reminderDue, buildReminderIcs };
+})();
+
+// ---- cloud/config.js ----
+__modules['cloud/config.js'] = (() => {
+// Reads window.BUDZET_CONFIG (file config.js in the web version) and checks that it was filled in.
+// The Firebase web config is public by design; access is guarded by Firestore rules (buildRules).
+
+const FIREBASE_SDK_VERSION = '13.4.0';
+const FIREBASE_KEYS = ['apiKey', 'authDomain', 'projectId', 'appId'];
+const EMAIL_RE = /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/;
+const HOUSEHOLD_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const PLACEHOLDER_RE = /wklej|example\.com|TU_|xxx/i;
+
+/** @returns {{ present: boolean, ok: boolean, problems: string[], config: object|null }} */
+function readCloudConfig(raw) {
+  if (raw === undefined || raw === null) return { present: false, ok: false, problems: [], config: null };
+  const problems = [];
+  if (typeof raw !== 'object') return { present: true, ok: false, problems: ['Plik config.js ma nieprawidłowy format.'], config: null };
+
+  const fb = raw.firebase && typeof raw.firebase === 'object' ? raw.firebase : {};
+  for (const key of FIREBASE_KEYS) {
+    const v = fb[key];
+    if (typeof v !== 'string' || !v.trim() || PLACEHOLDER_RE.test(v)) problems.push(`Uzupełnij firebase.${key} (skopiuj z konsoli Firebase).`);
+  }
+
+  const emails = Array.isArray(raw.allowedEmails) ? raw.allowedEmails.map((e) => String(e).trim().toLowerCase()) : [];
+  const valid = emails.filter((e) => EMAIL_RE.test(e) && !PLACEHOLDER_RE.test(e));
+  // The list is optional: the real guard is the Firestore rules. In a public repository this file is public,
+  // so the guide recommends leaving it empty.
+  if (valid.length !== emails.length) problems.push('Któryś adres w allowedEmails jest nieprawidłowy albo jest jeszcze przykładowy.');
+
+  const householdId = raw.householdId === undefined ? 'dom' : raw.householdId;
+  if (typeof householdId !== 'string' || !HOUSEHOLD_RE.test(householdId)) problems.push('householdId może zawierać tylko litery, cyfry, - i _.');
+
+  const config = { firebase: { ...fb }, allowedEmails: [...new Set(valid)], householdId: typeof householdId === 'string' ? householdId : 'dom' };
+  return { present: true, ok: problems.length === 0, problems, config };
+}
+
+function isEmailAllowed(config, email) {
+  if (!email) return false;
+  return config.allowedEmails.length === 0 || config.allowedEmails.includes(String(email).trim().toLowerCase());
+}
+
+const isValidEmail = (e) => EMAIL_RE.test(String(e).trim().toLowerCase());
+
+/** Firestore security rules for the given e-mails. Only addresses that passed validation are ever embedded. */
+function buildRules(emails) {
+  const list = emails.map((e) => String(e).trim().toLowerCase()).filter((e) => EMAIL_RE.test(e)).map((e) => `'${e}'`).join(', ');
+  return `rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Dostęp tylko dla zalogowanych kontem Google z tej listy (małymi literami):
+    function allowed() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.lower() in [${list}];
+    }
+
+    function validDoc() {
+      return request.resource.data.keys().hasOnly(['data', 'rev', 'savedAt', 'savedBy'])
+        && request.resource.data.data is string
+        && request.resource.data.data.size() < 900000
+        && request.resource.data.rev is int;
+    }
+
+    match /households/{householdId} {
+      allow read: if allowed();
+      allow create: if allowed() && validDoc() && request.resource.data.rev == 1;
+      allow update: if allowed() && validDoc() && request.resource.data.rev == resource.data.rev + 1;
+      allow delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
+`;
+}
+
+return { FIREBASE_SDK_VERSION, readCloudConfig, isEmailAllowed, isValidEmail, buildRules };
+})();
+
+// ---- core/merge.js ----
+__modules['core/merge.js'] = (() => {
+const { CURRENCIES } = __modules['core/model.js'];
+// Three-way merge of two copies of the budget edited on different devices.
+// base = the last version both sides agreed on (null when they never synced), local and remote = current copies.
+// Rules: what only one side changed wins; when both changed the same item, the local edit wins;
+// an item deleted on one side stays deleted unless the other side edited it meanwhile.
+
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+function mergeList(baseList, localList, remoteList, key) {
+  const index = (list) => new Map((list || []).map((x) => [x[key], x]));
+  const B = index(baseList);
+  const L = index(localList);
+  const R = index(remoteList);
+  const order = [...R.keys(), ...[...L.keys()].filter((k) => !R.has(k))];
+  const out = [];
+  for (const k of order) {
+    const b = B.get(k);
+    const l = L.get(k);
+    const r = R.get(k);
+    if (l && r) out.push(!same(b, l) ? l : r);
+    else if (l && !r) { if (!b || !same(b, l)) out.push(l); } // added locally, or edited locally while deleted remotely
+    else if (!l && r) { if (!b || !same(b, r)) out.push(r); } // added remotely, or edited remotely while deleted locally
+  }
+  return out;
+}
+
+/** Puts back accounts/categories that a kept entry still needs (e.g. deleted on one device, used on the other). */
+function repairReferences(result, ...sources) {
+  const need = (list, ids) => {
+    const have = new Set(result[list].map((x) => x.id));
+    for (const id of ids) {
+      if (!id || have.has(id)) continue;
+      const found = sources.map((s) => s?.[list]?.find((x) => x.id === id)).find(Boolean);
+      if (found) { result[list].push(found); have.add(id); }
+    }
+  };
+  need('accounts', result.transactions.flatMap((t) => [t.accountId, t.toAccountId]));
+  need('categories', result.transactions.map((t) => t.categoryId));
+}
+
+function mergeStates(base, local, remote) {
+  if (!remote) return local;
+  if (!local) return remote;
+  const b = base || { accounts: [], categories: [], transactions: [], recurring: [], snapshots: [], fx: {}, settings: {} };
+  const result = {
+    ...remote,
+    accounts: mergeList(b.accounts, local.accounts, remote.accounts, 'id'),
+    categories: mergeList(b.categories, local.categories, remote.categories, 'id'),
+    transactions: mergeList(b.transactions, local.transactions, remote.transactions, 'id'),
+    recurring: mergeList(b.recurring, local.recurring, remote.recurring, 'id'),
+    snapshots: mergeList(b.snapshots, local.snapshots, remote.snapshots, 'month').sort((x, y) => x.month.localeCompare(y.month)),
+    fx: {},
+    settings: !same(b.settings, local.settings) ? local.settings : remote.settings,
+    savedAt: [local.savedAt, remote.savedAt].filter(Boolean).sort().pop() || null,
+  };
+  for (const cur of CURRENCIES) {
+    result.fx[cur] = !same(b.fx?.[cur], local.fx?.[cur]) ? local.fx[cur] : remote.fx[cur];
+  }
+  repairReferences(result, local, remote, base);
+  return result;
+}
+
+return { mergeStates };
+})();
+
+// ---- cloud/sync.js ----
+__modules['cloud/sync.js'] = (() => {
+const { mergeStates } = __modules['core/merge.js'];
+const { normalizeState } = __modules['core/model.js'];
+// Keeps the local copy and one shared cloud document in step.
+// The cloud part is hidden behind `adapter` so the logic can be tested without Firebase:
+//   adapter.subscribe(onDoc, onError) -> unsubscribe   (onDoc gets {data, rev} or null)
+//   adapter.commit(build) -> Promise<doc>             (build(remoteDoc|null) returns the doc to write, or null for "no change";
+//                                                     runs atomically and may be retried; resolves with the doc now in the cloud)
+// `meta` persists {base, rev, dirty} between page loads: base = last JSON both sides agreed on.
+
+const RETRY_MS = [3000, 10000, 30000, 60000];
+
+const isBlank = (s) => s.transactions.length === 0 && s.snapshots.length === 0;
+
+function createSyncEngine({ adapter, meta, getLocal, applyRemote, onStatus = () => {}, isOnline = () => true, delay = 1500, author = '' }) {
+  let m = { base: null, rev: 0, dirty: true, ...(meta.load() || {}) };
+  let localVersion = 0;
+  let pushing = null;
+  let again = false;
+  let timer = null;
+  let unsubscribe = null;
+  let failures = 0;
+  let running = false;
+
+  const save = () => meta.save(m);
+  const status = (kind, detail = '') => onStatus({ kind, detail, dirty: m.dirty });
+
+  const parse = (doc) => normalizeState(JSON.parse(doc.data));
+
+  function schedule(ms = delay) {
+    if (!running) return;
+    clearTimeout(timer);
+    timer = setTimeout(() => { timer = null; push(); }, ms);
+  }
+
+  function onRemote(doc) {
+    if (!running) return;
+    if (doc && doc.rev === m.rev && !m.dirty) { status('synced'); return; }
+    if (pushing) { again = true; return; }
+    if (doc && !m.dirty && doc.rev !== m.rev) {
+      try {
+        applyRemote(parse(doc));
+        m.base = doc.data;
+        m.rev = doc.rev;
+        save();
+        status('synced');
+      } catch (err) {
+        status('error', `Dane w chmurze są uszkodzone: ${err.message}`);
+      }
+      return;
+    }
+    schedule(0); // local changes (or no cloud copy yet) – merge and send
+  }
+
+  function onError(err) {
+    if (err?.code === 'permission-denied') status('denied', 'Brak dostępu do danych w chmurze. Sprawdź reguły Firestore i listę e-maili.');
+    else status(isOnline() ? 'error' : 'offline', err?.message || '');
+  }
+
+  async function push() {
+    if (!running) return;
+    if (pushing) { again = true; return pushing; }
+    if (!isOnline()) { status('offline'); return; }
+    const startVersion = localVersion;
+    const local = getLocal();
+    status('syncing');
+    pushing = (async () => {
+      try {
+        let merged = local;
+        let text = JSON.stringify(local);
+        const doc = await adapter.commit((remote) => {
+          const remoteState = remote ? parse(remote) : null;
+          if (remoteState && !m.base && isBlank(local)) merged = remoteState; // fresh device: take what is in the cloud
+          else {
+            merged = mergeStates(m.base ? JSON.parse(m.base) : null, local, remoteState);
+            try { merged = normalizeState(merged); } catch { merged = local; } // never write data the app cannot read
+          }
+          text = JSON.stringify(merged);
+          if (remote && remote.data === text) return null;
+          return { data: text, rev: (remote?.rev || 0) + 1, savedAt: new Date().toISOString(), savedBy: author };
+        });
+        failures = 0;
+        m.base = text;
+        m.rev = doc.rev;
+        if (localVersion === startVersion) {
+          m.dirty = false;
+          if (JSON.stringify(local) !== text) applyRemote(merged);
+        }
+        save();
+        status(m.dirty ? 'pending' : 'synced');
+      } catch (err) {
+        failures += 1;
+        onError(err);
+        if (err?.code !== 'permission-denied') schedule(RETRY_MS[Math.min(failures - 1, RETRY_MS.length - 1)]);
+      } finally {
+        pushing = null;
+      }
+      if (running && (again || m.dirty) && failures === 0) { again = false; schedule(m.dirty ? delay : 0); }
+    })();
+    return pushing;
+  }
+
+  return {
+    start() {
+      if (running) return;
+      running = true;
+      status('syncing');
+      unsubscribe = adapter.subscribe(onRemote, onError);
+      if (m.dirty) schedule(0);
+    },
+    stop() {
+      running = false;
+      clearTimeout(timer);
+      unsubscribe?.();
+      unsubscribe = null;
+    },
+    /** Call after every change made on this device. */
+    localChanged() {
+      localVersion += 1;
+      if (!m.dirty) { m.dirty = true; save(); }
+      status('pending');
+      schedule();
+    },
+    /** Send now (e.g. after coming back online or when the user taps "Synchronizuj"). */
+    syncNow() {
+      failures = 0;
+      clearTimeout(timer);
+      return push();
+    },
+    /** Forget the shared base, so the next sync merges both copies without deleting anything. */
+    reset() {
+      m = { base: null, rev: 0, dirty: true };
+      save();
+    },
+    get pendingChanges() { return m.dirty; },
+    whenIdle: () => pushing || Promise.resolve(),
+  };
+}
+
+return { createSyncEngine };
+})();
+
+// ---- cloud/firebase.js ----
+__modules['cloud/firebase.js'] = (() => {
+const { FIREBASE_SDK_VERSION } = __modules['cloud/config.js'];
+// Thin wrapper over the Firebase SDK (loaded from Google's CDN only in the online version).
+// Everything Firebase-specific lives here; sync.js only sees subscribe/commit.
+
+const CDN = `https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/`;
+
+async function loadFirebase(config) {
+  const [appMod, authMod, fsMod] = await Promise.all([
+    import(`${CDN}firebase-app.js`),
+    import(`${CDN}firebase-auth.js`),
+    import(`${CDN}firebase-firestore.js`),
+  ]);
+  const app = appMod.initializeApp(config.firebase);
+  // getAuth keeps the session in IndexedDB (falling back to localStorage), so signing in once is enough.
+  // Ask the browser not to clear that storage when it is short on space.
+  navigator.storage?.persist?.().catch(() => {});
+  const auth = authMod.getAuth(app);
+  const db = fsMod.initializeFirestore(app, { localCache: fsMod.memoryLocalCache() });
+  const ref = fsMod.doc(db, 'households', config.householdId);
+  authMod.getRedirectResult(auth).catch(() => {});
+
+  return {
+    onUser(fn) {
+      return authMod.onAuthStateChanged(auth, (u) => fn(u ? { email: u.email, name: u.displayName || u.email, verified: u.emailVerified } : null));
+    },
+    async signIn() {
+      const provider = new authMod.GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
+      try {
+        await authMod.signInWithPopup(auth, provider);
+      } catch (err) {
+        if (['auth/popup-blocked', 'auth/operation-not-supported-in-this-environment', 'auth/cancelled-popup-request'].includes(err?.code)) {
+          await authMod.signInWithRedirect(auth, provider);
+          return;
+        }
+        throw err;
+      }
+    },
+    signOut: () => authMod.signOut(auth),
+    adapter: {
+      subscribe(onDoc, onError) {
+        return fsMod.onSnapshot(ref, (snap) => onDoc(snap.exists() ? snap.data() : null), onError);
+      },
+      commit(build) {
+        return fsMod.runTransaction(db, async (t) => {
+          const snap = await t.get(ref);
+          const remote = snap.exists() ? snap.data() : null;
+          const next = build(remote);
+          if (!next) return remote;
+          t.set(ref, next);
+          return next;
+        });
+      },
+    },
+  };
+}
+
+return { loadFirebase };
+})();
+
+// ---- cloud/cloud.js ----
+__modules['cloud/cloud.js'] = (() => {
+const { readCloudConfig, isEmailAllowed } = __modules['cloud/config.js'];
+const { createSyncEngine } = __modules['cloud/sync.js'];
+const { loadFirebase } = __modules['cloud/firebase.js'];
+const { getState, replaceState, subscribe } = __modules['store.js'];
+// Glue between the app, Firebase and the sync engine. Present only in the online version (config.js).
+
+const META_KEY = 'budzet-domowy:sync';
+
+const STATUS_TEXT = {
+  off: 'Tylko na tym urządzeniu',
+  loading: 'Łączenie z chmurą…',
+  'signed-out': 'Nie zalogowano – dane tylko na tym urządzeniu',
+  syncing: 'Synchronizacja…',
+  pending: 'Zmiany czekają na wysłanie',
+  synced: 'Zsynchronizowano',
+  offline: 'Offline – zmiany wyślą się później',
+  error: 'Błąd synchronizacji – spróbuję ponownie',
+  denied: 'Brak dostępu do chmury',
+  forbidden: 'To konto Google nie ma dostępu',
+  unavailable: 'Nie udało się połączyć z chmurą',
+};
+
+const cloud = {
+  info: readCloudConfig(typeof window !== 'undefined' ? window.BUDZET_CONFIG : undefined),
+  kind: 'off',
+  detail: '',
+  user: null,
+  lastSync: null,
+};
+
+let fb = null;
+let engine = null;
+let changed = () => {};
+
+const metaStore = (householdId) => ({
+  load() {
+    try {
+      const m = JSON.parse(localStorage.getItem(META_KEY) || 'null');
+      return m && m.householdId === householdId ? m : null;
+    } catch { return null; }
+  },
+  save(m) { localStorage.setItem(META_KEY, JSON.stringify({ ...m, householdId })); },
+});
+
+function setStatus(kind, detail = '') {
+  cloud.kind = kind;
+  cloud.detail = detail;
+  if (kind === 'synced') cloud.lastSync = new Date();
+  changed();
+}
+
+const cloudStatusText = () => STATUS_TEXT[cloud.kind] || '';
+const cloudEnabled = () => cloud.info.present;
+
+function startEngine(user) {
+  engine?.stop();
+  engine = createSyncEngine({
+    adapter: fb.adapter,
+    meta: metaStore(cloud.info.config.householdId),
+    getLocal: getState,
+    applyRemote: (s) => replaceState(s, { origin: 'remote' }),
+    onStatus: ({ kind, detail }) => setStatus(kind, detail),
+    isOnline: () => navigator.onLine !== false,
+    author: user.email,
+  });
+  engine.start();
+}
+
+async function connect() {
+  if (fb) return;
+  setStatus('loading');
+  try {
+    fb = await loadFirebase(cloud.info.config);
+  } catch (err) {
+    fb = null;
+    setStatus('unavailable', navigator.onLine === false ? 'Brak internetu. Aplikacja działa na danych z tego urządzenia.' : String(err?.message || err));
+    return;
+  }
+  fb.onUser(async (user) => {
+    cloud.user = user;
+    if (!user) { engine?.stop(); engine = null; setStatus('signed-out'); return; }
+    if (!isEmailAllowed(cloud.info.config, user.email)) {
+      engine?.stop(); engine = null;
+      setStatus('forbidden', `Konto ${user.email} nie jest na liście allowedEmails w config.js.`);
+      return;
+    }
+    startEngine(user);
+  });
+}
+
+function initCloud({ onChange }) {
+  changed = onChange;
+  if (!cloud.info.present) return;
+  if (!cloud.info.ok) { setStatus('off'); return; }
+  subscribe((_state, origin) => { if (origin !== 'remote') engine?.localChanged(); });
+  window.addEventListener('online', () => { if (!fb) connect(); else engine?.syncNow(); });
+  window.addEventListener('offline', () => setStatus('offline'));
+  connect();
+}
+
+const cloudActions = {
+  async signIn() {
+    if (!fb) await connect();
+    if (!fb) return;
+    try {
+      await fb.signIn();
+    } catch (err) {
+      if (err?.code !== 'auth/popup-closed-by-user') setStatus('signed-out', `Nie udało się zalogować (${err?.code || err?.message}).`);
+    }
+  },
+  async signOut() {
+    engine?.stop();
+    engine = null;
+    await fb?.signOut();
+  },
+  syncNow: () => engine?.syncNow(),
+  /** Merge both copies again without deleting anything (use after a problem). */
+  resync() { engine?.reset(); return engine?.syncNow(); },
+};
+
+return { cloud, cloudStatusText, cloudEnabled, initCloud, cloudActions };
+})();
+
+// ---- core/keypad.js ----
+__modules['core/keypad.js'] = (() => {
+const { parseAmount } = __modules['core/money.js'];
+// Amount typed on the on-screen keypad. Keys: '0'–'9', ',' (or '.'), 'back', 'clear'.
+// Rules: at most 9 integer digits and 2 decimals, a single decimal comma, no leading zeros.
+
+const MAX_INT_DIGITS = 9;
+
+function keypadPress(text, key) {
+  if (key === 'clear') return '';
+  if (key === 'back') return text.slice(0, -1);
+  if (key === ',' || key === '.') {
+    if (text.includes(',')) return text;
+    return `${text || '0'},`;
+  }
+  if (!/^\d$/.test(key)) return text;
+  const [int, frac] = text.split(',');
+  if (frac !== undefined) return frac.length >= 2 ? text : text + key;
+  if (int === '0') return key === '0' ? text : key;
+  return int.length >= MAX_INT_DIGITS ? text : text + key;
+}
+
+/** What the big display shows while typing: "12,5" → "12,5 zł", "" → "0 zł". */
+function displayAmount(text) {
+  if (!text) return '0 zł';
+  const [int, frac] = text.split(',');
+  const grouped = int.replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+  return `${grouped}${frac !== undefined ? `,${frac}` : ''} zł`;
+}
+
+/** Cents typed on the keypad (a trailing comma counts as nothing); 0 when empty. */
+function keypadCents(text) {
+  const parsed = parseAmount(text.replace(/,$/, ''));
+  return parsed.ok ? parsed.value ?? 0 : 0;
+}
+
+return { keypadPress, displayAmount, keypadCents };
+})();
+
+// ---- views/entrySheet.js ----
+__modules['views/entrySheet.js'] = (() => {
+const { h, openDialog, toast } = __modules['ui/dom.js'];
+const { formatMoney } = __modules['core/money.js'];
+const { todayISO, isValidDate, formatDate, monthKey } = __modules['core/dates.js'];
+const { cleanTransaction, validateTransaction, newId } = __modules['core/model.js'];
+const { accountBalances, accountStatus, monthStats, limitStatus } = __modules['core/calc.js'];
+const { makeRecurring } = __modules['core/recurring.js'];
+const { keypadPress, displayAmount, keypadCents } = __modules['core/keypad.js'];
+const { update, getState } = __modules['store.js'];
+const { getPref } = __modules['prefs.js'];
+// Bottom sheet for one entry: tap a tile → type the amount on a big keypad → Zapisz.
+
+const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', ',', '0', 'back'];
+const KEY_LABEL = { back: '⌫', ',': ',' };
+
+/** Describes the chosen tile: title, color, current situation and the effect of the typed amount. */
+function describe(state, kind, target, date) {
+  if (kind === 'income') {
+    return { title: `Przychód ${target}`, color: target === 'Adam' ? '#38bdf8' : '#f472b6', info: () => '', after: () => null };
+  }
+  if (kind === 'expense') {
+    const cat = state.categories.find((c) => c.id === target);
+    const spent = () => monthStats(getState(), monthKey(date())).byCategory.get(target) || 0;
+    return {
+      title: cat.name, color: cat.color,
+      info: () => {
+        const l = limitStatus(spent(), cat.limit);
+        return cat.limit ? `Limit: zostało ${formatMoney(l.left)} z ${formatMoney(cat.limit)}` : `W tym miesiącu: ${formatMoney(spent())}`;
+      },
+      after: (cents) => {
+        if (!cat.limit || !cents) return null;
+        const l = limitStatus(spent() + cents, cat.limit);
+        if (l.level === 'over') return { level: 'bad', text: `⚠ Przekroczysz limit o ${formatMoney(-l.left)}` };
+        if (l.level === 'warn') return { level: 'warn', text: `⚠ Zostanie ${formatMoney(l.left)} limitu` };
+        return null;
+      },
+    };
+  }
+  const acc = state.accounts.find((a) => a.id === target);
+  const balance = () => accountBalances(getState(), todayISO()).get(target) ?? 0;
+  if (kind === 'deposit') {
+    const free = () => monthStats(getState(), monthKey(date())).toDistribute;
+    return {
+      title: `Wpłata → ${acc.name}`, color: acc.color,
+      info: () => `Do rozdysponowania: ${formatMoney(free())}`,
+      after: (cents) => (cents && free() - cents < 0 ? { level: 'bad', text: `⚠ Więcej niż zostało z przychodów (${formatMoney(free() - cents)})` } : null),
+    };
+  }
+  return {
+    title: acc.name, color: acc.color,
+    info: () => `Saldo konta: ${formatMoney(balance())}`,
+    after: (cents) => {
+      if (!cents) return null;
+      const left = balance() - cents;
+      const status = accountStatus(left, acc.threshold);
+      if (status === 'negative') return { level: 'bad', text: `⚠ Konto będzie na minusie (${formatMoney(left)})` };
+      if (status === 'low') return { level: 'warn', text: `⚠ Na koncie zostanie tylko ${formatMoney(left)}` };
+      return null;
+    },
+  };
+}
+
+function openEntrySheet({ kind, target }) {
+  const state = getState();
+  const v = { amount: '', date: todayISO(), note: '', repeat: false, showDate: false, showNote: false };
+  const info = describe(state, kind, target, () => (isValidDate(v.date) ? v.date : todayISO()));
+
+  openDialog({
+    title: info.title, sheet: true, id: 'entry-sheet',
+    build: (close) => {
+      const root = h('form', { class: 'sheet', novalidate: true, style: `--tc:${info.color}`, 'aria-label': `Nowy wpis: ${info.title}` });
+      const infoEl = h('p', { class: 'sheet__info', id: 'sheet-info' });
+      const amountEl = h('output', { class: 'sheet__amount', id: 'sheet-amount', 'aria-live': 'polite' });
+      const warnEl = h('p', { class: 'sheet__warn', id: 'sheet-warn', role: 'status' });
+      const errEl = h('p', { class: 'form-error', id: 'sheet-error', role: 'alert' });
+      const saveBtn = h('button', { type: 'submit', class: 'btn btn--primary sheet__save', id: 'sheet-save', disabled: true }, 'Zapisz');
+      const dateInput = h('input', { type: 'date', id: 'sheet-date', value: v.date, oninput: (e) => { v.date = e.target.value; refresh(); } });
+      const noteInput = h('input', { type: 'text', id: 'sheet-note', maxlength: 200, placeholder: 'Opis (opcjonalnie)', autocomplete: 'off', oninput: (e) => { v.note = e.target.value; } });
+      const dateBox = h('div', { class: 'sheet__extra', hidden: true }, h('label', { class: 'sr-only', for: 'sheet-date' }, 'Data'), dateInput);
+      const noteBox = h('div', { class: 'sheet__extra', hidden: true }, h('label', { class: 'sr-only', for: 'sheet-note' }, 'Opis'), noteInput);
+      const dateBtn = h('button', { type: 'button', class: 'chipbtn', id: 'sheet-date-btn', onclick: () => { dateBox.hidden = !dateBox.hidden; if (!dateBox.hidden) dateInput.focus(); } });
+      const noteBtn = h('button', { type: 'button', class: 'chipbtn', id: 'sheet-note-btn', onclick: () => { noteBox.hidden = !noteBox.hidden; if (!noteBox.hidden) noteInput.focus(); } }, '＋ Opis');
+      const repeat = h('input', { type: 'checkbox', id: 'sheet-repeat', onchange: (e) => { v.repeat = e.target.checked; } });
+
+      function refresh() {
+        const cents = keypadCents(v.amount);
+        amountEl.textContent = displayAmount(v.amount);
+        amountEl.classList.toggle('is-empty', !v.amount);
+        saveBtn.disabled = cents <= 0;
+        infoEl.textContent = info.info();
+        const w = info.after(cents);
+        warnEl.textContent = w ? w.text : '';
+        warnEl.className = `sheet__warn${w ? ` sheet__warn--${w.level}` : ''}`;
+        dateBtn.textContent = v.date === todayISO() ? '📅 Dziś' : `📅 ${isValidDate(v.date) ? formatDate(v.date) : '?'}`;
+        errEl.textContent = '';
+      }
+
+      const press = (key) => { v.amount = keypadPress(v.amount, key); refresh(); };
+
+      root.append(
+        h('div', { class: 'sheet__head' },
+          h('span', { class: 'sheet__dot', 'aria-hidden': 'true' }),
+          h('div', { class: 'sheet__titles' }, h('strong', { class: 'sheet__title' }, info.title), infoEl)),
+        amountEl, warnEl,
+        h('div', { class: 'keypad', role: 'group', 'aria-label': 'Klawiatura kwoty' },
+          KEYS.map((k) => h('button', { type: 'button', class: `key${k === 'back' ? ' key--back' : ''}`, 'data-key': k, 'aria-label': k === 'back' ? 'Usuń cyfrę' : k === ',' ? 'Przecinek' : k, onclick: () => press(k) }, KEY_LABEL[k] || k))),
+        h('div', { class: 'sheet__opts' }, dateBtn, noteBtn,
+          h('label', { class: 'chipbtn chipbtn--check' }, repeat, h('span', {}, '🔁 Co miesiąc'))),
+        dateBox, noteBox, errEl, saveBtn);
+
+      root.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const cents = keypadCents(v.amount);
+        const tx = cleanTransaction({
+          id: newId('tx'), type: kind, date: v.date, amount: cents, note: v.note,
+          person: kind === 'income' ? target : undefined,
+          accountId: kind === 'spend' || kind === 'deposit' ? target : undefined,
+          categoryId: kind === 'expense' ? target : undefined,
+          by: getPref('me'), at: Date.now(),
+        });
+        const problem = validateTransaction(tx, getState());
+        if (problem) { errEl.textContent = problem; return; }
+        const recurringId = v.repeat ? newId('rec') : null;
+        const warning = info.after(cents);
+        update((s) => {
+          s.transactions.push(tx);
+          if (recurringId) s.recurring.push(makeRecurring(tx, recurringId));
+        });
+        close();
+        const sign = kind === 'income' ? '+' : '−';
+        toast(`Zapisano: ${info.title} ${sign}${formatMoney(cents)}${recurringId ? ' · co miesiąc' : ''}${warning ? ` ${warning.text}` : ''}`, warning?.level === 'bad' ? 'error' : 'success', {
+          label: 'Cofnij',
+          onclick: () => update((s) => {
+            s.transactions = s.transactions.filter((t) => t.id !== tx.id);
+            if (recurringId) s.recurring = s.recurring.filter((r) => r.id !== recurringId);
+          }),
+        });
+      });
+
+      // Typing on a computer keyboard works too (digits, comma, Backspace); Enter saves.
+      root.addEventListener('keydown', (e) => {
+        if (e.target instanceof HTMLInputElement && e.target.type !== 'checkbox') return;
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        if (/^[0-9,.]$/.test(e.key)) { e.preventDefault(); press(e.key); } else if (e.key === 'Backspace') { e.preventDefault(); press('back'); }
+      });
+
+      refresh();
+      return root;
+    },
+  });
+}
+
+return { openEntrySheet };
+})();
+
 // ---- views/entries.js ----
 __modules['views/entries.js'] = (() => {
 const { h, select, confirmDialog, toast } = __modules['ui/dom.js'];
@@ -1609,6 +2492,7 @@ const { monthKey, monthLabel, formatDate, addMonths } = __modules['core/dates.js
 const { TX_TYPES, SET_BALANCE, SET_BALANCE_LABEL } = __modules['core/model.js'];
 const TYPE_LABELS = { ...TX_TYPES, [SET_BALANCE]: SET_BALANCE_LABEL };
 const { update } = __modules['store.js'];
+const { getPref } = __modules['prefs.js'];
 const { section, emptyState } = __modules['views/common.js'];
 const { entryForm } = __modules['views/entryForm.js'];
 const TYPE_SHORT = { income: 'Przychód', deposit: 'Wpłata na konto', spend: 'Wydatek z konta', expense: 'Wydatek stały', transfer: 'Przeniesienie', [SET_BALANCE]: 'Ustawienie salda' };
@@ -1631,6 +2515,8 @@ function renderEntries(ctx) {
   const { state, ui, rerender, today } = ctx;
   const f = ui.entries;
   if (!f.month) f.month = monthKey(today);
+  const me = getPref('me');
+  if (!f.who) f.who = 'all';
 
   const months = new Set([monthKey(today), ...state.transactions.map((t) => monthKey(t.date))]);
   const monthOpts = [['all', 'Wszystkie miesiące'], ...[...months].sort().reverse().map((k) => [k, monthLabel(k)])];
@@ -1640,6 +2526,7 @@ function renderEntries(ctx) {
     .filter((t) => f.month === 'all' || monthKey(t.date) === f.month)
     .filter((t) => f.type === 'all' || t.type === f.type)
     .filter((t) => f.target === 'all' || t.accountId === f.target || t.toAccountId === f.target || t.categoryId === f.target)
+    .filter((t) => f.who === 'all' || t.by === (f.who === 'mine' ? me : f.who))
     .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
 
   const filters = h('div', { class: 'filters' },
@@ -1651,7 +2538,9 @@ function renderEntries(ctx) {
     h('label', { class: 'sr-only', for: 'flt-type' }, 'Rodzaj'),
     select([['all', 'Wszystkie rodzaje'], ...Object.entries(TYPE_LABELS)], f.type, { id: 'flt-type', onchange: (e) => { f.type = e.target.value; rerender(); } }),
     h('label', { class: 'sr-only', for: 'flt-target' }, 'Konto lub kategoria'),
-    select(targetOpts, f.target, { id: 'flt-target', onchange: (e) => { f.target = e.target.value; rerender(); } }));
+    select(targetOpts, f.target, { id: 'flt-target', onchange: (e) => { f.target = e.target.value; rerender(); } }),
+    h('label', { class: 'sr-only', for: 'flt-who' }, 'Kto dodał'),
+    select([['all', 'Wszyscy'], ...(me ? [['mine', 'Tylko moje']] : []), ['Adam', 'Dodał Adam'], ['Ada', 'Dodała Ada']], f.who, { id: 'flt-who', onchange: (e) => { f.who = e.target.value; rerender(); } }));
 
   const editing = ui.entries.editingId ? state.transactions.find((t) => t.id === ui.entries.editingId) : null;
 
@@ -1660,6 +2549,7 @@ function renderEntries(ctx) {
     h('td', {}, TYPE_SHORT[t.type]),
     h('td', {}, describeTarget(state, t)),
     h('td', { class: 'note' }, t.note),
+    h('td', { class: 'by' }, t.by || ''),
     h('td', { class: `num amount amount--${SIGN[t.type] > 0 ? 'in' : SIGN[t.type] < 0 ? 'out' : 'neutral'}` }, `${t.type === SET_BALANCE ? '= ' : SIGN[t.type] > 0 ? '+' : SIGN[t.type] < 0 ? '−' : ''}${formatMoney(t.amount)}`),
     h('td', { class: 'actions' },
       t.type === SET_BALANCE ? null : h('button', { class: 'btn btn--small', type: 'button', 'aria-label': `Edytuj wpis z ${formatDate(t.date)}`, onclick: () => { ui.entries.editingId = t.id; rerender(); document.getElementById('edit-form')?.scrollIntoView({ block: 'center' }); } }, 'Edytuj'),
@@ -1675,13 +2565,420 @@ function renderEntries(ctx) {
     section('Wpisy', filters,
       list.length
         ? h('div', { class: 'table-wrap' }, h('table', { class: 'table', id: 'entries-table' },
-          h('thead', {}, h('tr', {}, ['Data', 'Rodzaj', 'Konto / kategoria', 'Opis', 'Kwota', ''].map((c, i) => h('th', { scope: 'col', class: i === 4 ? 'num' : '' }, c)))),
+          h('thead', {}, h('tr', {}, ['Data', 'Rodzaj', 'Konto / kategoria', 'Opis', 'Kto', 'Kwota', ''].map((c, i) => h('th', { scope: 'col', class: i === 5 ? 'num' : '' }, c)))),
           h('tbody', {}, rows)))
         : emptyState('Brak wpisów dla wybranych filtrów.'),
       list.length ? h('p', { class: 'muted' }, `Liczba wpisów: ${list.length}`) : null));
 }
 
 return { describeTarget, renderEntries };
+})();
+
+// ---- views/start.js ----
+__modules['views/start.js'] = (() => {
+const { h, confirmDialog, toast } = __modules['ui/dom.js'];
+const { formatMoney, formatShort } = __modules['core/money.js'];
+const { monthKey, monthLabel, formatDate } = __modules['core/dates.js'];
+const { PEOPLE, accountUsage } = __modules['core/model.js'];
+const { position, monthStats, accountBalances, accountFill, limitStatus, accountStatus, recentEntries } = __modules['core/calc.js'];
+const { reminderDue } = __modules['core/reminder.js'];
+const { update, getFileHandle } = __modules['store.js'];
+const { supportsFileAccess } = __modules['storage.js'];
+const { getPref, setPref } = __modules['prefs.js'];
+const { cloud, cloudActions, cloudEnabled } = __modules['cloud/cloud.js'];
+const { activeAccounts, activeCategories, miniBar } = __modules['views/common.js'];
+const { openEntrySheet } = __modules['views/entrySheet.js'];
+const { newAccountDialog, newCategoryDialog, editEntryDialog } = __modules['views/itemDialogs.js'];
+const { describeTarget } = __modules['views/entries.js'];
+// Start screen: the first thing you see is "add an expense" – tiles of accounts and categories, each in its own color.
+
+const TYPES = [['spend', 'Wydatek'], ['deposit', 'Wpłata'], ['income', 'Przychód']];
+const PERSON_COLOR = { Adam: '#38bdf8', Ada: '#f472b6' };
+
+function tile({ kind, target, name, color, sub, subTone = '', bar = null, id }) {
+  return h('button', { type: 'button', class: `tile${subTone ? ` tile--${subTone}` : ''}`, id, 'data-kind': kind, 'data-target': target, style: `--tc:${color}`, onclick: () => openEntrySheet({ kind, target }) },
+    h('span', { class: 'tile__name' }, name),
+    h('span', { class: 'tile__sub' }, sub),
+    bar);
+}
+
+const addTile = (label, id, onclick) => h('button', { type: 'button', class: 'tile tile--add', id, onclick }, h('span', { class: 'tile__plus', 'aria-hidden': 'true' }, '＋'), h('span', { class: 'tile__name' }, label));
+
+function accountTiles(state, today, kind) {
+  const balances = accountBalances(state, today);
+  return activeAccounts(state).map((a) => {
+    const bal = balances.get(a.id);
+    // A new account that was never used is not a warning just because it is empty.
+    const untouched = bal === 0 && a.opening === 0 && accountUsage(state, a.id) === 0;
+    const status = untouched ? 'ok' : accountStatus(bal, a.threshold);
+    const fill = accountFill(state, a, today);
+    return tile({
+      kind, target: a.id, name: a.name, color: a.color, id: `tile-${kind}-${a.id}`,
+      sub: formatShort(bal), subTone: status === 'negative' ? 'bad' : status === 'low' ? 'warn' : '',
+      bar: miniBar(fill.fraction, a.color, status === 'negative' ? 'bad' : status === 'low' ? 'warn' : 'ok'),
+    });
+  });
+}
+
+function categoryTiles(state, month) {
+  const spent = monthStats(state, month).byCategory;
+  return activeCategories(state).map((c) => {
+    const s = spent.get(c.id) || 0;
+    const l = limitStatus(s, c.limit);
+    return tile({
+      kind: 'expense', target: c.id, name: c.name, color: c.color, id: `tile-expense-${c.id}`,
+      sub: c.limit ? `zostało ${formatShort(l.left)}` : s ? formatShort(s) : '–',
+      subTone: l.level === 'over' ? 'bad' : l.level === 'warn' ? 'warn' : '',
+      bar: c.limit ? miniBar(l.fraction, c.color, l.level === 'over' ? 'bad' : l.level === 'warn' ? 'warn' : 'ok') : null,
+    });
+  });
+}
+
+function recentSection(state, ui, rerender) {
+  const me = getPref('me');
+  const onlyMine = Boolean(me) && ui.onlyMine;
+  const list = recentEntries(state, { count: 3, by: onlyMine ? me : null });
+  const colorOf = (t) => (t.type === 'income' ? PERSON_COLOR[t.person] : (state.accounts.find((a) => a.id === t.accountId) || state.categories.find((c) => c.id === t.categoryId))?.color) || '#94a3b8';
+  const sign = { income: '+', deposit: '−', spend: '−', expense: '−', transfer: '' };
+  return h('section', { class: 'recent', 'aria-labelledby': 'recent-title' },
+    h('div', { class: 'recent__head' },
+      h('h2', { id: 'recent-title', class: 'section-title' }, 'Ostatnie wpisy'),
+      me ? h('label', { class: 'chipbtn chipbtn--check' }, h('input', { type: 'checkbox', id: 'only-mine', checked: onlyMine, onchange: (e) => { ui.onlyMine = e.target.checked; rerender(); } }), h('span', {}, 'Tylko moje')) : null),
+    list.length
+      ? h('ul', { class: 'recent__list', id: 'recent-list' }, list.map((t) => h('li', { class: 'recent__row', 'data-id': t.id, style: `--tc:${colorOf(t)}` },
+        h('span', { class: 'recent__dot', 'aria-hidden': 'true' }),
+        h('div', { class: 'recent__main' },
+          h('strong', { class: 'recent__title' }, describeTarget(state, t)),
+          h('span', { class: 'recent__meta' }, [formatDate(t.date), t.by, t.note].filter(Boolean).join(' · '))),
+        h('span', { class: `recent__amount${t.type === 'income' ? ' is-in' : ''}` }, `${sign[t.type]}${formatMoney(t.amount)}`),
+        h('button', { type: 'button', class: 'btn btn--icon', 'aria-label': `Edytuj wpis ${describeTarget(state, t)}`, onclick: () => editEntryDialog(t) }, '✎'),
+        h('button', { type: 'button', class: 'btn btn--icon btn--danger-ghost', 'aria-label': `Usuń wpis ${describeTarget(state, t)}`, onclick: async () => {
+          if (!(await confirmDialog(`Usunąć wpis „${describeTarget(state, t)}” na ${formatMoney(t.amount)}?`))) return;
+          update((s) => { s.transactions = s.transactions.filter((x) => x.id !== t.id); });
+          toast('Usunięto wpis.', 'info', { label: 'Cofnij', onclick: () => update((s) => { s.transactions.push(t); }) });
+        } }, '✕'))))
+      : h('p', { class: 'muted', id: 'recent-empty' }, onlyMine ? 'Nie dodałeś(-aś) jeszcze żadnych wpisów.' : 'Tu pojawią się trzy ostatnie wpisy.'));
+}
+
+/** At most one slim notice at a time, so the tiles always stay on the first screen. Most important first. */
+function notice(ctx) {
+  const { state, today, go, rerender, actions } = ctx;
+  const bar = (id, text, tone, ...buttons) => h('div', { class: `banner banner--${tone} banner--compact`, id, role: 'status' }, h('span', {}, text), ...buttons);
+  const small = (label, onclick, extra = '', id = null) => h('button', { type: 'button', class: `btn btn--small${extra}`, id, onclick }, label);
+  if (cloudEnabled() && cloud.info.ok && !cloud.user && cloud.kind === 'signed-out') {
+    return bar('login-banner', 'Zaloguj się, żeby dane były wspólne na telefonach.', 'warn', small('Zaloguj przez Google', () => cloudActions.signIn(), ' btn--primary', 'login-btn'));
+  }
+  if (cloudEnabled() && cloud.info.ok && !cloud.user && cloud.kind === 'unavailable') {
+    return bar('login-banner', 'Brak połączenia z chmurą – wpisy zapisują się na telefonie.', 'warn');
+  }
+  if (!getPref('me')) {
+    return bar('who-banner', 'Kto korzysta z tego telefonu?', 'info', PEOPLE.map((p) => small(p, () => { setPref('me', p); rerender(); })));
+  }
+  if (reminderDue(state, today, getPref('remindDismissed'))) {
+    return bar('reminder-banner', `Minęło 10. – uzupełnij przychody za ${monthLabel(monthKey(today)).toLowerCase()}.`, 'info',
+      small('Później', () => { setPref('remindDismissed', monthKey(today)); rerender(); }));
+  }
+  if (state.accounts.length && !state.snapshots.length && !state.transactions.length) {
+    return bar('balances-banner', 'Na start ustaw aktualne salda kont.', 'info', small('Ustaw salda', () => go('manage')));
+  }
+  if (!cloudEnabled() && !getFileHandle() && supportsFileAccess() && state.transactions.length === 0) {
+    return bar('file-banner', 'Wybierz plik, w którym zapisują się dane (albo zostaw zapis w przeglądarce).', 'info',
+      small('Utwórz plik', actions.createFile, ' btn--primary'), small('Otwórz', actions.openFile));
+  }
+  return null;
+}
+
+function renderStart(ctx) {
+  const { state, ui, today, go, rerender } = ctx;
+  const month = monthKey(today);
+  const m = monthStats(state, month);
+  const p = position(state, { month, uptoDate: today });
+  const type = ui.addType || 'spend';
+
+  const groups = [];
+  if (type === 'spend') {
+    groups.push(h('section', { class: 'tiles-group', 'aria-label': 'Z kont wirtualnych' },
+      h('h2', { class: 'section-title' }, 'Z konta wirtualnego'),
+      h('div', { class: 'tiles' }, accountTiles(state, today, 'spend'), addTile('Nowe konto', 'add-account-tile', () => newAccountDialog()))));
+    groups.push(h('section', { class: 'tiles-group', 'aria-label': 'Kategorie' },
+      h('h2', { class: 'section-title' }, 'Stałe wydatki i kategorie'),
+      h('div', { class: 'tiles' }, categoryTiles(state, month), addTile('Nowa kategoria', 'add-category-tile', () => newCategoryDialog()))));
+  } else if (type === 'deposit') {
+    groups.push(h('section', { class: 'tiles-group', 'aria-label': 'Wpłata na konto' },
+      h('h2', { class: 'section-title' }, 'Wpłata na konto wirtualne'),
+      h('p', { class: `free-line${m.toDistribute < 0 ? ' is-neg' : ''}`, id: 'free-line' }, 'Do rozdysponowania: ', h('strong', { 'data-cents': m.toDistribute }, formatMoney(m.toDistribute))),
+      h('div', { class: 'tiles' }, accountTiles(state, today, 'deposit'), addTile('Nowe konto', 'add-account-tile', () => newAccountDialog()))));
+  } else {
+    groups.push(h('section', { class: 'tiles-group', 'aria-label': 'Przychód' },
+      h('h2', { class: 'section-title' }, 'Czyj przychód?'),
+      h('div', { class: 'tiles' }, PEOPLE.map((person) => tile({ kind: 'income', target: person, name: person, color: PERSON_COLOR[person], sub: `w tym mies.: ${formatShort(m.incomeByPerson[person] || 0)}`, id: `tile-income-${person}` })))));
+  }
+
+  return h('div', { class: 'start' },
+    notice(ctx),
+    h('button', { type: 'button', class: 'glance', id: 'glance', onclick: () => go('accounts'), 'aria-label': 'Przejdź do kont' },
+      h('span', { class: 'glance__item' }, h('span', { class: 'glance__label' }, 'Razem do dyspozycji'), h('strong', { class: p.total < 0 ? 'is-neg' : '', 'data-cents': p.total, id: 'glance-total' }, formatShort(p.total))),
+      h('span', { class: 'glance__item' }, h('span', { class: 'glance__label' }, 'Do rozdysponowania'), h('strong', { class: m.toDistribute < 0 ? 'is-neg' : '', 'data-cents': m.toDistribute, id: 'glance-free' }, formatShort(m.toDistribute)))),
+    h('div', { class: 'segmented segmented--tabs', role: 'group', 'aria-label': 'Rodzaj wpisu' },
+      TYPES.map(([id, label]) => h('button', { type: 'button', class: `segmented__opt${type === id ? ' is-active' : ''}`, id: `add-type-${id}`, 'aria-pressed': type === id ? 'true' : 'false', onclick: () => { ui.addType = id; rerender(); } }, label))),
+    ...groups,
+    recentSection(state, ui, rerender));
+}
+
+return { renderStart };
+})();
+
+// ---- views/more.js ----
+__modules['views/more.js'] = (() => {
+const { h } = __modules['ui/dom.js'];
+const LINKS = [
+  ['entries', 'Wpisy', 'Wszystkie wpisy, filtry, edycja i usuwanie'],
+  ['summary', 'Podsumowanie roku', 'Wnioski z całego roku'],
+  ['balances', 'Salda i waluty', 'ING, OKO, żelazna rezerwa, $ i €, kursy'],
+  ['bulk', 'Wiele wpisów naraz', 'Wszystkie pola w jednej kolumnie (np. przychody i wpłaty na początku miesiąca)'],
+  ['manage', 'Konta i kategorie', 'Zmiana nazw, kolorów, limitów, archiwizacja, ustawianie sald'],
+  ['settings', 'Ustawienia i wygląd', 'Kto korzysta z telefonu, motyw jasny/ciemny, powtarzane wpisy, przypomnienie'],
+  ['data', 'Chmura i kopie zapasowe', 'Logowanie, synchronizacja, kopia JSON'],
+];
+
+function renderMore({ go }) {
+  return h('nav', { class: 'more', 'aria-label': 'Więcej' }, h('ul', { class: 'more__list' }, LINKS.map(([id, title, hint]) => h('li', {},
+    h('a', { href: `#${id}`, class: 'more__link', onclick: (e) => { e.preventDefault(); go(id); } },
+      h('span', { class: 'more__text' }, h('strong', {}, title), h('span', { class: 'muted' }, hint)),
+      h('span', { class: 'more__chevron', 'aria-hidden': 'true' }, '›'))))));
+}
+
+return { renderMore };
+})();
+
+// ---- views/settings.js ----
+__modules['views/settings.js'] = (() => {
+const { h, toast, confirmDialog } = __modules['ui/dom.js'];
+const { formatMoney } = __modules['core/money.js'];
+const { PEOPLE } = __modules['core/model.js'];
+const { describeRecurring } = __modules['core/recurring.js'];
+const { buildReminderIcs, REMINDER_DAY } = __modules['core/reminder.js'];
+const { update } = __modules['store.js'];
+const { getPref, setPref, applyTheme } = __modules['prefs.js'];
+const { section, chipGroup } = __modules['views/common.js'];
+function downloadReminder() {
+  const blob = new Blob([buildReminderIcs()], { type: 'text/calendar;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = h('a', { href: url, download: 'budzet-przypomnienie.ics' });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function renderSettings({ state, rerender }) {
+  const me = getPref('me');
+  const theme = getPref('theme', 'dark');
+  return h('div', { class: 'stack' },
+    section('Ten telefon',
+      h('p', { class: 'muted' }, 'Wybór dotyczy tylko tego urządzenia. Wpisy dodane stąd będą podpisane tym imieniem.'),
+      chipGroup({ legend: 'Kto z niego korzysta', id: 'set-me', name: 'set-me', value: me, options: PEOPLE.map((p) => [p, p]), onchange: (v) => { setPref('me', v); toast(`Wpisy będą podpisane: ${v}.`, 'success'); rerender(); } }),
+      chipGroup({ legend: 'Wygląd', id: 'set-theme', name: 'set-theme', value: theme, options: [['dark', 'Ciemny'], ['light', 'Jasny']], onchange: (v) => { setPref('theme', v); applyTheme(v); rerender(); } })),
+    section('Powtarzane co miesiąc',
+      h('p', { class: 'muted' }, 'Dodajesz je przy wpisie przyciskiem „Co miesiąc”. Aplikacja sama doda taki wpis w wybranym dniu każdego miesiąca (przy najbliższym otwarciu, jeśli telefon był wyłączony).'),
+      state.recurring.length
+        ? h('ul', { class: 'rec-list', id: 'recurring-list' }, state.recurring.map((r) => h('li', { class: `rec-row${r.active ? '' : ' is-paused'}`, 'data-id': r.id },
+          h('div', { class: 'rec-row__main' }, h('strong', {}, describeRecurring(state, r)), h('span', { class: 'muted' }, `${formatMoney(r.amount)} · ${r.day}. dnia miesiąca${r.active ? '' : ' · wstrzymane'}`)),
+          h('button', { type: 'button', class: 'btn btn--small', onclick: () => update((s) => { const x = s.recurring.find((y) => y.id === r.id); x.active = !x.active; }) }, r.active ? 'Wstrzymaj' : 'Wznów'),
+          h('button', { type: 'button', class: 'btn btn--small btn--danger-ghost', onclick: async () => {
+            if (!(await confirmDialog(`Przestać powtarzać „${describeRecurring(state, r)}”? Dotychczasowe wpisy zostają.`, 'Przestań'))) return;
+            update((s) => { s.recurring = s.recurring.filter((y) => y.id !== r.id); });
+          } }, 'Usuń'))))
+        : h('p', { class: 'muted', id: 'recurring-empty' }, 'Nic nie jest jeszcze powtarzane.')),
+    section('Przypomnienie',
+      h('p', {}, `Od ${REMINDER_DAY}. dnia miesiąca na ekranie startowym pojawia się przypomnienie o uzupełnieniu przychodów, dopóki nie dodacie przychodu za dany miesiąc.`),
+      h('p', { class: 'muted' }, `Strona internetowa bez własnego serwera nie może wiarygodnie wysyłać powiadomień, gdy aplikacja jest zamknięta. Jeśli chcecie sygnał z telefonu, pobierzcie wydarzenie do kalendarza: powtarza się co miesiąc ${REMINDER_DAY}. o 9:00 i przypomina nawet przy zamkniętej aplikacji (otwórzcie pobrany plik, a kalendarz zapyta o dodanie).`),
+      h('div', { class: 'form-actions' }, h('button', { type: 'button', class: 'btn', id: 'download-ics', onclick: downloadReminder }, '📅 Pobierz przypomnienie do kalendarza'))));
+}
+
+return { renderSettings };
+})();
+
+// ---- core/bulk.js ----
+__modules['core/bulk.js'] = (() => {
+const { parseAmount } = __modules['core/money.js'];
+const { isValidDate } = __modules['core/dates.js'];
+const { newId, cleanTransaction, validateTransaction, SET_BALANCE } = __modules['core/model.js'];
+/**
+ * Turns the quick-entry form (one amount field per income source, category and account) into transactions.
+ * rows: [{ key, kind: 'income'|'expense'|'deposit'|'spend', target, text }]. Empty fields are skipped.
+ * Returns { txs, errors } where errors maps row key (or 'date') to a Polish message. Nothing is valid if errors exist.
+ */
+function buildBulkTransactions(state, { date, note = '', rows, by = null, now = Date.now() }) {
+  const errors = {};
+  const txs = [];
+  if (!isValidDate(date)) errors.date = 'Podaj prawidłową datę.';
+  for (const row of rows) {
+    const parsed = parseAmount(row.text);
+    if (!parsed.ok) { errors[row.key] = parsed.error; continue; }
+    if (!parsed.value) continue; // empty or 0
+    const tx = cleanTransaction({
+      id: newId('tx'), type: row.kind, date, amount: parsed.value, note, by, at: now,
+      person: row.kind === 'income' ? row.target : undefined,
+      accountId: row.kind === 'deposit' || row.kind === 'spend' ? row.target : undefined,
+      categoryId: row.kind === 'expense' ? row.target : undefined,
+    });
+    if (!errors.date) {
+      const err = validateTransaction(tx, state);
+      if (err) { errors[row.key] = err; continue; }
+    }
+    txs.push(tx);
+  }
+  return { txs: Object.keys(errors).length ? [] : txs, errors };
+}
+
+/** Effect of the typed (not yet saved) amounts on the money left to distribute. */
+function pendingDelta(rows) {
+  let delta = 0;
+  for (const row of rows) {
+    const p = parseAmount(row.text);
+    if (!p.ok || !p.value) continue;
+    if (row.kind === 'income') delta += p.value;
+    else if (row.kind === 'expense' || row.kind === 'deposit') delta -= p.value;
+  }
+  return delta;
+}
+
+/**
+ * Balance settings for many accounts at once. Empty fields leave the account alone;
+ * an existing setting on the same day for that account is replaced (not duplicated).
+ * Mutates `state` only when there are no errors. Returns { count, errors }.
+ */
+function applyBalanceSettings(state, { date, rows }) {
+  const errors = {};
+  if (!isValidDate(date)) errors.date = 'Podaj prawidłową datę.';
+  const changes = [];
+  for (const row of rows) {
+    const parsed = parseAmount(row.text, { allowNegative: true });
+    if (!parsed.ok) { errors[row.accountId] = parsed.error; continue; }
+    if (parsed.value === null) continue;
+    if (!state.accounts.some((a) => a.id === row.accountId)) { errors[row.accountId] = 'Nieznane konto.'; continue; }
+    changes.push({ accountId: row.accountId, amount: parsed.value });
+  }
+  if (Object.keys(errors).length) return { count: 0, errors };
+  for (const c of changes) {
+    state.transactions = state.transactions.filter((t) => !(t.type === SET_BALANCE && t.accountId === c.accountId && t.date === date));
+    state.transactions.push({ id: newId('bal'), type: SET_BALANCE, date, amount: c.amount, note: '', accountId: c.accountId });
+  }
+  return { count: changes.length, errors };
+}
+
+/** Fresh start: removes all entries and bank balances, keeps accounts (opening 0), categories and rates. */
+function clearHistory(state) {
+  state.transactions = [];
+  state.snapshots = [];
+  for (const a of state.accounts) a.opening = 0;
+}
+
+return { buildBulkTransactions, pendingDelta, applyBalanceSettings, clearHistory };
+})();
+
+// ---- views/bulkForm.js ----
+__modules['views/bulkForm.js'] = (() => {
+const { h, toast } = __modules['ui/dom.js'];
+const { formatMoney } = __modules['core/money.js'];
+const { todayISO, isValidDate, monthKey, monthLabel } = __modules['core/dates.js'];
+const { PEOPLE } = __modules['core/model.js'];
+const { monthStats } = __modules['core/calc.js'];
+const { buildBulkTransactions, pendingDelta } = __modules['core/bulk.js'];
+const { update, getState } = __modules['store.js'];
+const { getPref } = __modules['prefs.js'];
+const { activeAccounts, activeCategories } = __modules['views/common.js'];
+// Quick entry: every income source, category and account has its own amount field, all visible at once.
+
+const safeId = (key) => `q-${key.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+
+function bulkForm() {
+  const state = getState();
+  const groups = [
+    { title: 'Przychody', kind: 'income', items: PEOPLE.map((p) => ({ target: p, label: p })) },
+    { title: 'Wydatki stałe', kind: 'expense', items: activeCategories(state).map((c) => ({ target: c.id, label: c.name })) },
+    { title: 'Wpłaty na konta wirtualne', kind: 'deposit', items: activeAccounts(state).map((a) => ({ target: a.id, label: a.name, color: a.color })) },
+    { title: 'Wydatki z kont wirtualnych', kind: 'spend', items: activeAccounts(state).map((a) => ({ target: a.id, label: a.name, color: a.color })) },
+  ].filter((g) => g.items.length);
+
+  const rows = [];
+  const dateInput = h('input', { type: 'date', id: 'q-date', value: todayISO(), required: true, 'aria-describedby': 'q-date-err' });
+  const noteInput = h('input', { type: 'text', id: 'q-note', maxlength: 200, placeholder: 'np. wypłata, rachunki za grudzień' });
+  const dateErr = h('p', { class: 'field__error', id: 'q-date-err' });
+  const availEls = [];
+  const makeAvail = (id) => { const el = h('div', { class: 'avail', id, 'aria-live': 'polite' }); availEls.push(el); return el; };
+
+  function refreshAvail() {
+    const date = dateInput.value;
+    const entered = rows.map((r) => ({ kind: r.kind, text: r.input.value }));
+    for (const el of availEls) {
+      if (!isValidDate(date)) { el.replaceChildren(); continue; }
+      const key = monthKey(date);
+      const now = monthStats(getState(), key).toDistribute;
+      const after = now + pendingDelta(entered);
+      el.className = `avail${after < 0 ? ' avail--over' : ''}`;
+      el.replaceChildren(...[
+        h('span', {}, `Do rozdysponowania (${monthLabel(key)}): `), h('strong', { 'data-cents': now }, formatMoney(now)),
+        after !== now ? h('span', {}, ' → po zapisie: ', h('strong', { 'data-cents': after, class: 'avail__after' }, formatMoney(after))) : null,
+        after < 0 ? h('span', { class: 'avail__warn' }, ' ⚠ Więcej niż zostało z przychodów wspólnych.') : null].filter(Boolean));
+    }
+  }
+
+  const sections = groups.map((g) => h('fieldset', { class: 'quick__group', 'data-kind': g.kind },
+    h('legend', {}, g.title),
+    g.kind === 'deposit' ? makeAvail('q-avail-deposit') : null,
+    g.items.map((item) => {
+      const key = `${g.kind}:${item.target}`;
+      const id = safeId(key);
+      const input = h('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', id, class: 'quick__input', placeholder: '0,00', 'aria-describedby': `${id}-err`, oninput: refreshAvail });
+      const err = h('p', { class: 'field__error', id: `${id}-err` });
+      rows.push({ key, kind: g.kind, target: item.target, input, err });
+      return h('div', { class: 'quick__row' },
+        h('label', { for: id }, item.color ? h('span', { class: 'acc-card__dot', style: `background:${item.color};color:${item.color}`, 'aria-hidden': 'true' }) : null, item.label),
+        input, err);
+    })));
+
+  dateInput.addEventListener('input', refreshAvail);
+  const form = h('form', { class: 'quick', id: 'quick-form', novalidate: true, 'aria-label': 'Szybki wpis' },
+    h('div', { class: 'quick__meta' },
+      h('div', { class: 'field' }, h('label', { for: 'q-date' }, 'Data wpisów'), dateInput, dateErr),
+      h('div', { class: 'field' }, h('label', { for: 'q-note' }, 'Opis (opcjonalnie, dla wszystkich)'), noteInput)),
+    sections,
+    makeAvail('q-avail-total'),
+    h('div', { class: 'form-actions quick__actions' },
+      h('button', { type: 'submit', class: 'btn btn--primary' }, 'Zapisz wszystko'),
+      h('button', { type: 'reset', class: 'btn' }, 'Wyczyść pola')),
+    h('p', { class: 'muted' }, 'Wypełnij tylko potrzebne pola – puste są pomijane. Enter zapisuje. Każda kwota tworzy osobny wpis z wybraną datą. Przeniesienia między kontami dodasz w zakładce „Wpisy”.'));
+
+  form.addEventListener('reset', () => setTimeout(() => { for (const r of rows) { r.err.textContent = ''; r.input.removeAttribute('aria-invalid'); } refreshAvail(); }, 0));
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const { txs, errors } = buildBulkTransactions(getState(), {
+      date: dateInput.value, note: noteInput.value.trim(), by: getPref('me'),
+      rows: rows.map((r) => ({ key: r.key, kind: r.kind, target: r.target, text: r.input.value })),
+    });
+    dateErr.textContent = errors.date || '';
+    if (errors.date) dateInput.setAttribute('aria-invalid', 'true'); else dateInput.removeAttribute('aria-invalid');
+    for (const r of rows) {
+      r.err.textContent = errors[r.key] || '';
+      if (errors[r.key]) r.input.setAttribute('aria-invalid', 'true'); else r.input.removeAttribute('aria-invalid');
+    }
+    if (Object.keys(errors).length) {
+      form.querySelector('[aria-invalid="true"]')?.focus();
+      toast('Popraw zaznaczone pola – nic nie zostało zapisane.', 'error');
+      return;
+    }
+    if (!txs.length) { toast('Wpisz przynajmniej jedną kwotę.', 'error'); return; }
+    update((s) => { s.transactions.push(...txs); });
+    toast(`Zapisano ${txs.length} ${txs.length === 1 ? 'wpis' : txs.length < 5 ? 'wpisy' : 'wpisów'}.`, 'success');
+  });
+
+  refreshAvail();
+  return form;
+}
+
+return { bulkForm };
 })();
 
 // ---- core/grid.js ----
@@ -1919,10 +3216,10 @@ return { setBalancesSection };
 __modules['views/accounts.js'] = (() => {
 const { h, select, confirmDialog, toast } = __modules['ui/dom.js'];
 const { parseAmount, centsToInput, formatMoney } = __modules['core/money.js'];
-const { LOCATIONS, DEFAULT_THRESHOLD, validateAccountInput, validateCategoryInput, canDeleteAccount, canDeleteCategory, accountUsage, categoryUsage, newId, nextAccountColor } = __modules['core/model.js'];
+const { LOCATIONS, DEFAULT_THRESHOLD, validateAccountInput, validateCategoryInput, canDeleteAccount, canDeleteCategory, accountUsage, categoryUsage, newId, nextAccountColor, nextColor } = __modules['core/model.js'];
 const { accountBalances } = __modules['core/calc.js'];
 const { update } = __modules['store.js'];
-const { section } = __modules['views/common.js'];
+const { section, colorPicker } = __modules['views/common.js'];
 const { setBalancesSection } = __modules['views/setBalances.js'];
 const LOCATION_OPTS = Object.entries(LOCATIONS);
 
@@ -1938,7 +3235,7 @@ function readAccountForm(form) {
       location: String(data.get('location')),
       opening: opening.value ?? 0,
       threshold: threshold.value ?? 0,
-      color: String(data.get('color') || '#257de0'),
+      color: String(data.get('color') || '#22d3ee'),
     },
   };
 }
@@ -1949,7 +3246,7 @@ function accountFields(prefix, a) {
     h('div', { class: 'field' }, h('label', { for: `${prefix}-loc` }, 'Gdzie leżą pieniądze'), select(LOCATION_OPTS, a.location, { id: `${prefix}-loc`, name: 'location' })),
     h('div', { class: 'field' }, h('label', { for: `${prefix}-open` }, 'Saldo początkowe (zł)'), h('input', { id: `${prefix}-open`, name: 'opening', type: 'text', inputmode: 'decimal', value: centsToInput(a.opening) })),
     h('div', { class: 'field' }, h('label', { for: `${prefix}-thr` }, 'Ostrzegaj poniżej (zł)'), h('input', { id: `${prefix}-thr`, name: 'threshold', type: 'text', inputmode: 'decimal', value: centsToInput(a.threshold), 'aria-describedby': `${prefix}-thr-hint` }), h('p', { class: 'field__hint', id: `${prefix}-thr-hint` }, '0 = bez ostrzeżenia (minus i tak będzie czerwony)')),
-    h('div', { class: 'field field--color' }, h('label', { for: `${prefix}-color` }, 'Kolor'), h('input', { id: `${prefix}-color`, name: 'color', type: 'color', value: a.color })),
+    colorPicker({ value: a.color, id: `${prefix}-color` }),
   ];
 }
 
@@ -2012,6 +3309,8 @@ function categoryRow(state, c) {
   const form = h('form', { class: `cat-row${c.archived ? ' is-archived' : ''}`, 'data-category': c.id, novalidate: true },
     h('label', { class: 'sr-only', for: `cat-${c.id}-name` }, 'Nazwa kategorii'),
     h('input', { id: `cat-${c.id}-name`, name: 'name', type: 'text', maxlength: 40, value: c.name }),
+    h('label', { class: 'cat-row__limit' }, h('span', {}, 'Limit (zł/mies.)'), h('input', { name: 'limit', type: 'text', inputmode: 'decimal', placeholder: 'brak', 'aria-label': `Limit miesięczny: ${c.name}`, value: c.limit ? centsToInput(c.limit) : '' })),
+    colorPicker({ value: c.color, id: `cat-${c.id}-color`, name: 'color' }),
     h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'loan', checked: c.loan }), 'kredyt'),
     h('span', { class: 'muted' }, `wpisów: ${usage}`),
     h('button', { type: 'submit', class: 'btn btn--small' }, 'Zapisz'),
@@ -2026,9 +3325,10 @@ function categoryRow(state, c) {
     e.preventDefault();
     const data = new FormData(form);
     const name = String(data.get('name') || '').trim();
-    const err = validateCategoryInput({ name }, state, c.id);
+    const limit = parseAmount(data.get('limit'));
+    const err = validateCategoryInput({ name }, state, c.id) || (limit.ok ? null : `Limit: ${limit.error}`);
     if (err) { errEl.textContent = err; return; }
-    update((s) => { Object.assign(s.categories.find((x) => x.id === c.id), { name, loan: data.get('loan') === 'on' }); });
+    update((s) => { Object.assign(s.categories.find((x) => x.id === c.id), { name, loan: data.get('loan') === 'on', color: String(data.get('color')), limit: limit.value || 0 }); });
     toast('Zapisano kategorię.', 'success');
   });
   return form;
@@ -2039,6 +3339,8 @@ function newCategoryForm(state) {
   const form = h('form', { class: 'cat-row cat-row--new', id: 'new-category', novalidate: true },
     h('label', { class: 'sr-only', for: 'cat-new-name' }, 'Nazwa nowej kategorii'),
     h('input', { id: 'cat-new-name', name: 'name', type: 'text', maxlength: 40, placeholder: 'Nowa kategoria, np. Internet' }),
+    h('label', { class: 'cat-row__limit' }, h('span', {}, 'Limit (zł/mies.)'), h('input', { name: 'limit', type: 'text', inputmode: 'decimal', placeholder: 'brak', 'aria-label': 'Limit miesięczny nowej kategorii' })),
+    colorPicker({ value: nextColor(state), id: 'cat-new-color', name: 'color' }),
     h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'loan' }), 'kredyt'),
     h('button', { type: 'submit', class: 'btn btn--primary btn--small' }, 'Dodaj kategorię'),
     errEl);
@@ -2046,9 +3348,10 @@ function newCategoryForm(state) {
     e.preventDefault();
     const data = new FormData(form);
     const name = String(data.get('name') || '').trim();
-    const err = validateCategoryInput({ name }, state);
+    const limit = parseAmount(data.get('limit'));
+    const err = validateCategoryInput({ name }, state) || (limit.ok ? null : `Limit: ${limit.error}`);
     if (err) { errEl.textContent = err; return; }
-    update((s) => { s.categories.push({ id: newId('cat'), name, loan: data.get('loan') === 'on', archived: false }); });
+    update((s) => { s.categories.push({ id: newId('cat'), name, loan: data.get('loan') === 'on', archived: false, color: String(data.get('color')), limit: limit.value || 0 }); });
     toast(`Dodano kategorię „${name}”.`, 'success');
   });
   return form;
@@ -2514,487 +3817,13 @@ function monthTable(r) {
 return { renderSummary };
 })();
 
-// ---- cloud/config.js ----
-__modules['cloud/config.js'] = (() => {
-// Reads window.BUDZET_CONFIG (file config.js in the web version) and checks that it was filled in.
-// The Firebase web config is public by design; access is guarded by Firestore rules (buildRules).
-
-const FIREBASE_SDK_VERSION = '13.4.0';
-const FIREBASE_KEYS = ['apiKey', 'authDomain', 'projectId', 'appId'];
-const EMAIL_RE = /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/;
-const HOUSEHOLD_RE = /^[A-Za-z0-9_-]{1,64}$/;
-const PLACEHOLDER_RE = /wklej|example\.com|TU_|xxx/i;
-
-/** @returns {{ present: boolean, ok: boolean, problems: string[], config: object|null }} */
-function readCloudConfig(raw) {
-  if (raw === undefined || raw === null) return { present: false, ok: false, problems: [], config: null };
-  const problems = [];
-  if (typeof raw !== 'object') return { present: true, ok: false, problems: ['Plik config.js ma nieprawidłowy format.'], config: null };
-
-  const fb = raw.firebase && typeof raw.firebase === 'object' ? raw.firebase : {};
-  for (const key of FIREBASE_KEYS) {
-    const v = fb[key];
-    if (typeof v !== 'string' || !v.trim() || PLACEHOLDER_RE.test(v)) problems.push(`Uzupełnij firebase.${key} (skopiuj z konsoli Firebase).`);
-  }
-
-  const emails = Array.isArray(raw.allowedEmails) ? raw.allowedEmails.map((e) => String(e).trim().toLowerCase()) : [];
-  const valid = emails.filter((e) => EMAIL_RE.test(e) && !PLACEHOLDER_RE.test(e));
-  // The list is optional: the real guard is the Firestore rules. In a public repository this file is public,
-  // so the guide recommends leaving it empty.
-  if (valid.length !== emails.length) problems.push('Któryś adres w allowedEmails jest nieprawidłowy albo jest jeszcze przykładowy.');
-
-  const householdId = raw.householdId === undefined ? 'dom' : raw.householdId;
-  if (typeof householdId !== 'string' || !HOUSEHOLD_RE.test(householdId)) problems.push('householdId może zawierać tylko litery, cyfry, - i _.');
-
-  const config = { firebase: { ...fb }, allowedEmails: [...new Set(valid)], householdId: typeof householdId === 'string' ? householdId : 'dom' };
-  return { present: true, ok: problems.length === 0, problems, config };
-}
-
-function isEmailAllowed(config, email) {
-  if (!email) return false;
-  return config.allowedEmails.length === 0 || config.allowedEmails.includes(String(email).trim().toLowerCase());
-}
-
-const isValidEmail = (e) => EMAIL_RE.test(String(e).trim().toLowerCase());
-
-/** Firestore security rules for the given e-mails. Only addresses that passed validation are ever embedded. */
-function buildRules(emails) {
-  const list = emails.map((e) => String(e).trim().toLowerCase()).filter((e) => EMAIL_RE.test(e)).map((e) => `'${e}'`).join(', ');
-  return `rules_version = '2';
-service cloud.firestore {
-  match /databases/{database}/documents {
-    // Dostęp tylko dla zalogowanych kontem Google z tej listy (małymi literami):
-    function allowed() {
-      return request.auth != null
-        && request.auth.token.email_verified == true
-        && request.auth.token.email.lower() in [${list}];
-    }
-
-    function validDoc() {
-      return request.resource.data.keys().hasOnly(['data', 'rev', 'savedAt', 'savedBy'])
-        && request.resource.data.data is string
-        && request.resource.data.data.size() < 900000
-        && request.resource.data.rev is int;
-    }
-
-    match /households/{householdId} {
-      allow read: if allowed();
-      allow create: if allowed() && validDoc() && request.resource.data.rev == 1;
-      allow update: if allowed() && validDoc() && request.resource.data.rev == resource.data.rev + 1;
-      allow delete: if false;
-    }
-
-    match /{document=**} {
-      allow read, write: if false;
-    }
-  }
-}
-`;
-}
-
-return { FIREBASE_SDK_VERSION, readCloudConfig, isEmailAllowed, isValidEmail, buildRules };
-})();
-
-// ---- core/merge.js ----
-__modules['core/merge.js'] = (() => {
-const { CURRENCIES } = __modules['core/model.js'];
-// Three-way merge of two copies of the budget edited on different devices.
-// base = the last version both sides agreed on (null when they never synced), local and remote = current copies.
-// Rules: what only one side changed wins; when both changed the same item, the local edit wins;
-// an item deleted on one side stays deleted unless the other side edited it meanwhile.
-
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-
-function mergeList(baseList, localList, remoteList, key) {
-  const index = (list) => new Map((list || []).map((x) => [x[key], x]));
-  const B = index(baseList);
-  const L = index(localList);
-  const R = index(remoteList);
-  const order = [...R.keys(), ...[...L.keys()].filter((k) => !R.has(k))];
-  const out = [];
-  for (const k of order) {
-    const b = B.get(k);
-    const l = L.get(k);
-    const r = R.get(k);
-    if (l && r) out.push(!same(b, l) ? l : r);
-    else if (l && !r) { if (!b || !same(b, l)) out.push(l); } // added locally, or edited locally while deleted remotely
-    else if (!l && r) { if (!b || !same(b, r)) out.push(r); } // added remotely, or edited remotely while deleted locally
-  }
-  return out;
-}
-
-/** Puts back accounts/categories that a kept entry still needs (e.g. deleted on one device, used on the other). */
-function repairReferences(result, ...sources) {
-  const need = (list, ids) => {
-    const have = new Set(result[list].map((x) => x.id));
-    for (const id of ids) {
-      if (!id || have.has(id)) continue;
-      const found = sources.map((s) => s?.[list]?.find((x) => x.id === id)).find(Boolean);
-      if (found) { result[list].push(found); have.add(id); }
-    }
-  };
-  need('accounts', result.transactions.flatMap((t) => [t.accountId, t.toAccountId]));
-  need('categories', result.transactions.map((t) => t.categoryId));
-}
-
-function mergeStates(base, local, remote) {
-  if (!remote) return local;
-  if (!local) return remote;
-  const b = base || { accounts: [], categories: [], transactions: [], snapshots: [], fx: {}, settings: {} };
-  const result = {
-    ...remote,
-    accounts: mergeList(b.accounts, local.accounts, remote.accounts, 'id'),
-    categories: mergeList(b.categories, local.categories, remote.categories, 'id'),
-    transactions: mergeList(b.transactions, local.transactions, remote.transactions, 'id'),
-    snapshots: mergeList(b.snapshots, local.snapshots, remote.snapshots, 'month').sort((x, y) => x.month.localeCompare(y.month)),
-    fx: {},
-    settings: !same(b.settings, local.settings) ? local.settings : remote.settings,
-    savedAt: [local.savedAt, remote.savedAt].filter(Boolean).sort().pop() || null,
-  };
-  for (const cur of CURRENCIES) {
-    result.fx[cur] = !same(b.fx?.[cur], local.fx?.[cur]) ? local.fx[cur] : remote.fx[cur];
-  }
-  repairReferences(result, local, remote, base);
-  return result;
-}
-
-return { mergeStates };
-})();
-
-// ---- cloud/sync.js ----
-__modules['cloud/sync.js'] = (() => {
-const { mergeStates } = __modules['core/merge.js'];
-const { normalizeState } = __modules['core/model.js'];
-// Keeps the local copy and one shared cloud document in step.
-// The cloud part is hidden behind `adapter` so the logic can be tested without Firebase:
-//   adapter.subscribe(onDoc, onError) -> unsubscribe   (onDoc gets {data, rev} or null)
-//   adapter.commit(build) -> Promise<doc>             (build(remoteDoc|null) returns the doc to write, or null for "no change";
-//                                                     runs atomically and may be retried; resolves with the doc now in the cloud)
-// `meta` persists {base, rev, dirty} between page loads: base = last JSON both sides agreed on.
-
-const RETRY_MS = [3000, 10000, 30000, 60000];
-
-const isBlank = (s) => s.transactions.length === 0 && s.snapshots.length === 0;
-
-function createSyncEngine({ adapter, meta, getLocal, applyRemote, onStatus = () => {}, isOnline = () => true, delay = 1500, author = '' }) {
-  let m = { base: null, rev: 0, dirty: true, ...(meta.load() || {}) };
-  let localVersion = 0;
-  let pushing = null;
-  let again = false;
-  let timer = null;
-  let unsubscribe = null;
-  let failures = 0;
-  let running = false;
-
-  const save = () => meta.save(m);
-  const status = (kind, detail = '') => onStatus({ kind, detail, dirty: m.dirty });
-
-  const parse = (doc) => normalizeState(JSON.parse(doc.data));
-
-  function schedule(ms = delay) {
-    if (!running) return;
-    clearTimeout(timer);
-    timer = setTimeout(() => { timer = null; push(); }, ms);
-  }
-
-  function onRemote(doc) {
-    if (!running) return;
-    if (doc && doc.rev === m.rev && !m.dirty) { status('synced'); return; }
-    if (pushing) { again = true; return; }
-    if (doc && !m.dirty && doc.rev !== m.rev) {
-      try {
-        applyRemote(parse(doc));
-        m.base = doc.data;
-        m.rev = doc.rev;
-        save();
-        status('synced');
-      } catch (err) {
-        status('error', `Dane w chmurze są uszkodzone: ${err.message}`);
-      }
-      return;
-    }
-    schedule(0); // local changes (or no cloud copy yet) – merge and send
-  }
-
-  function onError(err) {
-    if (err?.code === 'permission-denied') status('denied', 'Brak dostępu do danych w chmurze. Sprawdź reguły Firestore i listę e-maili.');
-    else status(isOnline() ? 'error' : 'offline', err?.message || '');
-  }
-
-  async function push() {
-    if (!running) return;
-    if (pushing) { again = true; return pushing; }
-    if (!isOnline()) { status('offline'); return; }
-    const startVersion = localVersion;
-    const local = getLocal();
-    status('syncing');
-    pushing = (async () => {
-      try {
-        let merged = local;
-        let text = JSON.stringify(local);
-        const doc = await adapter.commit((remote) => {
-          const remoteState = remote ? parse(remote) : null;
-          if (remoteState && !m.base && isBlank(local)) merged = remoteState; // fresh device: take what is in the cloud
-          else {
-            merged = mergeStates(m.base ? JSON.parse(m.base) : null, local, remoteState);
-            try { merged = normalizeState(merged); } catch { merged = local; } // never write data the app cannot read
-          }
-          text = JSON.stringify(merged);
-          if (remote && remote.data === text) return null;
-          return { data: text, rev: (remote?.rev || 0) + 1, savedAt: new Date().toISOString(), savedBy: author };
-        });
-        failures = 0;
-        m.base = text;
-        m.rev = doc.rev;
-        if (localVersion === startVersion) {
-          m.dirty = false;
-          if (JSON.stringify(local) !== text) applyRemote(merged);
-        }
-        save();
-        status(m.dirty ? 'pending' : 'synced');
-      } catch (err) {
-        failures += 1;
-        onError(err);
-        if (err?.code !== 'permission-denied') schedule(RETRY_MS[Math.min(failures - 1, RETRY_MS.length - 1)]);
-      } finally {
-        pushing = null;
-      }
-      if (running && (again || m.dirty) && failures === 0) { again = false; schedule(m.dirty ? delay : 0); }
-    })();
-    return pushing;
-  }
-
-  return {
-    start() {
-      if (running) return;
-      running = true;
-      status('syncing');
-      unsubscribe = adapter.subscribe(onRemote, onError);
-      if (m.dirty) schedule(0);
-    },
-    stop() {
-      running = false;
-      clearTimeout(timer);
-      unsubscribe?.();
-      unsubscribe = null;
-    },
-    /** Call after every change made on this device. */
-    localChanged() {
-      localVersion += 1;
-      if (!m.dirty) { m.dirty = true; save(); }
-      status('pending');
-      schedule();
-    },
-    /** Send now (e.g. after coming back online or when the user taps "Synchronizuj"). */
-    syncNow() {
-      failures = 0;
-      clearTimeout(timer);
-      return push();
-    },
-    /** Forget the shared base, so the next sync merges both copies without deleting anything. */
-    reset() {
-      m = { base: null, rev: 0, dirty: true };
-      save();
-    },
-    get pendingChanges() { return m.dirty; },
-    whenIdle: () => pushing || Promise.resolve(),
-  };
-}
-
-return { createSyncEngine };
-})();
-
-// ---- cloud/firebase.js ----
-__modules['cloud/firebase.js'] = (() => {
-const { FIREBASE_SDK_VERSION } = __modules['cloud/config.js'];
-// Thin wrapper over the Firebase SDK (loaded from Google's CDN only in the online version).
-// Everything Firebase-specific lives here; sync.js only sees subscribe/commit.
-
-const CDN = `https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/`;
-
-async function loadFirebase(config) {
-  const [appMod, authMod, fsMod] = await Promise.all([
-    import(`${CDN}firebase-app.js`),
-    import(`${CDN}firebase-auth.js`),
-    import(`${CDN}firebase-firestore.js`),
-  ]);
-  const app = appMod.initializeApp(config.firebase);
-  const auth = authMod.getAuth(app);
-  const db = fsMod.initializeFirestore(app, { localCache: fsMod.memoryLocalCache() });
-  const ref = fsMod.doc(db, 'households', config.householdId);
-  authMod.getRedirectResult(auth).catch(() => {});
-
-  return {
-    onUser(fn) {
-      return authMod.onAuthStateChanged(auth, (u) => fn(u ? { email: u.email, name: u.displayName || u.email, verified: u.emailVerified } : null));
-    },
-    async signIn() {
-      const provider = new authMod.GoogleAuthProvider();
-      provider.setCustomParameters({ prompt: 'select_account' });
-      try {
-        await authMod.signInWithPopup(auth, provider);
-      } catch (err) {
-        if (['auth/popup-blocked', 'auth/operation-not-supported-in-this-environment', 'auth/cancelled-popup-request'].includes(err?.code)) {
-          await authMod.signInWithRedirect(auth, provider);
-          return;
-        }
-        throw err;
-      }
-    },
-    signOut: () => authMod.signOut(auth),
-    adapter: {
-      subscribe(onDoc, onError) {
-        return fsMod.onSnapshot(ref, (snap) => onDoc(snap.exists() ? snap.data() : null), onError);
-      },
-      commit(build) {
-        return fsMod.runTransaction(db, async (t) => {
-          const snap = await t.get(ref);
-          const remote = snap.exists() ? snap.data() : null;
-          const next = build(remote);
-          if (!next) return remote;
-          t.set(ref, next);
-          return next;
-        });
-      },
-    },
-  };
-}
-
-return { loadFirebase };
-})();
-
-// ---- cloud/cloud.js ----
-__modules['cloud/cloud.js'] = (() => {
-const { readCloudConfig, isEmailAllowed } = __modules['cloud/config.js'];
-const { createSyncEngine } = __modules['cloud/sync.js'];
-const { loadFirebase } = __modules['cloud/firebase.js'];
-const { getState, replaceState, subscribe } = __modules['store.js'];
-// Glue between the app, Firebase and the sync engine. Present only in the online version (config.js).
-
-const META_KEY = 'budzet-domowy:sync';
-
-const STATUS_TEXT = {
-  off: 'Tylko na tym urządzeniu',
-  loading: 'Łączenie z chmurą…',
-  'signed-out': 'Nie zalogowano – dane tylko na tym urządzeniu',
-  syncing: 'Synchronizacja…',
-  pending: 'Zmiany czekają na wysłanie',
-  synced: 'Zsynchronizowano',
-  offline: 'Offline – zmiany wyślą się później',
-  error: 'Błąd synchronizacji – spróbuję ponownie',
-  denied: 'Brak dostępu do chmury',
-  forbidden: 'To konto Google nie ma dostępu',
-  unavailable: 'Nie udało się połączyć z chmurą',
-};
-
-const cloud = {
-  info: readCloudConfig(typeof window !== 'undefined' ? window.BUDZET_CONFIG : undefined),
-  kind: 'off',
-  detail: '',
-  user: null,
-  lastSync: null,
-};
-
-let fb = null;
-let engine = null;
-let changed = () => {};
-
-const metaStore = (householdId) => ({
-  load() {
-    try {
-      const m = JSON.parse(localStorage.getItem(META_KEY) || 'null');
-      return m && m.householdId === householdId ? m : null;
-    } catch { return null; }
-  },
-  save(m) { localStorage.setItem(META_KEY, JSON.stringify({ ...m, householdId })); },
-});
-
-function setStatus(kind, detail = '') {
-  cloud.kind = kind;
-  cloud.detail = detail;
-  if (kind === 'synced') cloud.lastSync = new Date();
-  changed();
-}
-
-const cloudStatusText = () => STATUS_TEXT[cloud.kind] || '';
-const cloudEnabled = () => cloud.info.present;
-
-function startEngine(user) {
-  engine?.stop();
-  engine = createSyncEngine({
-    adapter: fb.adapter,
-    meta: metaStore(cloud.info.config.householdId),
-    getLocal: getState,
-    applyRemote: (s) => replaceState(s, { origin: 'remote' }),
-    onStatus: ({ kind, detail }) => setStatus(kind, detail),
-    isOnline: () => navigator.onLine !== false,
-    author: user.email,
-  });
-  engine.start();
-}
-
-async function connect() {
-  if (fb) return;
-  setStatus('loading');
-  try {
-    fb = await loadFirebase(cloud.info.config);
-  } catch (err) {
-    fb = null;
-    setStatus('unavailable', navigator.onLine === false ? 'Brak internetu. Aplikacja działa na danych z tego urządzenia.' : String(err?.message || err));
-    return;
-  }
-  fb.onUser(async (user) => {
-    cloud.user = user;
-    if (!user) { engine?.stop(); engine = null; setStatus('signed-out'); return; }
-    if (!isEmailAllowed(cloud.info.config, user.email)) {
-      engine?.stop(); engine = null;
-      setStatus('forbidden', `Konto ${user.email} nie jest na liście allowedEmails w config.js.`);
-      return;
-    }
-    startEngine(user);
-  });
-}
-
-function initCloud({ onChange }) {
-  changed = onChange;
-  if (!cloud.info.present) return;
-  if (!cloud.info.ok) { setStatus('off'); return; }
-  subscribe((_state, origin) => { if (origin !== 'remote') engine?.localChanged(); });
-  window.addEventListener('online', () => { if (!fb) connect(); else engine?.syncNow(); });
-  window.addEventListener('offline', () => setStatus('offline'));
-  connect();
-}
-
-const cloudActions = {
-  async signIn() {
-    if (!fb) await connect();
-    if (!fb) return;
-    try {
-      await fb.signIn();
-    } catch (err) {
-      if (err?.code !== 'auth/popup-closed-by-user') setStatus('signed-out', `Nie udało się zalogować (${err?.code || err?.message}).`);
-    }
-  },
-  async signOut() {
-    engine?.stop();
-    engine = null;
-    await fb?.signOut();
-  },
-  syncNow: () => engine?.syncNow(),
-  /** Merge both copies again without deleting anything (use after a problem). */
-  resync() { engine?.reset(); return engine?.syncNow(); },
-};
-
-return { cloud, cloudStatusText, cloudEnabled, initCloud, cloudActions };
-})();
-
 // ---- views/cloud.js ----
 __modules['views/cloud.js'] = (() => {
 const { h, toast } = __modules['ui/dom.js'];
 const { cloud, cloudActions, cloudStatusText } = __modules['cloud/cloud.js'];
 const { buildRules, isValidEmail } = __modules['cloud/config.js'];
 const { section } = __modules['views/common.js'];
-// "Chmura" section of the "Plik i kopie" tab (online version only).
+// "Chmura" section of the "Chmura i kopie zapasowe" page (online version only).
 
 const TIME = new Intl.DateTimeFormat('pl-PL', { hour: '2-digit', minute: '2-digit' });
 
@@ -3121,11 +3950,19 @@ __modules['app.js'] = (() => {
 const { h, clear, toast } = __modules['ui/dom.js'];
 const { installChartTooltip } = __modules['ui/charts.js'];
 const { todayISO } = __modules['core/dates.js'];
+const { dueRecurring, applyRecurring } = __modules['core/recurring.js'];
+const { icon } = __modules['ui/icons.js'];
+const { applyTheme } = __modules['prefs.js'];
 const { createDefaultState } = __modules['core/model.js'];
-const { initState, getState, subscribe, replaceState, setFileHandle, getFileHandle, flushToFile, saveStatus } = __modules['store.js'];
-const { loadLocal, restoreHandle, requestHandlePermission, readFromHandle, writeToHandle, createDataFile, openDataFile, forgetHandle, pickNewer, supportsFileAccess } = __modules['storage.js'];
+const { initState, getState, subscribe, replaceState, update, setFileHandle, getFileHandle, flushToFile, saveStatus } = __modules['store.js'];
+const { loadLocal, restoreHandle, requestHandlePermission, readFromHandle, writeToHandle, createDataFile, openDataFile, forgetHandle, pickNewer } = __modules['storage.js'];
 const { refreshRates } = __modules['rates.js'];
-const { renderDashboard } = __modules['views/dashboard.js'];
+const { renderAccountsOverview } = __modules['views/dashboard.js'];
+const { renderStart } = __modules['views/start.js'];
+const { renderMore } = __modules['views/more.js'];
+const { renderSettings } = __modules['views/settings.js'];
+const { bulkForm } = __modules['views/bulkForm.js'];
+const { section } = __modules['views/common.js'];
 const { renderEntries } = __modules['views/entries.js'];
 const { renderSheet } = __modules['views/sheet.js'];
 const { renderAccounts } = __modules['views/accounts.js'];
@@ -3134,19 +3971,33 @@ const { renderStats } = __modules['views/stats.js'];
 const { renderSummary } = __modules['views/summary.js'];
 const { renderData } = __modules['views/data.js'];
 const { initCloud, cloudEnabled, cloudStatusText, cloud } = __modules['cloud/cloud.js'];
-const TABS = [
-  ['dashboard', 'Pulpit', renderDashboard],
-  ['sheet', 'Arkusz', renderSheet],
-  ['entries', 'Wpisy', renderEntries],
-  ['balances', 'Salda i waluty', renderBalances],
-  ['accounts', 'Konta i kategorie', renderAccounts],
-  ['stats', 'Statystyki', renderStats],
-  ['summary', 'Podsumowanie roku', renderSummary],
-  ['data', 'Plik i kopie', renderData],
+// Bottom menu (phone) / top tabs (computer).
+const NAV = [
+  ['add', 'Dodaj', 'add', renderStart],
+  ['accounts', 'Konta', 'accounts', renderAccountsOverview],
+  ['stats', 'Statystyki', 'stats', renderStats],
+  ['sheet', 'Arkusz', 'sheet', renderSheet],
+  ['more', 'Więcej', 'more', renderMore],
 ];
+// Screens opened from "Więcej" (the menu item "Więcej" stays highlighted).
+const PAGES = [
+  ['entries', 'Wpisy', renderEntries],
+  ['summary', 'Podsumowanie roku', renderSummary],
+  ['balances', 'Salda i waluty', renderBalances],
+  ['bulk', 'Wiele wpisów naraz', () => h('div', { class: 'stack' }, section('Wiele wpisów naraz', bulkForm()))],
+  ['manage', 'Konta i kategorie', renderAccounts],
+  ['settings', 'Ustawienia i wygląd', renderSettings],
+  ['data', 'Chmura i kopie zapasowe', renderData],
+];
+const ALIASES = { dashboard: 'add' };
+const ROUTES = [...NAV.map(([id, , , view]) => [id, view]), ...PAGES.map(([id, , view]) => [id, view])];
+const isRoute = (id) => ROUTES.some(([r]) => r === id);
+const navOf = (tab) => (NAV.some(([id]) => id === tab) ? tab : 'more');
 
 const ui = {
-  tab: 'dashboard',
+  tab: 'add',
+  addType: 'spend',
+  onlyMine: false,
   entries: { month: null, type: 'all', target: 'all', editingId: null },
   balances: { month: null, year: null, base: null },
   stats: { year: null },
@@ -3221,7 +4072,8 @@ async function attachHandle(handle) {
 }
 
 function go(tab) {
-  if (!TABS.some(([id]) => id === tab)) tab = 'dashboard';
+  tab = ALIASES[tab] || tab;
+  if (!isRoute(tab)) tab = 'add';
   ui.tab = tab;
   if (location.hash !== `#${tab}`) history.replaceState(null, '', `#${tab}`);
   render();
@@ -3236,7 +4088,7 @@ function statusPill() {
   const handle = getFileHandle();
   return {
     cls: `save-status--${saveStatus.kind}`,
-    text: handle || saveStatus.kind === 'error' || saveStatus.kind === 'pending' ? saveStatus.text : 'Zapis w przeglądarce',
+    text: handle || saveStatus.kind === 'error' || saveStatus.kind === 'pending' ? saveStatus.text : 'Zapis lokalny',
   };
 }
 
@@ -3254,9 +4106,14 @@ function renderHeader() {
     h('div', { class: 'topbar__inner' },
       h('h1', { class: 'brand' }, h('span', { class: 'brand__mark', 'aria-hidden': 'true' }, '◆'), 'Budżet domowy'),
       h('button', { type: 'button', class: `save-status ${pill.cls}`, id: 'save-status', title: 'Zobacz ustawienia zapisu', onclick: () => go('data') },
-        '● ', pill.text)),
-    h('nav', { class: 'tabs', 'aria-label': 'Sekcje' },
-      h('ul', {}, TABS.map(([id, label]) => h('li', {}, h('a', { href: `#${id}`, class: `tabs__link${ui.tab === id ? ' is-active' : ''}`, 'aria-current': ui.tab === id ? 'page' : null, onclick: (e) => { e.preventDefault(); go(id); } }, label))))));
+        '● ', pill.text)));
+}
+
+// Outside <header>: the blurred header would otherwise trap the fixed bottom bar.
+function renderNav() {
+  const current = navOf(ui.tab);
+  return h('nav', { class: 'tabs', 'aria-label': 'Sekcje' },
+      h('ul', {}, NAV.map(([id, label, ico]) => h('li', {}, h('a', { href: `#${id}`, class: `tabs__link${current === id ? ' is-active' : ''}`, 'aria-current': current === id ? 'page' : null, onclick: (e) => { e.preventDefault(); go(id); } }, icon(ico), h('span', { class: 'tabs__label' }, label))))));
 }
 
 function render() {
@@ -3266,27 +4123,36 @@ function render() {
   const sheetScroll = document.getElementById('sheet-wrap')?.scrollLeft || 0;
   const state = getState();
   const today = todayISO();
-  const view = TABS.find(([id]) => id === ui.tab)[2];
+  const view = ROUTES.find(([id]) => id === ui.tab)[1];
+  const page = PAGES.find(([id]) => id === ui.tab);
   let content;
   try {
     content = view({ state, ui, today, go, rerender: render, actions });
   } catch (err) {
     console.error(err);
-    content = h('div', { class: 'banner banner--danger' }, 'Wystąpił błąd podczas wyświetlania tej sekcji. Dane są bezpieczne – spróbuj odświeżyć stronę lub zrób kopię zapasową w zakładce „Plik i kopie”.');
+    content = h('div', { class: 'banner banner--danger' }, 'Wystąpił błąd podczas wyświetlania tej sekcji. Dane są bezpieczne – spróbuj odświeżyć stronę lub zrób kopię zapasową w Więcej → „Chmura i kopie zapasowe”.');
   }
   clear(root).append(
     renderHeader(),
     h('main', { id: 'main', class: `container${ui.tab === 'sheet' ? ' container--wide' : ''}`, tabindex: '-1' },
       ui.reconnect ? h('div', { class: 'banner banner--info' }, h('span', {}, `Kliknij, aby ponownie połączyć plik danych „${ui.reconnect.name}”.`), h('button', { type: 'button', class: 'btn btn--small btn--primary', id: 'reconnect-btn', onclick: actions.reconnect }, 'Połącz plik')) : null,
-      !cloudEnabled() && !getFileHandle() && !ui.reconnect && supportsFileAccess() && state.transactions.length === 0 && ui.tab === 'dashboard'
-        ? h('div', { class: 'banner banner--info' }, h('span', {}, 'Witaj! Wybierz plik, w którym będą zapisywane dane (albo zostaw zapis w przeglądarce).'), h('button', { type: 'button', class: 'btn btn--small btn--primary', onclick: actions.createFile }, 'Utwórz plik danych'), h('button', { type: 'button', class: 'btn btn--small', onclick: actions.openFile }, 'Otwórz istniejący'))
-        : null,
+      page ? h('div', { class: 'page-head' }, h('a', { href: '#more', class: 'page-head__back', onclick: (e) => { e.preventDefault(); go('more'); } }, '‹ Więcej'), h('h2', { class: 'page-head__title' }, page[1])) : null,
       content),
+    renderNav(),
     h('footer', { class: 'footer container' }, cloud.info.ok ? 'Dane są na tym urządzeniu i we wspólnej chmurze Firebase. Kursy walut: NBP (tabela A).' : 'Dane zostają na tym komputerze. Kursy walut: NBP (tabela A).'));
   if (active && document.getElementById(active)) document.getElementById(active).focus({ preventScroll: true });
   window.scrollTo(0, scrollY);
   const sheet = document.getElementById('sheet-wrap');
   if (sheet) sheet.scrollLeft = sheetScroll;
+}
+
+/** Adds this month's standing entries (powtarzane co miesiąc) that are due and not yet created. */
+function addDueRecurring() {
+  const today = todayISO();
+  const { txs, advance } = dueRecurring(getState(), today);
+  if (!txs.length && !advance.size) return;
+  update((draft) => { applyRecurring(draft, today); });
+  if (txs.length) toast(txs.length === 1 ? 'Dodano wpis powtarzany co miesiąc.' : `Dodano ${txs.length} wpisy powtarzane co miesiąc.`, 'info');
 }
 
 async function start() {
@@ -3304,12 +4170,16 @@ async function start() {
     }
   }
 
-  const hash = location.hash.slice(1);
-  if (TABS.some(([id]) => id === hash)) ui.tab = hash;
+  applyTheme();
+  addDueRecurring();
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') addDueRecurring(); });
+
+  const hash = ALIASES[location.hash.slice(1)] || location.hash.slice(1);
+  if (isRoute(hash)) ui.tab = hash;
   window.addEventListener('hashchange', () => go(location.hash.slice(1)));
   document.addEventListener('savestatus', updateStatusPill);
   subscribe(render);
-  initCloud({ onChange: () => { if (ui.tab === 'data') render(); else updateStatusPill(); } });
+  initCloud({ onChange: () => { if (ui.tab === 'data' || ui.tab === 'add') render(); else updateStatusPill(); } });
   installChartTooltip();
   render();
 

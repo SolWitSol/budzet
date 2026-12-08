@@ -2,7 +2,7 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     // Wpisz tu Wasze adresy Gmail (małymi literami) albo użyj generatora
-    // w aplikacji: zakładka „Plik i kopie” → „Generator reguł”.
+    // w aplikacji: Więcej → Chmura i kopie zapasowe → „Generator reguł”.
     function allowed() {
       return request.auth != null
         && request.auth.token.email_verified == true

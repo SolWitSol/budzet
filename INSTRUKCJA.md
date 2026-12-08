@@ -39,7 +39,7 @@ Do przygotowania:
 ### 1.4. Ustaw reguły bezpieczeństwa (najważniejszy krok)
 Reguły sprawiają, że dane widzicie tylko Wy dwoje. Nawet ktoś, kto zna adres aplikacji, nic nie odczyta.
 
-1. Otwórz aplikację **https://solwitsol.github.io/budzet/** → zakładka **Plik i kopie** → rozwiń **Generator reguł bezpieczeństwa Firestore**.
+1. Otwórz aplikację **https://solwitsol.github.io/budzet/** → menu **Więcej → Chmura i kopie zapasowe** → rozwiń **Generator reguł bezpieczeństwa Firestore**.
 2. Wpisz adres Gmail Adama i adres Gmail Ady → **Utwórz reguły** → **Kopiuj**.
    (Adresy nie są nigdzie zapisywane, generator tylko składa tekst).
 3. W Firebase: **Firestore Database → zakładka Reguły**. Zaznacz cały istniejący tekst, usuń go i wklej skopiowane reguły.
@@ -99,13 +99,20 @@ Po każdej zmianie pliku (np. config.js) strona odświeża się sama w ciągu 1�
 
 ## Część 3. Pierwsze uruchomienie
 
-1. Otwórz **https://solwitsol.github.io/budzet/** → zakładka **Plik i kopie**.
+1. Otwórz **https://solwitsol.github.io/budzet/** → menu **Więcej → Chmura i kopie zapasowe**.
 2. Kliknij **Zaloguj przez Google** i wybierz swoje konto. Status u góry powinien pokazać **„Zsynchronizowano”**.
 3. **Przeniesienie dotychczasowych danych** (tylko raz, na jednym urządzeniu):
-   - w starej wersji (plik `budzet.html`): **Plik i kopie → Pobierz kopię (JSON)**;
-   - w wersji online: **Plik i kopie → Wczytaj kopię…** → wybierz ten plik → **Zastąp**.
+   - w starej wersji (plik `budzet.html`): **Więcej → Chmura i kopie zapasowe → Pobierz kopię (JSON)**;
+   - w wersji online: **Więcej → Chmura i kopie zapasowe → Wczytaj kopię…** → wybierz ten plik → **Zastąp**.
    Dane same pojawią się na pozostałych urządzeniach.
 4. Na drugim urządzeniu (np. telefon Ady) wystarczy otworzyć adres i zalogować się kontem Ady.
+
+### Ekran startowy i logowanie
+- Po zalogowaniu **zostajecie zalogowani**: Google pamięta logowanie na tym telefonie, więc nie trzeba logować się przy każdym wejściu. Ponownie poprosi o to dopiero wylogowanie, wyczyszczenie danych przeglądarki albo bardzo długa nieaktywność.
+- Przy pierwszym wejściu na telefonie wybierz **Adam** albo **Ada**: wpisy będą podpisane (zmiana w **Więcej → Ustawienia i wygląd**).
+- Ekran **Dodaj**: stuknij kafelek konta albo kategorii, wpisz kwotę klawiaturą i naciśnij **Zapisz**. Przycisk **Cofnij** w komunikacie anuluje ostatni wpis.
+- Limit miesięczny kategorii ustawisz przy tworzeniu kategorii albo w **Więcej → Konta i kategorie**.
+- Przypomnienie o 10. dniu miesiąca: w aplikacji pojawia się pasek, a w **Więcej → Ustawienia i wygląd** możesz pobrać wydarzenie do kalendarza telefonu, które przypomni także przy zamkniętej aplikacji.
 
 ### Instalacja na telefonie (ikona jak zwykła aplikacja)
 - **Android (Chrome):** otwórz adres → menu **⋮** → **Zainstaluj aplikację** albo **Dodaj do ekranu głównego**.
@@ -118,7 +125,7 @@ Po każdej zmianie pliku (np. config.js) strona odświeża się sama w ciągu 1�
 - Każda zmiana zapisuje się od razu na urządzeniu, a do chmury wysyła się po chwili sama.
 - Bez internetu wszystko działa; status pokaże „Offline – zmiany wyślą się później”.
 - Gdy oboje dodacie wpisy w tym samym czasie, zostają **wszystkie**. Gdy oboje zmienicie **ten sam** wpis, zostaje wersja wysłana później.
-- Kopię zapasową JSON nadal możecie pobierać w **Plik i kopie** (zalecane raz w miesiącu).
+- Kopię zapasową JSON nadal możecie pobierać w **Więcej → Chmura i kopie zapasowe** (zalecane raz w miesiącu).
 - Stary plik `budzet.html` dalej działa jako wersja awaryjna bez internetu i bez chmury.
 
 ## Gdy coś nie działa

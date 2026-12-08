@@ -1,0 +1,151 @@
+import { h, openDialog, toast } from '../ui/dom.js';
+import { formatMoney } from '../core/money.js';
+import { todayISO, isValidDate, formatDate, monthKey } from '../core/dates.js';
+import { cleanTransaction, validateTransaction, newId } from '../core/model.js';
+import { accountBalances, accountStatus, monthStats, limitStatus } from '../core/calc.js';
+import { makeRecurring } from '../core/recurring.js';
+import { keypadPress, displayAmount, keypadCents } from '../core/keypad.js';
+import { update, getState } from '../store.js';
+import { getPref } from '../prefs.js';
+
+// Bottom sheet for one entry: tap a tile → type the amount on a big keypad → Zapisz.
+
+const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', ',', '0', 'back'];
+const KEY_LABEL = { back: '⌫', ',': ',' };
+
+/** Describes the chosen tile: title, color, current situation and the effect of the typed amount. */
+function describe(state, kind, target, date) {
+  if (kind === 'income') {
+    return { title: `Przychód ${target}`, color: target === 'Adam' ? '#38bdf8' : '#f472b6', info: () => '', after: () => null };
+  }
+  if (kind === 'expense') {
+    const cat = state.categories.find((c) => c.id === target);
+    const spent = () => monthStats(getState(), monthKey(date())).byCategory.get(target) || 0;
+    return {
+      title: cat.name, color: cat.color,
+      info: () => {
+        const l = limitStatus(spent(), cat.limit);
+        return cat.limit ? `Limit: zostało ${formatMoney(l.left)} z ${formatMoney(cat.limit)}` : `W tym miesiącu: ${formatMoney(spent())}`;
+      },
+      after: (cents) => {
+        if (!cat.limit || !cents) return null;
+        const l = limitStatus(spent() + cents, cat.limit);
+        if (l.level === 'over') return { level: 'bad', text: `⚠ Przekroczysz limit o ${formatMoney(-l.left)}` };
+        if (l.level === 'warn') return { level: 'warn', text: `⚠ Zostanie ${formatMoney(l.left)} limitu` };
+        return null;
+      },
+    };
+  }
+  const acc = state.accounts.find((a) => a.id === target);
+  const balance = () => accountBalances(getState(), todayISO()).get(target) ?? 0;
+  if (kind === 'deposit') {
+    const free = () => monthStats(getState(), monthKey(date())).toDistribute;
+    return {
+      title: `Wpłata → ${acc.name}`, color: acc.color,
+      info: () => `Do rozdysponowania: ${formatMoney(free())}`,
+      after: (cents) => (cents && free() - cents < 0 ? { level: 'bad', text: `⚠ Więcej niż zostało z przychodów (${formatMoney(free() - cents)})` } : null),
+    };
+  }
+  return {
+    title: acc.name, color: acc.color,
+    info: () => `Saldo konta: ${formatMoney(balance())}`,
+    after: (cents) => {
+      if (!cents) return null;
+      const left = balance() - cents;
+      const status = accountStatus(left, acc.threshold);
+      if (status === 'negative') return { level: 'bad', text: `⚠ Konto będzie na minusie (${formatMoney(left)})` };
+      if (status === 'low') return { level: 'warn', text: `⚠ Na koncie zostanie tylko ${formatMoney(left)}` };
+      return null;
+    },
+  };
+}
+
+export function openEntrySheet({ kind, target }) {
+  const state = getState();
+  const v = { amount: '', date: todayISO(), note: '', repeat: false, showDate: false, showNote: false };
+  const info = describe(state, kind, target, () => (isValidDate(v.date) ? v.date : todayISO()));
+
+  openDialog({
+    title: info.title, sheet: true, id: 'entry-sheet',
+    build: (close) => {
+      const root = h('form', { class: 'sheet', novalidate: true, style: `--tc:${info.color}`, 'aria-label': `Nowy wpis: ${info.title}` });
+      const infoEl = h('p', { class: 'sheet__info', id: 'sheet-info' });
+      const amountEl = h('output', { class: 'sheet__amount', id: 'sheet-amount', 'aria-live': 'polite' });
+      const warnEl = h('p', { class: 'sheet__warn', id: 'sheet-warn', role: 'status' });
+      const errEl = h('p', { class: 'form-error', id: 'sheet-error', role: 'alert' });
+      const saveBtn = h('button', { type: 'submit', class: 'btn btn--primary sheet__save', id: 'sheet-save', disabled: true }, 'Zapisz');
+      const dateInput = h('input', { type: 'date', id: 'sheet-date', value: v.date, oninput: (e) => { v.date = e.target.value; refresh(); } });
+      const noteInput = h('input', { type: 'text', id: 'sheet-note', maxlength: 200, placeholder: 'Opis (opcjonalnie)', autocomplete: 'off', oninput: (e) => { v.note = e.target.value; } });
+      const dateBox = h('div', { class: 'sheet__extra', hidden: true }, h('label', { class: 'sr-only', for: 'sheet-date' }, 'Data'), dateInput);
+      const noteBox = h('div', { class: 'sheet__extra', hidden: true }, h('label', { class: 'sr-only', for: 'sheet-note' }, 'Opis'), noteInput);
+      const dateBtn = h('button', { type: 'button', class: 'chipbtn', id: 'sheet-date-btn', onclick: () => { dateBox.hidden = !dateBox.hidden; if (!dateBox.hidden) dateInput.focus(); } });
+      const noteBtn = h('button', { type: 'button', class: 'chipbtn', id: 'sheet-note-btn', onclick: () => { noteBox.hidden = !noteBox.hidden; if (!noteBox.hidden) noteInput.focus(); } }, '＋ Opis');
+      const repeat = h('input', { type: 'checkbox', id: 'sheet-repeat', onchange: (e) => { v.repeat = e.target.checked; } });
+
+      function refresh() {
+        const cents = keypadCents(v.amount);
+        amountEl.textContent = displayAmount(v.amount);
+        amountEl.classList.toggle('is-empty', !v.amount);
+        saveBtn.disabled = cents <= 0;
+        infoEl.textContent = info.info();
+        const w = info.after(cents);
+        warnEl.textContent = w ? w.text : '';
+        warnEl.className = `sheet__warn${w ? ` sheet__warn--${w.level}` : ''}`;
+        dateBtn.textContent = v.date === todayISO() ? '📅 Dziś' : `📅 ${isValidDate(v.date) ? formatDate(v.date) : '?'}`;
+        errEl.textContent = '';
+      }
+
+      const press = (key) => { v.amount = keypadPress(v.amount, key); refresh(); };
+
+      root.append(
+        h('div', { class: 'sheet__head' },
+          h('span', { class: 'sheet__dot', 'aria-hidden': 'true' }),
+          h('div', { class: 'sheet__titles' }, h('strong', { class: 'sheet__title' }, info.title), infoEl)),
+        amountEl, warnEl,
+        h('div', { class: 'keypad', role: 'group', 'aria-label': 'Klawiatura kwoty' },
+          KEYS.map((k) => h('button', { type: 'button', class: `key${k === 'back' ? ' key--back' : ''}`, 'data-key': k, 'aria-label': k === 'back' ? 'Usuń cyfrę' : k === ',' ? 'Przecinek' : k, onclick: () => press(k) }, KEY_LABEL[k] || k))),
+        h('div', { class: 'sheet__opts' }, dateBtn, noteBtn,
+          h('label', { class: 'chipbtn chipbtn--check' }, repeat, h('span', {}, '🔁 Co miesiąc'))),
+        dateBox, noteBox, errEl, saveBtn);
+
+      root.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const cents = keypadCents(v.amount);
+        const tx = cleanTransaction({
+          id: newId('tx'), type: kind, date: v.date, amount: cents, note: v.note,
+          person: kind === 'income' ? target : undefined,
+          accountId: kind === 'spend' || kind === 'deposit' ? target : undefined,
+          categoryId: kind === 'expense' ? target : undefined,
+          by: getPref('me'), at: Date.now(),
+        });
+        const problem = validateTransaction(tx, getState());
+        if (problem) { errEl.textContent = problem; return; }
+        const recurringId = v.repeat ? newId('rec') : null;
+        const warning = info.after(cents);
+        update((s) => {
+          s.transactions.push(tx);
+          if (recurringId) s.recurring.push(makeRecurring(tx, recurringId));
+        });
+        close();
+        const sign = kind === 'income' ? '+' : '−';
+        toast(`Zapisano: ${info.title} ${sign}${formatMoney(cents)}${recurringId ? ' · co miesiąc' : ''}${warning ? ` ${warning.text}` : ''}`, warning?.level === 'bad' ? 'error' : 'success', {
+          label: 'Cofnij',
+          onclick: () => update((s) => {
+            s.transactions = s.transactions.filter((t) => t.id !== tx.id);
+            if (recurringId) s.recurring = s.recurring.filter((r) => r.id !== recurringId);
+          }),
+        });
+      });
+
+      // Typing on a computer keyboard works too (digits, comma, Backspace); Enter saves.
+      root.addEventListener('keydown', (e) => {
+        if (e.target instanceof HTMLInputElement && e.target.type !== 'checkbox') return;
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        if (/^[0-9,.]$/.test(e.key)) { e.preventDefault(); press(e.key); } else if (e.key === 'Backspace') { e.preventDefault(); press('back'); }
+      });
+
+      refresh();
+      return root;
+    },
+  });
+}

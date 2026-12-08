@@ -1,5 +1,5 @@
 import { convertCents } from './money.js';
-import { lastDayOfMonth, monthKey, monthsOfYear } from './dates.js';
+import { lastDayOfMonth, monthKey, monthsOfYear, addDays } from './dates.js';
 import { SNAPSHOT_FIELDS, SET_BALANCE } from './model.js';
 import { effectiveRate } from './fx.js';
 
@@ -181,4 +181,39 @@ export function availableYears(state, currentYear) {
   for (const t of state.transactions) years.add(Number(t.date.slice(0, 4)));
   for (const s of state.snapshots) years.add(Number(s.month.slice(0, 4)));
   return [...years].sort((a, b) => b - a);
+}
+
+/**
+ * How full an account is: current balance as a share of what was available this month
+ * (balance at the start of the month + deposits + transfers in). Used for the small bars.
+ */
+export function accountFill(state, account, today) {
+  const key = monthKey(today);
+  const monthStart = `${key}-01`;
+  const balance = accountBalances(state, today).get(account.id) ?? 0;
+  const before = accountBalances(state, addDays(monthStart, -1)).get(account.id) ?? 0;
+  let available = Math.max(before, 0);
+  for (const t of state.transactions) {
+    if (t.date < monthStart || t.date > today) continue;
+    if (t.type === 'deposit' && t.accountId === account.id) available += t.amount;
+    else if (t.type === 'transfer' && t.toAccountId === account.id) available += t.amount;
+  }
+  available = Math.max(available, balance, 1);
+  return { balance, available, fraction: Math.min(1, Math.max(0, balance / available)) };
+}
+
+/** Monthly category limit: share used and level ('ok' < 80%, 'warn' from 80%, 'over' above the limit). */
+export function limitStatus(spent, limit) {
+  if (!limit || limit <= 0) return { level: 'none', fraction: 0, left: null };
+  const fraction = spent / limit;
+  const level = spent > limit ? 'over' : fraction >= 0.8 ? 'warn' : 'ok';
+  return { level, fraction: Math.min(1, fraction), left: limit - spent };
+}
+
+/** The `count` most recently added entries (not balance settings), newest first; `by` limits them to one person's. */
+export function recentEntries(state, { count = 3, by = null } = {}) {
+  return state.transactions
+    .filter((t) => t.type !== SET_BALANCE && (!by || t.by === by))
+    .sort((a, b) => (b.at || 0) - (a.at || 0) || b.date.localeCompare(a.date) || b.id.localeCompare(a.id))
+    .slice(0, count);
 }

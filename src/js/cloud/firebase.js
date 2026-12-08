@@ -12,6 +12,9 @@ export async function loadFirebase(config) {
     import(`${CDN}firebase-firestore.js`),
   ]);
   const app = appMod.initializeApp(config.firebase);
+  // getAuth keeps the session in IndexedDB (falling back to localStorage), so signing in once is enough.
+  // Ask the browser not to clear that storage when it is short on space.
+  navigator.storage?.persist?.().catch(() => {});
   const auth = authMod.getAuth(app);
   const db = fsMod.initializeFirestore(app, { localCache: fsMod.memoryLocalCache() });
   const ref = fsMod.doc(db, 'households', config.householdId);

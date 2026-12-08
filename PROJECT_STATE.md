@@ -21,6 +21,15 @@
 - Konta/kategorie z historią nie mogą być usunięte – tylko archiwizowane (historia sald się nie zmienia).
 - Podsumowanie roku: reguły w `core/summary.js`, bez AI.
 
+## Interfejs telefonu (2026-12-08)
+- Dolne menu: Dodaj (`views/start.js`), Konta (`views/dashboard.js` → `renderAccountsOverview`), Statystyki, Arkusz, Więcej (`views/more.js`). Pozostałe ekrany (Wpisy, Podsumowanie roku, Salda i waluty, Wiele wpisów, Konta i kategorie, Ustawienia, Chmura i kopie) otwierają się z „Więcej” (`PAGES` w `app.js`).
+- Dodawanie wpisu: kafelek → arkusz z klawiaturą (`views/entrySheet.js`, `core/keypad.js`) → `update()`. Dialogi: `views/itemDialogs.js` (nowe konto, kategoria, przelew, edycja).
+- Nowe pola danych (schemat nadal v1, stare kopie się wczytują): `categories[].color/limit`, `transactions[].by/at`, `recurring[]` (stałe wpisy; id wpisu `<id>@<RRRR-MM>`, więc dwa telefony nie dublują wpisów).
+- `core/recurring.js` (powtarzanie), `core/reminder.js` (przypomnienie od 10. dnia + plik .ics), `core/calc.js` (`accountFill`, `limitStatus`, `recentEntries`).
+- Ustawienia tylko dla urządzenia (`prefs.js`, localStorage `budzet-domowy:prefs`): kto korzysta (`me`), motyw (`theme`), odrzucone przypomnienie.
+- Motyw jasny/ciemny: tokeny w `tokens.css` (`:root[data-theme="light"]`), style telefonu w `css/mobile.css`.
+- Powiadomienia push przy zamkniętej aplikacji wymagają serwera (Cloud Functions, plan płatny) – nie robimy; zamiast tego pasek w aplikacji i wydarzenie kalendarza.
+
 ## Wersja online (`src/js/cloud/`, `src/web/`)
 - `cloud/config.js` – odczyt i walidacja `window.BUDZET_CONFIG` (plik `docs/config.js`), generator reguł Firestore.
 - `cloud/sync.js` – silnik synchronizacji niezależny od Firebase (adapter `subscribe`/`commit`): lokalna kopia jest zawsze pierwsza, do chmury idzie po 1,5 s; transakcja z licznikiem `rev`; meta (`base`, `rev`, `dirty`) w localStorage `budzet-domowy:sync`.
