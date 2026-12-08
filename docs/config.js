@@ -12,12 +12,12 @@
 // =====================================================================
 window.BUDZET_CONFIG = {
   firebase: {
-    apiKey: "WKLEJ_TUTAJ",
-    authDomain: "WKLEJ_TUTAJ",
-    projectId: "WKLEJ_TUTAJ",
-    storageBucket: "WKLEJ_TUTAJ",
-    messagingSenderId: "WKLEJ_TUTAJ",
-    appId: "WKLEJ_TUTAJ"
+   apiKey: "AIzaSyAB-_CWOUKz1I6wgtG90D977rjGdpj2Vnk",
+  authDomain: "budzet-dd52f.firebaseapp.com",
+  projectId: "budzet-dd52f",
+  storageBucket: "budzet-dd52f.firebasestorage.app",
+  messagingSenderId: "257353295955",
+  appId: "1:257353295955:web:b1f5cae6cfc4624f783ea6"
   },
   allowedEmails: [],
   householdId: "dom"
