@@ -138,6 +138,9 @@ await step('Wpłata na konto pokazuje kwotę do rozdysponowania i ostrzega po pr
   await form.locator('#add-amount').fill('6000');
   assert.ok(await form.locator('.avail--over').isVisible());
   assert.match(await form.locator('#add-avail').textContent(), /więcej niż zostało/);
+  assert.doesNotMatch(await form.locator('#add-avail').textContent(), /null|undefined|NaN/);
+  await form.locator('#add-amount').fill('10');
+  assert.doesNotMatch(await form.locator('#add-avail').textContent(), /null|undefined|NaN/);
   await form.locator('#add-date').fill('2026-11-05'); // other month: nothing there yet
   assert.equal(Number(await form.locator('#add-avail strong').first().getAttribute('data-cents')), 0);
   await form.locator('#add-amount').fill('');
@@ -398,6 +401,44 @@ await step('Arkusz: wpisywanie w kolumnach kategorii, Tab przechodzi dalej, sumy
   await page.fill('#c-income-Adam-2026-12', '5000');
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => document.getElementById('c-income-Adam-2026-12').dataset.cents === '500000');
+});
+
+await step('Szybki wpis: wszystkie pola widoczne naraz, puste pomijane, błąd blokuje zapis', async () => {
+  await tab('Pulpit');
+  const form = page.locator('#quick-form');
+  const nInputs = await form.locator('.quick__input').count();
+  assert.equal(nInputs, 2 + 11 + 7 + 7); // Adam/Ada + 11 categories + deposits and purchases for 7 accounts
+  const before = { income: await cents('#kpi-month-income .kpi__value'), outflow: await cents('#kpi-month-outflow .kpi__value'), spending: await cents('#kpi-month-spending .kpi__value'), free: await cents('#kpi-month-free .kpi__value') };
+  assert.equal(Number(await page.locator('#q-avail-total strong').first().getAttribute('data-cents')), before.free);
+  await page.fill('#q-date', '2026-12-06');
+  await page.fill('#q-income_Adam', '100');
+  await page.fill('#q-expense_cat_power', '50');
+  await page.fill('#q-deposit_acc_health', '20');
+  await page.fill('#q-spend_acc_car', '10');
+  await page.fill('#q-spend_acc_dates', 'abc');
+  assert.equal(Number(await page.locator('#q-avail-total .avail__after').getAttribute('data-cents')), before.free + 10000 - 5000 - 2000);
+  await form.getByRole('button', { name: 'Zapisz wszystko' }).click();
+  assert.match(await page.locator('#q-spend_acc_dates-err').textContent(), /Wpisz liczbę/);
+  assert.equal(await cents('#kpi-month-income .kpi__value'), before.income); // nothing saved
+  await page.fill('#q-spend_acc_dates', '');
+  await page.locator('#q-spend_acc_car').press('Enter');
+  await page.waitForFunction((v) => Number(document.querySelector('#kpi-month-income .kpi__value').dataset.cents) === v, before.income + 10000);
+  assert.equal(await cents('#kpi-month-outflow .kpi__value'), before.outflow + 5000 + 2000);
+  assert.equal(await cents('#kpi-month-spending .kpi__value'), before.spending + 5000 + 1000);
+  assert.equal(await cents('#kpi-month-free .kpi__value'), before.free + 10000 - 5000 - 2000);
+  assert.equal(await page.inputValue('#q-income_Adam'), ''); // form cleared after save
+  // over-allocation warning
+  await page.fill('#q-deposit_acc_car', '999999');
+  assert.ok(await page.locator('#q-avail-deposit.avail--over').isVisible());
+  assert.doesNotMatch(await page.locator('#q-avail-deposit').textContent(), /null|undefined|NaN/);
+  await page.fill('#q-deposit_acc_car', '');
+  // remove the 4 test entries again
+  await tab('Wpisy');
+  for (let i = 0; i < 4; i++) {
+    await page.locator('#entries-table tbody tr', { hasText: '06.12.2026' }).first().getByRole('button', { name: /Usuń/ }).click();
+    await page.locator('dialog').getByRole('button', { name: 'Usuń' }).click();
+  }
+  assert.equal(await page.locator('#entries-table tbody tr', { hasText: '06.12.2026' }).count(), 0);
 });
 
 await step('Statystyki: wykresy SVG i tabele danych', async () => {

@@ -3,7 +3,7 @@ import { formatMoney, formatRate } from '../core/money.js';
 import { monthKey, monthLabel, formatDate } from '../core/dates.js';
 import { position, monthStats, accountStatus } from '../core/calc.js';
 import { section, kpi, accountCard } from './common.js';
-import { entryForm } from './entryForm.js';
+import { bulkForm } from './bulkForm.js';
 
 /** Breakdown of the current money position, shared by the dashboard and the balances view. */
 export function positionBreakdown(p) {
@@ -54,5 +54,5 @@ export function renderDashboard(ctx) {
     section('Konta wirtualne',
       alerts.length ? h('p', { class: 'banner banner--danger', role: 'status' }, `Uwaga: ${alerts.map((a) => a.name).join(', ')} – kończą się pieniądze lub saldo jest ujemne.`) : null,
       h('div', { class: 'acc-grid' }, visible.map((a) => accountCard(a, p.balances.get(a.id), used(a))))),
-    section('Szybki wpis', entryForm({ idPrefix: 'quick' })));
+    section('Szybki wpis', bulkForm()));
 }

@@ -244,3 +244,20 @@ input:disabled, select:disabled { background: var(--c-surface-2); cursor: not-al
 .sheet .cell--locked { color: var(--c-muted); font-style: italic; cursor: help; }
 .sheet .cell[aria-invalid="true"] { border-color: var(--c-bad); }
 @media (pointer: coarse) { .sheet .cell { min-height: var(--tap); } }
+
+/* ---------- quick entry: all fields at once, one column ---------- */
+.quick { display: flex; flex-direction: column; gap: var(--sp-4); max-width: 640px; }
+.quick__meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: var(--sp-3); }
+.quick__group { border: 1px solid var(--c-border); border-radius: var(--radius-md); padding: var(--sp-2) var(--sp-3) var(--sp-3); margin: 0; display: flex; flex-direction: column; gap: 2px; background: var(--c-surface); }
+.quick__group legend { padding: 0 var(--sp-2); font-weight: var(--fw-bold); color: var(--c-text); }
+.quick__group[data-kind="income"] { border-color: rgb(34 211 238 / 0.45); }
+.quick__group[data-kind="deposit"] { border-color: rgb(168 85 247 / 0.45); }
+.quick__group[data-kind="spend"] { border-color: rgb(244 114 182 / 0.45); }
+.quick__group .avail { margin: var(--sp-1) 0 var(--sp-2); }
+.quick__row { display: grid; grid-template-columns: minmax(0, 1fr) clamp(100px, 38%, 180px); align-items: center; column-gap: var(--sp-3); padding: 2px 0; border-bottom: 1px solid var(--c-border); }
+.quick__row:last-child { border-bottom: 0; }
+.quick__row label { font-size: var(--fs-sm); display: flex; align-items: center; gap: var(--sp-2); min-width: 0; overflow-wrap: break-word; hyphens: auto; }
+.quick__row .acc-card__dot { width: 9px; height: 9px; flex: none; }
+.quick__row .field__error { grid-column: 1 / -1; }
+.quick__row input.quick__input { min-width: 0; width: 100%; text-align: right; font-variant-numeric: tabular-nums; }
+.quick__actions { position: sticky; bottom: var(--sp-2); padding: var(--sp-2); margin: 0 calc(var(--sp-2) * -1); background: var(--c-topbar); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-radius: var(--radius-md); }

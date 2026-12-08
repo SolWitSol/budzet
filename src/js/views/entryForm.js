@@ -77,10 +77,10 @@ export function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultTyp
     const amount = parseAmount(values.amountText);
     const after = a.free - (amount.ok && amount.value ? amount.value : 0);
     availEl.className = `avail${after < 0 ? ' avail--over' : ''}`;
-    availEl.replaceChildren(
+    availEl.replaceChildren(...[
       h('span', {}, `Do rozdysponowania (${monthLabel(a.key)}): `), h('strong', { 'data-cents': a.free }, formatMoney(a.free)),
       amount.ok && amount.value ? h('span', {}, ` · po tej wpłacie: `, h('strong', { 'data-cents': after }, formatMoney(after))) : null,
-      after < 0 ? h('span', { class: 'avail__warn' }, ' ⚠ Wpłacasz więcej niż zostało z przychodów wspólnych.') : null);
+      after < 0 ? h('span', { class: 'avail__warn' }, ' ⚠ Wpłacasz więcej niż zostało z przychodów wspólnych.') : null].filter(Boolean));
   }
 
   function typeFields() {

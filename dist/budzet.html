@@ -393,6 +393,23 @@ input:disabled, select:disabled { background: var(--c-surface-2); cursor: not-al
 .sheet .cell[aria-invalid="true"] { border-color: var(--c-bad); }
 @media (pointer: coarse) { .sheet .cell { min-height: var(--tap); } }
 
+/* ---------- quick entry: all fields at once, one column ---------- */
+.quick { display: flex; flex-direction: column; gap: var(--sp-4); max-width: 640px; }
+.quick__meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: var(--sp-3); }
+.quick__group { border: 1px solid var(--c-border); border-radius: var(--radius-md); padding: var(--sp-2) var(--sp-3) var(--sp-3); margin: 0; display: flex; flex-direction: column; gap: 2px; background: var(--c-surface); }
+.quick__group legend { padding: 0 var(--sp-2); font-weight: var(--fw-bold); color: var(--c-text); }
+.quick__group[data-kind="income"] { border-color: rgb(34 211 238 / 0.45); }
+.quick__group[data-kind="deposit"] { border-color: rgb(168 85 247 / 0.45); }
+.quick__group[data-kind="spend"] { border-color: rgb(244 114 182 / 0.45); }
+.quick__group .avail { margin: var(--sp-1) 0 var(--sp-2); }
+.quick__row { display: grid; grid-template-columns: minmax(0, 1fr) clamp(100px, 38%, 180px); align-items: center; column-gap: var(--sp-3); padding: 2px 0; border-bottom: 1px solid var(--c-border); }
+.quick__row:last-child { border-bottom: 0; }
+.quick__row label { font-size: var(--fs-sm); display: flex; align-items: center; gap: var(--sp-2); min-width: 0; overflow-wrap: break-word; hyphens: auto; }
+.quick__row .acc-card__dot { width: 9px; height: 9px; flex: none; }
+.quick__row .field__error { grid-column: 1 / -1; }
+.quick__row input.quick__input { min-width: 0; width: 100%; text-align: right; font-variant-numeric: tabular-nums; }
+.quick__actions { position: sticky; bottom: var(--sp-2); padding: var(--sp-2); margin: 0 calc(var(--sp-2) * -1); background: var(--c-topbar); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-radius: var(--radius-md); }
+
 </style>
 </head>
 <body>
@@ -1561,6 +1578,219 @@ function chipGroup({ legend, id, name, options, value, onchange, error }) {
 return { STATUS_LABEL, STATUS_ICON, section, kpi, accountCard, activeAccounts, activeCategories, emptyState, chipGroup };
 })();
 
+// ---- core/bulk.js ----
+__modules['core/bulk.js'] = (() => {
+const { parseAmount } = __modules['core/money.js'];
+const { isValidDate } = __modules['core/dates.js'];
+const { newId, cleanTransaction, validateTransaction } = __modules['core/model.js'];
+/**
+ * Turns the quick-entry form (one amount field per income source, category and account) into transactions.
+ * rows: [{ key, kind: 'income'|'expense'|'deposit'|'spend', target, text }]. Empty fields are skipped.
+ * Returns { txs, errors } where errors maps row key (or 'date') to a Polish message. Nothing is valid if errors exist.
+ */
+function buildBulkTransactions(state, { date, note = '', rows }) {
+  const errors = {};
+  const txs = [];
+  if (!isValidDate(date)) errors.date = 'Podaj prawidłową datę.';
+  for (const row of rows) {
+    const parsed = parseAmount(row.text);
+    if (!parsed.ok) { errors[row.key] = parsed.error; continue; }
+    if (!parsed.value) continue; // empty or 0
+    const tx = cleanTransaction({
+      id: newId('tx'), type: row.kind, date, amount: parsed.value, note,
+      person: row.kind === 'income' ? row.target : undefined,
+      accountId: row.kind === 'deposit' || row.kind === 'spend' ? row.target : undefined,
+      categoryId: row.kind === 'expense' ? row.target : undefined,
+    });
+    if (!errors.date) {
+      const err = validateTransaction(tx, state);
+      if (err) { errors[row.key] = err; continue; }
+    }
+    txs.push(tx);
+  }
+  return { txs: Object.keys(errors).length ? [] : txs, errors };
+}
+
+/** Effect of the typed (not yet saved) amounts on the money left to distribute. */
+function pendingDelta(rows) {
+  let delta = 0;
+  for (const row of rows) {
+    const p = parseAmount(row.text);
+    if (!p.ok || !p.value) continue;
+    if (row.kind === 'income') delta += p.value;
+    else if (row.kind === 'expense' || row.kind === 'deposit') delta -= p.value;
+  }
+  return delta;
+}
+
+return { buildBulkTransactions, pendingDelta };
+})();
+
+// ---- views/bulkForm.js ----
+__modules['views/bulkForm.js'] = (() => {
+const { h, toast } = __modules['ui/dom.js'];
+const { formatMoney } = __modules['core/money.js'];
+const { todayISO, isValidDate, monthKey, monthLabel } = __modules['core/dates.js'];
+const { PEOPLE } = __modules['core/model.js'];
+const { monthStats } = __modules['core/calc.js'];
+const { buildBulkTransactions, pendingDelta } = __modules['core/bulk.js'];
+const { update, getState } = __modules['store.js'];
+const { activeAccounts, activeCategories } = __modules['views/common.js'];
+// Quick entry: every income source, category and account has its own amount field, all visible at once.
+
+const safeId = (key) => `q-${key.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+
+function bulkForm() {
+  const state = getState();
+  const groups = [
+    { title: 'Przychody', kind: 'income', items: PEOPLE.map((p) => ({ target: p, label: p })) },
+    { title: 'Wydatki stałe', kind: 'expense', items: activeCategories(state).map((c) => ({ target: c.id, label: c.name })) },
+    { title: 'Wpłaty na konta wirtualne', kind: 'deposit', items: activeAccounts(state).map((a) => ({ target: a.id, label: a.name, color: a.color })) },
+    { title: 'Wydatki z kont wirtualnych', kind: 'spend', items: activeAccounts(state).map((a) => ({ target: a.id, label: a.name, color: a.color })) },
+  ].filter((g) => g.items.length);
+
+  const rows = [];
+  const dateInput = h('input', { type: 'date', id: 'q-date', value: todayISO(), required: true, 'aria-describedby': 'q-date-err' });
+  const noteInput = h('input', { type: 'text', id: 'q-note', maxlength: 200, placeholder: 'np. wypłata, rachunki za grudzień' });
+  const dateErr = h('p', { class: 'field__error', id: 'q-date-err' });
+  const availEls = [];
+  const makeAvail = (id) => { const el = h('div', { class: 'avail', id, 'aria-live': 'polite' }); availEls.push(el); return el; };
+
+  function refreshAvail() {
+    const date = dateInput.value;
+    const entered = rows.map((r) => ({ kind: r.kind, text: r.input.value }));
+    for (const el of availEls) {
+      if (!isValidDate(date)) { el.replaceChildren(); continue; }
+      const key = monthKey(date);
+      const now = monthStats(getState(), key).toDistribute;
+      const after = now + pendingDelta(entered);
+      el.className = `avail${after < 0 ? ' avail--over' : ''}`;
+      el.replaceChildren(...[
+        h('span', {}, `Do rozdysponowania (${monthLabel(key)}): `), h('strong', { 'data-cents': now }, formatMoney(now)),
+        after !== now ? h('span', {}, ' → po zapisie: ', h('strong', { 'data-cents': after, class: 'avail__after' }, formatMoney(after))) : null,
+        after < 0 ? h('span', { class: 'avail__warn' }, ' ⚠ Więcej niż zostało z przychodów wspólnych.') : null].filter(Boolean));
+    }
+  }
+
+  const sections = groups.map((g) => h('fieldset', { class: 'quick__group', 'data-kind': g.kind },
+    h('legend', {}, g.title),
+    g.kind === 'deposit' ? makeAvail('q-avail-deposit') : null,
+    g.items.map((item) => {
+      const key = `${g.kind}:${item.target}`;
+      const id = safeId(key);
+      const input = h('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', id, class: 'quick__input', placeholder: '0,00', 'aria-describedby': `${id}-err`, oninput: refreshAvail });
+      const err = h('p', { class: 'field__error', id: `${id}-err` });
+      rows.push({ key, kind: g.kind, target: item.target, input, err });
+      return h('div', { class: 'quick__row' },
+        h('label', { for: id }, item.color ? h('span', { class: 'acc-card__dot', style: `background:${item.color};color:${item.color}`, 'aria-hidden': 'true' }) : null, item.label),
+        input, err);
+    })));
+
+  dateInput.addEventListener('input', refreshAvail);
+  const form = h('form', { class: 'quick', id: 'quick-form', novalidate: true, 'aria-label': 'Szybki wpis' },
+    h('div', { class: 'quick__meta' },
+      h('div', { class: 'field' }, h('label', { for: 'q-date' }, 'Data wpisów'), dateInput, dateErr),
+      h('div', { class: 'field' }, h('label', { for: 'q-note' }, 'Opis (opcjonalnie, dla wszystkich)'), noteInput)),
+    sections,
+    makeAvail('q-avail-total'),
+    h('div', { class: 'form-actions quick__actions' },
+      h('button', { type: 'submit', class: 'btn btn--primary' }, 'Zapisz wszystko'),
+      h('button', { type: 'reset', class: 'btn' }, 'Wyczyść pola')),
+    h('p', { class: 'muted' }, 'Wypełnij tylko potrzebne pola – puste są pomijane. Enter zapisuje. Każda kwota tworzy osobny wpis z wybraną datą. Przeniesienia między kontami dodasz w zakładce „Wpisy”.'));
+
+  form.addEventListener('reset', () => setTimeout(() => { for (const r of rows) { r.err.textContent = ''; r.input.removeAttribute('aria-invalid'); } refreshAvail(); }, 0));
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const { txs, errors } = buildBulkTransactions(getState(), {
+      date: dateInput.value, note: noteInput.value.trim(),
+      rows: rows.map((r) => ({ key: r.key, kind: r.kind, target: r.target, text: r.input.value })),
+    });
+    dateErr.textContent = errors.date || '';
+    if (errors.date) dateInput.setAttribute('aria-invalid', 'true'); else dateInput.removeAttribute('aria-invalid');
+    for (const r of rows) {
+      r.err.textContent = errors[r.key] || '';
+      if (errors[r.key]) r.input.setAttribute('aria-invalid', 'true'); else r.input.removeAttribute('aria-invalid');
+    }
+    if (Object.keys(errors).length) {
+      form.querySelector('[aria-invalid="true"]')?.focus();
+      toast('Popraw zaznaczone pola – nic nie zostało zapisane.', 'error');
+      return;
+    }
+    if (!txs.length) { toast('Wpisz przynajmniej jedną kwotę.', 'error'); return; }
+    update((s) => { s.transactions.push(...txs); });
+    toast(`Zapisano ${txs.length} ${txs.length === 1 ? 'wpis' : txs.length < 5 ? 'wpisy' : 'wpisów'}.`, 'success');
+  });
+
+  refreshAvail();
+  return form;
+}
+
+return { bulkForm };
+})();
+
+// ---- views/dashboard.js ----
+__modules['views/dashboard.js'] = (() => {
+const { h } = __modules['ui/dom.js'];
+const { formatMoney, formatRate } = __modules['core/money.js'];
+const { monthKey, monthLabel, formatDate } = __modules['core/dates.js'];
+const { position, monthStats, accountStatus } = __modules['core/calc.js'];
+const { section, kpi, accountCard } = __modules['views/common.js'];
+const { bulkForm } = __modules['views/bulkForm.js'];
+/** Breakdown of the current money position, shared by the dashboard and the balances view. */
+function positionBreakdown(p) {
+  const fxLine = (cur, amount) => {
+    const r = p.rates[cur];
+    const src = r.source === 'manual' ? 'kurs ręczny' : r.source === 'nbp' ? `NBP ${r.date ? formatDate(r.date) : ''}` : r.source === 'snapshot' ? 'kurs z miesiąca' : 'brak kursu';
+    return `${formatMoney(amount, cur === 'USD' ? '$' : '€')} × ${r.rate ? formatRate(r.rate) : '—'} (${src})`;
+  };
+  return h('div', { class: 'kpi-grid' },
+    kpi('Adam ING', p.ing, { id: 'kpi-ing', hint: p.virtualOnIng ? `w tym konta wirtualne: ${formatMoney(p.virtualOnIng)}` : null }),
+    kpi('OKO Adam', p.oko, { id: 'kpi-oko', hint: 'oszczędności + konta wirtualne na OKO' }),
+    kpi('Oszczędności', p.savings, { id: 'kpi-savings', hint: 'OKO minus konta wirtualne na OKO' }),
+    kpi('Na kontach wirtualnych', p.virtualTotal, { id: 'kpi-virtual', hint: `na OKO ${formatMoney(p.virtualOnOko)} · osobno ${formatMoney(p.virtualOwn)}${p.virtualOnIng ? ` · na ING ${formatMoney(p.virtualOnIng)}` : ''}` }),
+    kpi('ŻR – żelazna rezerwa', p.zr, { id: 'kpi-zr', hint: 'gotówka w PLN' }),
+    kpi('Gotówka $ w PLN', p.usdPLN, { id: 'kpi-usd', hint: fxLine('USD', p.usd) }),
+    kpi('Gotówka € w PLN', p.eurPLN, { id: 'kpi-eur', hint: fxLine('EUR', p.eur) }));
+}
+
+function renderDashboard(ctx) {
+  const { state, today, go } = ctx;
+  const month = monthKey(today);
+  const p = position(state, { month, uptoDate: today });
+  const m = monthStats(state, month);
+  const visible = state.accounts.filter((a) => !a.archived || p.balances.get(a.id) !== 0);
+  const used = (a) => a.opening !== 0 || state.transactions.some((t) => t.accountId === a.id || t.toAccountId === a.id);
+  const alerts = visible.filter((a) => used(a) && accountStatus(p.balances.get(a.id), a.threshold) !== 'ok');
+
+  return h('div', { class: 'stack' },
+    today.slice(5, 7) === '12' || today.slice(5, 7) === '01'
+      ? h('div', { class: 'banner banner--info' }, h('span', {}, `Koniec roku – podsumowanie ${today.slice(5, 7) === '12' ? today.slice(0, 4) : Number(today.slice(0, 4)) - 1} roku jest gotowe.`), h('button', { class: 'btn btn--small', type: 'button', onclick: () => go('summary') }, 'Zobacz podsumowanie'))
+      : null,
+    section(null,
+      h('div', { class: 'hero' },
+        h('span', { class: 'hero__label' }, 'Razem do dyspozycji'),
+        h('span', { class: `hero__value${p.total < 0 ? ' is-neg' : ''}`, id: 'total-now', 'data-cents': p.total }, formatMoney(p.total)),
+        h('span', { class: 'hero__hint' }, 'Adam ING + OKO Adam (oszczędności i konta wirtualne) + konta osobne + ŻR + gotówka w walutach')),
+      !p.hasSnapshot ? h('div', { class: 'banner banner--warn' }, h('span', {}, 'Nie wpisano jeszcze sald kont i gotówki.'), h('button', { class: 'btn btn--small', type: 'button', onclick: () => go('balances') }, 'Wpisz salda')) : null,
+      p.missingRates.length ? h('div', { class: 'banner banner--warn' }, h('span', {}, `Brak kursu ${p.missingRates.join(' i ')} – gotówka w tej walucie nie jest liczona.`), h('button', { class: 'btn btn--small', type: 'button', onclick: () => go('balances') }, 'Ustaw kurs')) : null,
+      positionBreakdown(p)),
+    section(`Bieżący miesiąc – ${monthLabel(month)}`,
+      h('div', { class: 'kpi-grid' },
+        kpi('Przychody Adam', m.incomeByPerson.Adam || 0),
+        kpi('Przychody Ada', m.incomeByPerson.Ada || 0),
+        kpi('Wspólnie', m.income, { id: 'kpi-month-income' }),
+        kpi('Wydatki z budżetu', m.outflow, { id: 'kpi-month-outflow', hint: `wpłaty na konta ${formatMoney(m.deposits)} + stałe ${formatMoney(m.fixed)}` }),
+        kpi('Do rozdysponowania', m.toDistribute, { id: 'kpi-month-free', hint: 'wspólne przychody − wydatki stałe − wpłaty na konta' }),
+        kpi('Faktycznie wydane', m.spending, { id: 'kpi-month-spending', hint: `stałe ${formatMoney(m.fixed)} + z kont wirtualnych ${formatMoney(m.accountSpend)}` }))),
+    section('Konta wirtualne',
+      alerts.length ? h('p', { class: 'banner banner--danger', role: 'status' }, `Uwaga: ${alerts.map((a) => a.name).join(', ')} – kończą się pieniądze lub saldo jest ujemne.`) : null,
+      h('div', { class: 'acc-grid' }, visible.map((a) => accountCard(a, p.balances.get(a.id), used(a))))),
+    section('Szybki wpis', bulkForm()));
+}
+
+return { positionBreakdown, renderDashboard };
+})();
+
 // ---- views/entryForm.js ----
 __modules['views/entryForm.js'] = (() => {
 const { h, field, toast } = __modules['ui/dom.js'];
@@ -1641,10 +1871,10 @@ function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultType = 'sp
     const amount = parseAmount(values.amountText);
     const after = a.free - (amount.ok && amount.value ? amount.value : 0);
     availEl.className = `avail${after < 0 ? ' avail--over' : ''}`;
-    availEl.replaceChildren(
+    availEl.replaceChildren(...[
       h('span', {}, `Do rozdysponowania (${monthLabel(a.key)}): `), h('strong', { 'data-cents': a.free }, formatMoney(a.free)),
       amount.ok && amount.value ? h('span', {}, ` · po tej wpłacie: `, h('strong', { 'data-cents': after }, formatMoney(after))) : null,
-      after < 0 ? h('span', { class: 'avail__warn' }, ' ⚠ Wpłacasz więcej niż zostało z przychodów wspólnych.') : null);
+      after < 0 ? h('span', { class: 'avail__warn' }, ' ⚠ Wpłacasz więcej niż zostało z przychodów wspólnych.') : null].filter(Boolean));
   }
 
   function typeFields() {
@@ -1714,69 +1944,6 @@ function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultType = 'sp
 }
 
 return { entryForm };
-})();
-
-// ---- views/dashboard.js ----
-__modules['views/dashboard.js'] = (() => {
-const { h } = __modules['ui/dom.js'];
-const { formatMoney, formatRate } = __modules['core/money.js'];
-const { monthKey, monthLabel, formatDate } = __modules['core/dates.js'];
-const { position, monthStats, accountStatus } = __modules['core/calc.js'];
-const { section, kpi, accountCard } = __modules['views/common.js'];
-const { entryForm } = __modules['views/entryForm.js'];
-/** Breakdown of the current money position, shared by the dashboard and the balances view. */
-function positionBreakdown(p) {
-  const fxLine = (cur, amount) => {
-    const r = p.rates[cur];
-    const src = r.source === 'manual' ? 'kurs ręczny' : r.source === 'nbp' ? `NBP ${r.date ? formatDate(r.date) : ''}` : r.source === 'snapshot' ? 'kurs z miesiąca' : 'brak kursu';
-    return `${formatMoney(amount, cur === 'USD' ? '$' : '€')} × ${r.rate ? formatRate(r.rate) : '—'} (${src})`;
-  };
-  return h('div', { class: 'kpi-grid' },
-    kpi('Adam ING', p.ing, { id: 'kpi-ing', hint: p.virtualOnIng ? `w tym konta wirtualne: ${formatMoney(p.virtualOnIng)}` : null }),
-    kpi('OKO Adam', p.oko, { id: 'kpi-oko', hint: 'oszczędności + konta wirtualne na OKO' }),
-    kpi('Oszczędności', p.savings, { id: 'kpi-savings', hint: 'OKO minus konta wirtualne na OKO' }),
-    kpi('Na kontach wirtualnych', p.virtualTotal, { id: 'kpi-virtual', hint: `na OKO ${formatMoney(p.virtualOnOko)} · osobno ${formatMoney(p.virtualOwn)}${p.virtualOnIng ? ` · na ING ${formatMoney(p.virtualOnIng)}` : ''}` }),
-    kpi('ŻR – żelazna rezerwa', p.zr, { id: 'kpi-zr', hint: 'gotówka w PLN' }),
-    kpi('Gotówka $ w PLN', p.usdPLN, { id: 'kpi-usd', hint: fxLine('USD', p.usd) }),
-    kpi('Gotówka € w PLN', p.eurPLN, { id: 'kpi-eur', hint: fxLine('EUR', p.eur) }));
-}
-
-function renderDashboard(ctx) {
-  const { state, today, go } = ctx;
-  const month = monthKey(today);
-  const p = position(state, { month, uptoDate: today });
-  const m = monthStats(state, month);
-  const visible = state.accounts.filter((a) => !a.archived || p.balances.get(a.id) !== 0);
-  const used = (a) => a.opening !== 0 || state.transactions.some((t) => t.accountId === a.id || t.toAccountId === a.id);
-  const alerts = visible.filter((a) => used(a) && accountStatus(p.balances.get(a.id), a.threshold) !== 'ok');
-
-  return h('div', { class: 'stack' },
-    today.slice(5, 7) === '12' || today.slice(5, 7) === '01'
-      ? h('div', { class: 'banner banner--info' }, h('span', {}, `Koniec roku – podsumowanie ${today.slice(5, 7) === '12' ? today.slice(0, 4) : Number(today.slice(0, 4)) - 1} roku jest gotowe.`), h('button', { class: 'btn btn--small', type: 'button', onclick: () => go('summary') }, 'Zobacz podsumowanie'))
-      : null,
-    section(null,
-      h('div', { class: 'hero' },
-        h('span', { class: 'hero__label' }, 'Razem do dyspozycji'),
-        h('span', { class: `hero__value${p.total < 0 ? ' is-neg' : ''}`, id: 'total-now', 'data-cents': p.total }, formatMoney(p.total)),
-        h('span', { class: 'hero__hint' }, 'Adam ING + OKO Adam (oszczędności i konta wirtualne) + konta osobne + ŻR + gotówka w walutach')),
-      !p.hasSnapshot ? h('div', { class: 'banner banner--warn' }, h('span', {}, 'Nie wpisano jeszcze sald kont i gotówki.'), h('button', { class: 'btn btn--small', type: 'button', onclick: () => go('balances') }, 'Wpisz salda')) : null,
-      p.missingRates.length ? h('div', { class: 'banner banner--warn' }, h('span', {}, `Brak kursu ${p.missingRates.join(' i ')} – gotówka w tej walucie nie jest liczona.`), h('button', { class: 'btn btn--small', type: 'button', onclick: () => go('balances') }, 'Ustaw kurs')) : null,
-      positionBreakdown(p)),
-    section(`Bieżący miesiąc – ${monthLabel(month)}`,
-      h('div', { class: 'kpi-grid' },
-        kpi('Przychody Adam', m.incomeByPerson.Adam || 0),
-        kpi('Przychody Ada', m.incomeByPerson.Ada || 0),
-        kpi('Wspólnie', m.income, { id: 'kpi-month-income' }),
-        kpi('Wydatki z budżetu', m.outflow, { id: 'kpi-month-outflow', hint: `wpłaty na konta ${formatMoney(m.deposits)} + stałe ${formatMoney(m.fixed)}` }),
-        kpi('Do rozdysponowania', m.toDistribute, { id: 'kpi-month-free', hint: 'wspólne przychody − wydatki stałe − wpłaty na konta' }),
-        kpi('Faktycznie wydane', m.spending, { id: 'kpi-month-spending', hint: `stałe ${formatMoney(m.fixed)} + z kont wirtualnych ${formatMoney(m.accountSpend)}` }))),
-    section('Konta wirtualne',
-      alerts.length ? h('p', { class: 'banner banner--danger', role: 'status' }, `Uwaga: ${alerts.map((a) => a.name).join(', ')} – kończą się pieniądze lub saldo jest ujemne.`) : null,
-      h('div', { class: 'acc-grid' }, visible.map((a) => accountCard(a, p.balances.get(a.id), used(a))))),
-    section('Szybki wpis', entryForm({ idPrefix: 'quick' })));
-}
-
-return { positionBreakdown, renderDashboard };
 })();
 
 // ---- views/entries.js ----
