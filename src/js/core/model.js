@@ -4,10 +4,32 @@ export const SCHEMA_VERSION = 1;
 
 /** Where the money of a virtual account physically sits. */
 export const LOCATIONS = {
-  oko: 'Na koncie OKO Adam (oszczędności)',
-  ing: 'Na koncie Adam ING',
-  own: 'Na osobnym koncie',
+  oko: 'Wirtualne: część pieniędzy na OKO Adam (odejmuje się od oszczędności)',
+  ing: 'Wirtualne: część pieniędzy na Adam ING (już w saldzie ING)',
+  own: 'Osobne konto fizyczne (dodaje się do sumy)',
 };
+
+/** Physical accounts are separate bank accounts; the others are only a split of money kept on OKO or ING. */
+export const isPhysical = (account) => account.location === 'own';
+
+/**
+ * Places an income can be paid into besides the accounts below: the physical balances entered in "Salda i waluty".
+ * A deposit there only records that income was set aside (it lowers "do rozdysponowania"); the balance itself
+ * still comes from the bank balance you enter, so nothing is counted twice.
+ */
+export const SPECIAL_TARGETS = {
+  '@savings': { name: 'Oszczędności (OKO Adam)', color: '#a3e635' },
+  '@ing': { name: 'Adam ING', color: '#60a5fa' },
+  '@zr': { name: 'Żelazna rezerwa (ŻR)', color: '#facc15' },
+};
+export const isSpecialTarget = (id) => Object.hasOwn(SPECIAL_TARGETS, id);
+
+/** Name and color of an account or a special deposit target; removed accounts keep their name with a suffix. */
+export function targetInfo(state, id) {
+  if (isSpecialTarget(id)) return SPECIAL_TARGETS[id];
+  const a = state.accounts.find((x) => x.id === id);
+  return a ? { name: a.deleted ? `${a.name} (usunięte)` : a.name, color: a.color } : { name: '?', color: '#94a3b8' };
+}
 
 export const TX_TYPES = {
   income: 'Przychód',
@@ -33,7 +55,7 @@ export function newId(prefix) {
 }
 
 const DEFAULT_ACCOUNTS = [
-  ['acc_food', 'Żarcie', 'oko', '#22d3ee'],
+  ['acc_food', 'Żarcie', 'own', '#22d3ee'], // a separate physical account
   ['acc_health', 'Zdrowie', 'oko', '#2dd4bf'],
   ['acc_dates', 'Randki', 'oko', '#f472b6'],
   ['acc_car', 'Auto', 'oko', '#fb923c'],
@@ -69,7 +91,7 @@ export function createDefaultState() {
     version: SCHEMA_VERSION,
     savedAt: null,
     accounts: DEFAULT_ACCOUNTS.map(([id, name, location, color]) => ({
-      id, name, location, color, opening: 0, threshold: DEFAULT_THRESHOLD, archived: false,
+      id, name, location, color, opening: 0, threshold: DEFAULT_THRESHOLD, archived: false, deleted: false,
     })),
     categories: DEFAULT_CATEGORIES.map(([id, name, loan, color]) => ({ id, name, loan, color, limit: 0, archived: false })),
     transactions: [],
@@ -79,7 +101,7 @@ export function createDefaultState() {
       USD: { mode: 'auto', manual: null, fetched: null, fetchedDate: null },
       EUR: { mode: 'auto', manual: null, fetched: null, fetchedDate: null },
     },
-    settings: {},
+    settings: { migrations: { ownAccounts: true } },
   };
 }
 
@@ -102,6 +124,7 @@ export function validateTransaction(tx, state) {
   if (typeof tx.note !== 'string' || tx.note.length > 200) return 'Opis może mieć maks. 200 znaków.';
   if (tx.by !== undefined && tx.by !== null && !PEOPLE.includes(tx.by)) return 'Nieprawidłowa osoba.';
   const accountIds = new Set(state.accounts.map((a) => a.id));
+  if (tx.type === 'deposit') for (const id of Object.keys(SPECIAL_TARGETS)) accountIds.add(id);
   if (tx.type === SET_BALANCE) {
     if (!isInt(tx.amount) || Math.abs(tx.amount) > 1e13) return 'Saldo jest nieprawidłowe.';
     return accountIds.has(tx.accountId) ? null : 'Wybierz konto wirtualne.';
@@ -158,7 +181,7 @@ export function normalizeState(input) {
     return {
       id: a.id, name: a.name.trim(), location: a.location,
       color: typeof a.color === 'string' && /^#[0-9a-f]{6}$/i.test(a.color) ? a.color : ACCOUNT_COLORS[i % ACCOUNT_COLORS.length],
-      opening: a.opening, threshold: a.threshold, archived: a.archived === true,
+      opening: a.opening, threshold: a.threshold, archived: a.archived === true, deleted: a.deleted === true,
     };
   });
   if (!Array.isArray(input.categories)) fail('Brak listy kategorii.');
@@ -214,8 +237,25 @@ export function normalizeState(input) {
       };
     }
   }
+  s.settings = migrate(s, input.settings);
   s.savedAt = typeof input.savedAt === 'string' ? input.savedAt : null;
   return s;
+}
+
+/**
+ * One-time fixes of older data, remembered in settings.migrations so they never run twice
+ * (and never undo a change the user made later).
+ * ownAccounts: Żarcie, Subskrypcje and both "Wolne środki" are separate physical accounts, not parts of OKO.
+ */
+function migrate(state, settings) {
+  const done = settings && typeof settings.migrations === 'object' && settings.migrations ? { ...settings.migrations } : {};
+  if (!done.ownAccounts) {
+    for (const a of state.accounts) {
+      if (['acc_food', 'acc_subs', 'acc_free_adam', 'acc_free_ada'].includes(a.id) && a.location !== 'own') a.location = 'own';
+    }
+    done.ownAccounts = true;
+  }
+  return { migrations: done };
 }
 
 /** Standing monthly entries. Broken items are dropped instead of failing the whole file. */
@@ -241,7 +281,7 @@ function normalizeRecurring(list, state) {
 
 export function validateAccountInput({ name, location, threshold, opening }, state, ignoreId = null) {
   if (!isNonEmptyString(name, 40)) return 'Nazwa konta jest wymagana (maks. 40 znaków).';
-  const clash = state.accounts.some((a) => a.id !== ignoreId && a.name.trim().toLowerCase() === name.trim().toLowerCase());
+  const clash = state.accounts.some((a) => !a.deleted && a.id !== ignoreId && a.name.trim().toLowerCase() === name.trim().toLowerCase());
   if (clash) return 'Konto o tej nazwie już istnieje.';
   if (!Object.hasOwn(LOCATIONS, location)) return 'Wybierz, gdzie leżą pieniądze tego konta.';
   if (!isInt(threshold) || threshold < 0) return 'Próg ostrzeżenia musi być liczbą nieujemną.';

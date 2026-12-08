@@ -4,6 +4,9 @@ import { todayISO } from '../core/dates.js';
 import { LOCATIONS, DEFAULT_THRESHOLD, validateAccountInput, validateCategoryInput, validateTransaction, cleanTransaction, newId, nextColor } from '../core/model.js';
 import { update, getState } from '../store.js';
 import { getPref } from '../prefs.js';
+import { deletionPlan, deleteAccount } from '../core/accounts.js';
+import { formatMoney } from '../core/money.js';
+import { isPhysical } from '../core/model.js';
 import { colorPicker, chipGroup, activeAccounts } from './common.js';
 import { entryForm } from './entryForm.js';
 
@@ -113,4 +116,47 @@ export function transferDialog() {
 
 export function editEntryDialog(tx) {
   openDialog({ title: 'Edytuj wpis', build: (close) => entryForm({ tx, idPrefix: 'edit', onDone: close }) });
+}
+
+/** Confirmation for removing an account: says what happens to its entries and lets the user move the balance. */
+export function deleteAccountDialog(accountId) {
+  const plan = deletionPlan(getState(), accountId, todayISO());
+  if (!plan) return;
+  const { account, balance, entries, mode } = plan;
+  openDialog({
+    title: `Usuń konto „${account.name}”`,
+    id: 'delete-account-dialog',
+    build: (close) => {
+      const err = errorLine();
+      const choice = h('select', { id: 'del-move', name: 'move', 'aria-describedby': 'del-move-hint' },
+        h('option', { value: '' }, '— wybierz —'),
+        h('option', { value: '@none' }, 'Nie przenoś (saldo przestanie się liczyć)'),
+        plan.targets.map((a) => h('option', { value: a.id }, `Przenieś na: ${a.name}`)));
+      const lines = [
+        mode === 'remove'
+          ? 'Konto nigdy nie było używane, więc zostanie całkiem usunięte.'
+          : `Konto ma ${entries} wpisów. Zostaną w historii, statystykach i podsumowaniach jako „${account.name} (usunięte)”, ale konto zniknie z list i z sum. Możesz je później przywrócić.`,
+        isPhysical(account) && balance !== 0 ? 'To konto fizyczne – jego saldo przestanie się wliczać do „Razem do dyspozycji”.' : null,
+      ];
+      const form = h('form', { class: 'dialog-form', id: 'delete-account-form', novalidate: true },
+        ...lines.filter(Boolean).map((t) => h('p', {}, t)),
+        balance !== 0 ? h('div', { class: 'field' },
+          h('label', { for: 'del-move' }, `Saldo konta: ${formatMoney(balance)} – co z nim zrobić?`), choice,
+          h('p', { class: 'field__hint', id: 'del-move-hint' }, 'Przeniesienie zapisze zwykły przelew na dziś.')) : null,
+        err,
+        h('div', { class: 'form-actions' },
+          h('button', { type: 'submit', class: 'btn btn--danger', id: 'del-confirm' }, 'Usuń konto'),
+          h('button', { type: 'button', class: 'btn', onclick: close }, 'Anuluj')));
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        if (balance !== 0 && !choice.value) { err.textContent = 'Wybierz, co zrobić z saldem konta.'; return; }
+        let result;
+        update((s) => { result = deleteAccount(s, accountId, { moveTo: choice.value && choice.value !== '@none' ? choice.value : null, today: todayISO(), by: getPref('me'), now: Date.now() }); });
+        if (result.error) { err.textContent = result.error; return; }
+        toast(result.mode === 'remove' ? 'Usunięto konto.' : 'Usunięto konto. Wpisy zostały w historii.', 'success');
+        close();
+      });
+      return form;
+    },
+  });
 }

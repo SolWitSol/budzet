@@ -1,7 +1,7 @@
 import { h } from '../ui/dom.js';
 import { formatMoney } from '../core/money.js';
 import { accountStatus } from '../core/calc.js';
-import { LOCATIONS, PALETTE } from '../core/model.js';
+import { LOCATIONS, PALETTE, isPhysical } from '../core/model.js';
 
 export const STATUS_LABEL = { negative: 'Na minusie', low: 'Kończą się środki', ok: 'OK' };
 export const STATUS_ICON = { negative: '⛔', low: '⚠', ok: '✓' };
@@ -53,7 +53,9 @@ export function accountCard(account, balance, used = true, fill = null) {
     fill ? miniBar(fill.fraction, account.color, status === 'negative' ? 'bad' : status === 'low' ? 'warn' : 'ok') : null);
 }
 
-export const activeAccounts = (state) => state.accounts.filter((a) => !a.archived);
+export const activeAccounts = (state) => state.accounts.filter((a) => !a.archived && !a.deleted);
+export const virtualAccounts = (state) => activeAccounts(state).filter((a) => !isPhysical(a));
+export const physicalAccounts = (state) => activeAccounts(state).filter(isPhysical);
 export const activeCategories = (state) => state.categories.filter((c) => !c.archived);
 
 export function emptyState(text, action) {

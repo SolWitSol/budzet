@@ -35,7 +35,8 @@ test('default accounts and categories follow agreed setup', () => {
   assert.deepEqual(names, ['Żarcie', 'Zdrowie', 'Randki', 'Auto', 'Subskrypcje', 'Wolne środki Adam', 'Wolne środki Ada']);
   assert.ok(!names.includes('AGD') && !names.includes('Rotacyjne'));
   const own = s.accounts.filter((a) => a.location === 'own').map((a) => a.name);
-  assert.deepEqual(own, ['Subskrypcje', 'Wolne środki Adam', 'Wolne środki Ada']);
+  assert.deepEqual(own, ['Żarcie', 'Subskrypcje', 'Wolne środki Adam', 'Wolne środki Ada']); // separate physical accounts
+  assert.deepEqual(s.accounts.filter((a) => a.location === 'oko').map((a) => a.name), ['Zdrowie', 'Randki', 'Auto']);
   assert.deepEqual(s.categories.filter((c) => c.loan).map((c) => c.name), ['Rata Adam', 'Rata Ada', 'Rata Medlinker', 'Rata Dacia']);
   assert.equal(s.transactions.length, 0);
   assert.equal(s.snapshots.length, 0);
@@ -135,7 +136,7 @@ test('position: savings, total and no double counting', () => {
   const own = 218330 + 40000;
   assert.equal(p.virtualOnOko, onOko);
   assert.equal(p.virtualOwn, own);
-  assert.equal(p.virtualTotal, onOko + own);
+  assert.equal(p.virtualTotal, onOko);
   assert.equal(p.savings, 1261013 - onOko);
   assert.equal(p.usdPLN, 202368);
   assert.equal(p.eurPLN, 1696350);
@@ -143,7 +144,7 @@ test('position: savings, total and no double counting', () => {
   const expectedTotal = 162952 + 1261013 + own + 3234000 + 202368 + 1696350;
   assert.equal(p.total, expectedTotal);
   // identity: total = ING + savings + all virtual accounts + cash (each złoty counted once)
-  assert.equal(p.total, p.ing + p.savings + p.virtualTotal + p.cash);
+  assert.equal(p.total, p.ing + p.savings + p.virtualOnOko + p.virtualOwn + p.cash);
 });
 
 test('position: accounts kept on ING are inside the ING balance', () => {
@@ -158,7 +159,7 @@ test('position: accounts kept on ING are inside the ING balance', () => {
 });
 
 test('position: savings can be negative when OKO is not entered', () => {
-  const s = stateWith([tx('deposit', '2026-05-01', 30000, { accountId: 'acc_food' })]);
+  const s = stateWith([tx('deposit', '2026-05-01', 30000, { accountId: 'acc_car' })]);
   const p = position(s, { month: '2026-05' });
   assert.equal(p.savings, -30000);
   assert.equal(p.total, 0);
@@ -281,7 +282,7 @@ test('adding, renaming, archiving and deleting accounts/categories', () => {
 
   // archived account still counts in balances and totals
   s.accounts.find((a) => a.id === 'acc_new').archived = true;
-  assert.equal(position(s, { month: '2026-01' }).virtualOnOko, 5000 + 100 - 100 + 100);
+  assert.equal(position(s, { month: '2026-01' }).virtualOnOko, 5000 + 100 - 100); // Żarcie is a separate physical account
 });
 
 test('deleting an unused account removes it from totals', () => {

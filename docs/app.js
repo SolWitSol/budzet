@@ -339,10 +339,32 @@ const SCHEMA_VERSION = 1;
 
 /** Where the money of a virtual account physically sits. */
 const LOCATIONS = {
-  oko: 'Na koncie OKO Adam (oszczędności)',
-  ing: 'Na koncie Adam ING',
-  own: 'Na osobnym koncie',
+  oko: 'Wirtualne: część pieniędzy na OKO Adam (odejmuje się od oszczędności)',
+  ing: 'Wirtualne: część pieniędzy na Adam ING (już w saldzie ING)',
+  own: 'Osobne konto fizyczne (dodaje się do sumy)',
 };
+
+/** Physical accounts are separate bank accounts; the others are only a split of money kept on OKO or ING. */
+const isPhysical = (account) => account.location === 'own';
+
+/**
+ * Places an income can be paid into besides the accounts below: the physical balances entered in "Salda i waluty".
+ * A deposit there only records that income was set aside (it lowers "do rozdysponowania"); the balance itself
+ * still comes from the bank balance you enter, so nothing is counted twice.
+ */
+const SPECIAL_TARGETS = {
+  '@savings': { name: 'Oszczędności (OKO Adam)', color: '#a3e635' },
+  '@ing': { name: 'Adam ING', color: '#60a5fa' },
+  '@zr': { name: 'Żelazna rezerwa (ŻR)', color: '#facc15' },
+};
+const isSpecialTarget = (id) => Object.hasOwn(SPECIAL_TARGETS, id);
+
+/** Name and color of an account or a special deposit target; removed accounts keep their name with a suffix. */
+function targetInfo(state, id) {
+  if (isSpecialTarget(id)) return SPECIAL_TARGETS[id];
+  const a = state.accounts.find((x) => x.id === id);
+  return a ? { name: a.deleted ? `${a.name} (usunięte)` : a.name, color: a.color } : { name: '?', color: '#94a3b8' };
+}
 
 const TX_TYPES = {
   income: 'Przychód',
@@ -368,7 +390,7 @@ function newId(prefix) {
 }
 
 const DEFAULT_ACCOUNTS = [
-  ['acc_food', 'Żarcie', 'oko', '#22d3ee'],
+  ['acc_food', 'Żarcie', 'own', '#22d3ee'], // a separate physical account
   ['acc_health', 'Zdrowie', 'oko', '#2dd4bf'],
   ['acc_dates', 'Randki', 'oko', '#f472b6'],
   ['acc_car', 'Auto', 'oko', '#fb923c'],
@@ -404,7 +426,7 @@ function createDefaultState() {
     version: SCHEMA_VERSION,
     savedAt: null,
     accounts: DEFAULT_ACCOUNTS.map(([id, name, location, color]) => ({
-      id, name, location, color, opening: 0, threshold: DEFAULT_THRESHOLD, archived: false,
+      id, name, location, color, opening: 0, threshold: DEFAULT_THRESHOLD, archived: false, deleted: false,
     })),
     categories: DEFAULT_CATEGORIES.map(([id, name, loan, color]) => ({ id, name, loan, color, limit: 0, archived: false })),
     transactions: [],
@@ -414,7 +436,7 @@ function createDefaultState() {
       USD: { mode: 'auto', manual: null, fetched: null, fetchedDate: null },
       EUR: { mode: 'auto', manual: null, fetched: null, fetchedDate: null },
     },
-    settings: {},
+    settings: { migrations: { ownAccounts: true } },
   };
 }
 
@@ -437,6 +459,7 @@ function validateTransaction(tx, state) {
   if (typeof tx.note !== 'string' || tx.note.length > 200) return 'Opis może mieć maks. 200 znaków.';
   if (tx.by !== undefined && tx.by !== null && !PEOPLE.includes(tx.by)) return 'Nieprawidłowa osoba.';
   const accountIds = new Set(state.accounts.map((a) => a.id));
+  if (tx.type === 'deposit') for (const id of Object.keys(SPECIAL_TARGETS)) accountIds.add(id);
   if (tx.type === SET_BALANCE) {
     if (!isInt(tx.amount) || Math.abs(tx.amount) > 1e13) return 'Saldo jest nieprawidłowe.';
     return accountIds.has(tx.accountId) ? null : 'Wybierz konto wirtualne.';
@@ -493,7 +516,7 @@ function normalizeState(input) {
     return {
       id: a.id, name: a.name.trim(), location: a.location,
       color: typeof a.color === 'string' && /^#[0-9a-f]{6}$/i.test(a.color) ? a.color : ACCOUNT_COLORS[i % ACCOUNT_COLORS.length],
-      opening: a.opening, threshold: a.threshold, archived: a.archived === true,
+      opening: a.opening, threshold: a.threshold, archived: a.archived === true, deleted: a.deleted === true,
     };
   });
   if (!Array.isArray(input.categories)) fail('Brak listy kategorii.');
@@ -549,8 +572,25 @@ function normalizeState(input) {
       };
     }
   }
+  s.settings = migrate(s, input.settings);
   s.savedAt = typeof input.savedAt === 'string' ? input.savedAt : null;
   return s;
+}
+
+/**
+ * One-time fixes of older data, remembered in settings.migrations so they never run twice
+ * (and never undo a change the user made later).
+ * ownAccounts: Żarcie, Subskrypcje and both "Wolne środki" are separate physical accounts, not parts of OKO.
+ */
+function migrate(state, settings) {
+  const done = settings && typeof settings.migrations === 'object' && settings.migrations ? { ...settings.migrations } : {};
+  if (!done.ownAccounts) {
+    for (const a of state.accounts) {
+      if (['acc_food', 'acc_subs', 'acc_free_adam', 'acc_free_ada'].includes(a.id) && a.location !== 'own') a.location = 'own';
+    }
+    done.ownAccounts = true;
+  }
+  return { migrations: done };
 }
 
 /** Standing monthly entries. Broken items are dropped instead of failing the whole file. */
@@ -576,7 +616,7 @@ function normalizeRecurring(list, state) {
 
 function validateAccountInput({ name, location, threshold, opening }, state, ignoreId = null) {
   if (!isNonEmptyString(name, 40)) return 'Nazwa konta jest wymagana (maks. 40 znaków).';
-  const clash = state.accounts.some((a) => a.id !== ignoreId && a.name.trim().toLowerCase() === name.trim().toLowerCase());
+  const clash = state.accounts.some((a) => !a.deleted && a.id !== ignoreId && a.name.trim().toLowerCase() === name.trim().toLowerCase());
   if (clash) return 'Konto o tej nazwie już istnieje.';
   if (!Object.hasOwn(LOCATIONS, location)) return 'Wybierz, gdzie leżą pieniądze tego konta.';
   if (!isInt(threshold) || threshold < 0) return 'Próg ostrzeżenia musi być liczbą nieujemną.';
@@ -618,7 +658,7 @@ function nextColor(state) {
 }
 const nextAccountColor = nextColor;
 
-return { SCHEMA_VERSION, LOCATIONS, TX_TYPES, SET_BALANCE, SET_BALANCE_LABEL, PEOPLE, CURRENCIES, SNAPSHOT_FIELDS, DEFAULT_THRESHOLD, newId, PALETTE, ACCOUNT_COLORS, createDefaultState, validateTransaction, cleanTransaction, normalizeState, validateAccountInput, validateCategoryInput, accountUsage, categoryUsage, canDeleteAccount, canDeleteCategory, nextColor, nextAccountColor };
+return { SCHEMA_VERSION, LOCATIONS, isPhysical, SPECIAL_TARGETS, isSpecialTarget, targetInfo, TX_TYPES, SET_BALANCE, SET_BALANCE_LABEL, PEOPLE, CURRENCIES, SNAPSHOT_FIELDS, DEFAULT_THRESHOLD, newId, PALETTE, ACCOUNT_COLORS, createDefaultState, validateTransaction, cleanTransaction, normalizeState, validateAccountInput, validateCategoryInput, accountUsage, categoryUsage, canDeleteAccount, canDeleteCategory, nextColor, nextAccountColor };
 })();
 
 // ---- core/recurring.js ----
@@ -1254,7 +1294,8 @@ function position(state, { month, uptoDate = null, useSnapshotRates = false }) {
   const date = uptoDate || lastDayOfMonth(month);
   const balances = accountBalances(state, date);
   const sums = { oko: 0, ing: 0, own: 0 };
-  for (const a of state.accounts) sums[a.location] += balances.get(a.id);
+  // Removed accounts no longer count: a removed virtual account returns its money to the savings, a removed physical one drops out.
+  for (const a of state.accounts) if (!a.deleted) sums[a.location] += balances.get(a.id);
   const snap = resolveSnapshot(state, month);
   const val = (f) => snap[f].value ?? 0;
 
@@ -1271,7 +1312,7 @@ function position(state, { month, uptoDate = null, useSnapshotRates = false }) {
   const oko = val('oko');
   const ing = val('ing');
   const zr = val('zr');
-  const virtualTotal = sums.oko + sums.ing + sums.own;
+  const virtualTotal = sums.oko + sums.ing; // physical (own) accounts are counted separately
   return {
     month, date, balances, snapshot: snap, rates, missingRates,
     oko, ing, zr, usd: val('usd'), eur: val('eur'), usdPLN, eurPLN,
@@ -1360,7 +1401,7 @@ __modules['views/common.js'] = (() => {
 const { h } = __modules['ui/dom.js'];
 const { formatMoney } = __modules['core/money.js'];
 const { accountStatus } = __modules['core/calc.js'];
-const { LOCATIONS, PALETTE } = __modules['core/model.js'];
+const { LOCATIONS, PALETTE, isPhysical } = __modules['core/model.js'];
 const STATUS_LABEL = { negative: 'Na minusie', low: 'Kończą się środki', ok: 'OK' };
 const STATUS_ICON = { negative: '⛔', low: '⚠', ok: '✓' };
 
@@ -1411,7 +1452,9 @@ function accountCard(account, balance, used = true, fill = null) {
     fill ? miniBar(fill.fraction, account.color, status === 'negative' ? 'bad' : status === 'low' ? 'warn' : 'ok') : null);
 }
 
-const activeAccounts = (state) => state.accounts.filter((a) => !a.archived);
+const activeAccounts = (state) => state.accounts.filter((a) => !a.archived && !a.deleted);
+const virtualAccounts = (state) => activeAccounts(state).filter((a) => !isPhysical(a));
+const physicalAccounts = (state) => activeAccounts(state).filter(isPhysical);
 const activeCategories = (state) => state.categories.filter((c) => !c.archived);
 
 function emptyState(text, action) {
@@ -1429,7 +1472,67 @@ function chipGroup({ legend, id, name, options, value, onchange, error }) {
     h('p', { class: 'field__error', id: `${id}-err`, role: error ? 'alert' : null }, error || ''));
 }
 
-return { STATUS_LABEL, STATUS_ICON, section, kpi, colorPicker, miniBar, accountCard, activeAccounts, activeCategories, emptyState, chipGroup };
+return { STATUS_LABEL, STATUS_ICON, section, kpi, colorPicker, miniBar, accountCard, activeAccounts, virtualAccounts, physicalAccounts, activeCategories, emptyState, chipGroup };
+})();
+
+// ---- core/accounts.js ----
+__modules['core/accounts.js'] = (() => {
+const { accountBalances } = __modules['core/calc.js'];
+const { accountUsage, cleanTransaction, validateTransaction, validateAccountInput, newId } = __modules['core/model.js'];
+// Removing and restoring accounts.
+//  - An account that was never used (no entries, no opening balance) is removed completely.
+//  - An account with history is only marked `deleted`: it disappears from lists and sums, but its entries stay,
+//    so statistics and past months keep showing it as "Nazwa (usunięte)". It can be restored.
+//  - The balance can be moved to another account first (a normal transfer entry), or left to vanish from the sums.
+
+/** What deleting would do: used by the confirmation window. */
+function deletionPlan(state, accountId, today) {
+  const account = state.accounts.find((a) => a.id === accountId && !a.deleted);
+  if (!account) return null;
+  const balance = accountBalances(state, today).get(accountId) ?? 0;
+  const entries = accountUsage(state, accountId);
+  return {
+    account, balance, entries,
+    mode: entries === 0 && account.opening === 0 ? 'remove' : 'hide',
+    targets: state.accounts.filter((a) => a.id !== accountId && !a.deleted && !a.archived),
+  };
+}
+
+/**
+ * Deletes an account. `moveTo` = id of the account that receives the balance (omit to let the balance disappear).
+ * Mutates `state`. Returns { error } or { mode: 'remove' | 'hide', moved: cents }.
+ */
+function deleteAccount(state, accountId, { moveTo = null, today, by = null, now = Date.now() }) {
+  const plan = deletionPlan(state, accountId, today);
+  if (!plan) return { error: 'Nie znaleziono konta.' };
+  let moved = 0;
+  if (moveTo && plan.balance !== 0) {
+    if (!plan.targets.some((a) => a.id === moveTo)) return { error: 'Wybierz inne konto, na które przenieść saldo.' };
+    const from = plan.balance > 0 ? accountId : moveTo;
+    const to = plan.balance > 0 ? moveTo : accountId;
+    const tx = cleanTransaction({ id: newId('tx'), type: 'transfer', date: today, amount: Math.abs(plan.balance), note: `Usunięcie konta „${plan.account.name}”`, accountId: from, toAccountId: to, by, at: now });
+    const problem = validateTransaction(tx, state);
+    if (problem) return { error: problem };
+    state.transactions.push(tx);
+    moved = plan.balance;
+  }
+  state.recurring = state.recurring.filter((r) => r.accountId !== accountId); // standing entries for it make no sense any more
+  if (plan.mode === 'remove') state.accounts = state.accounts.filter((a) => a.id !== accountId);
+  else Object.assign(state.accounts.find((a) => a.id === accountId), { deleted: true });
+  return { mode: plan.mode, moved };
+}
+
+/** Brings a removed account back. Returns an error message or null. */
+function restoreAccount(state, accountId) {
+  const account = state.accounts.find((a) => a.id === accountId && a.deleted);
+  if (!account) return 'Nie znaleziono usuniętego konta.';
+  const problem = validateAccountInput(account, state, accountId);
+  if (problem) return problem;
+  account.deleted = false;
+  return null;
+}
+
+return { deletionPlan, deleteAccount, restoreAccount };
 })();
 
 // ---- views/entryForm.js ----
@@ -1438,7 +1541,7 @@ const { h, field, toast } = __modules['ui/dom.js'];
 const { parseAmount, centsToInput, formatMoney } = __modules['core/money.js'];
 const { todayISO, isValidDate, monthKey, monthLabel } = __modules['core/dates.js'];
 const { monthStats } = __modules['core/calc.js'];
-const { TX_TYPES, PEOPLE, validateTransaction, cleanTransaction, newId } = __modules['core/model.js'];
+const { TX_TYPES, PEOPLE, validateTransaction, cleanTransaction, newId, SPECIAL_TARGETS, targetInfo } = __modules['core/model.js'];
 const { update, getState } = __modules['store.js'];
 const { getPref } = __modules['prefs.js'];
 const { activeAccounts, activeCategories, chipGroup } = __modules['views/common.js'];
@@ -1461,8 +1564,9 @@ function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultType = 'sp
 
   // Accounts that are archived stay selectable when editing an old entry that uses them.
   const accountOpts = () => {
-    const list = state.accounts.filter((a) => !a.archived || a.id === values.accountId || a.id === values.toAccountId);
-    return list.map((a) => [a.id, a.name, a.color]);
+    const list = state.accounts.filter((a) => (!a.archived && !a.deleted) || a.id === values.accountId || a.id === values.toAccountId);
+    const opts = list.map((a) => [a.id, targetInfo(state, a.id).name, a.color]);
+    return values.type === 'deposit' ? [...opts, ...Object.entries(SPECIAL_TARGETS).map(([id, t]) => [id, t.name, t.color])] : opts;
   };
   const categoryOpts = () => {
     const list = state.categories.filter((c) => !c.archived || c.id === values.categoryId);
@@ -1597,6 +1701,9 @@ const { todayISO } = __modules['core/dates.js'];
 const { LOCATIONS, DEFAULT_THRESHOLD, validateAccountInput, validateCategoryInput, validateTransaction, cleanTransaction, newId, nextColor } = __modules['core/model.js'];
 const { update, getState } = __modules['store.js'];
 const { getPref } = __modules['prefs.js'];
+const { deletionPlan, deleteAccount } = __modules['core/accounts.js'];
+const { formatMoney } = __modules['core/money.js'];
+const { isPhysical } = __modules['core/model.js'];
 const { colorPicker, chipGroup, activeAccounts } = __modules['views/common.js'];
 const { entryForm } = __modules['views/entryForm.js'];
 // Small windows opened from the start screen and the account list: new account, new category, transfer, edit entry.
@@ -1707,7 +1814,50 @@ function editEntryDialog(tx) {
   openDialog({ title: 'Edytuj wpis', build: (close) => entryForm({ tx, idPrefix: 'edit', onDone: close }) });
 }
 
-return { newAccountDialog, newCategoryDialog, transferDialog, editEntryDialog };
+/** Confirmation for removing an account: says what happens to its entries and lets the user move the balance. */
+function deleteAccountDialog(accountId) {
+  const plan = deletionPlan(getState(), accountId, todayISO());
+  if (!plan) return;
+  const { account, balance, entries, mode } = plan;
+  openDialog({
+    title: `Usuń konto „${account.name}”`,
+    id: 'delete-account-dialog',
+    build: (close) => {
+      const err = errorLine();
+      const choice = h('select', { id: 'del-move', name: 'move', 'aria-describedby': 'del-move-hint' },
+        h('option', { value: '' }, '— wybierz —'),
+        h('option', { value: '@none' }, 'Nie przenoś (saldo przestanie się liczyć)'),
+        plan.targets.map((a) => h('option', { value: a.id }, `Przenieś na: ${a.name}`)));
+      const lines = [
+        mode === 'remove'
+          ? 'Konto nigdy nie było używane, więc zostanie całkiem usunięte.'
+          : `Konto ma ${entries} wpisów. Zostaną w historii, statystykach i podsumowaniach jako „${account.name} (usunięte)”, ale konto zniknie z list i z sum. Możesz je później przywrócić.`,
+        isPhysical(account) && balance !== 0 ? 'To konto fizyczne – jego saldo przestanie się wliczać do „Razem do dyspozycji”.' : null,
+      ];
+      const form = h('form', { class: 'dialog-form', id: 'delete-account-form', novalidate: true },
+        ...lines.filter(Boolean).map((t) => h('p', {}, t)),
+        balance !== 0 ? h('div', { class: 'field' },
+          h('label', { for: 'del-move' }, `Saldo konta: ${formatMoney(balance)} – co z nim zrobić?`), choice,
+          h('p', { class: 'field__hint', id: 'del-move-hint' }, 'Przeniesienie zapisze zwykły przelew na dziś.')) : null,
+        err,
+        h('div', { class: 'form-actions' },
+          h('button', { type: 'submit', class: 'btn btn--danger', id: 'del-confirm' }, 'Usuń konto'),
+          h('button', { type: 'button', class: 'btn', onclick: close }, 'Anuluj')));
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        if (balance !== 0 && !choice.value) { err.textContent = 'Wybierz, co zrobić z saldem konta.'; return; }
+        let result;
+        update((s) => { result = deleteAccount(s, accountId, { moveTo: choice.value && choice.value !== '@none' ? choice.value : null, today: todayISO(), by: getPref('me'), now: Date.now() }); });
+        if (result.error) { err.textContent = result.error; return; }
+        toast(result.mode === 'remove' ? 'Usunięto konto.' : 'Usunięto konto. Wpisy zostały w historii.', 'success');
+        close();
+      });
+      return form;
+    },
+  });
+}
+
+return { newAccountDialog, newCategoryDialog, transferDialog, editEntryDialog, deleteAccountDialog };
 })();
 
 // ---- views/dashboard.js ----
@@ -1718,6 +1868,7 @@ const { monthKey, monthLabel, formatDate } = __modules['core/dates.js'];
 const { position, monthStats, accountStatus, accountFill } = __modules['core/calc.js'];
 const { section, kpi, accountCard } = __modules['views/common.js'];
 const { transferDialog, newAccountDialog } = __modules['views/itemDialogs.js'];
+const { SPECIAL_TARGETS, isPhysical } = __modules['core/model.js'];
 /** Breakdown of the current money position, shared by the dashboard and the balances view. */
 function positionBreakdown(p) {
   const fxLine = (cur, amount) => {
@@ -1729,7 +1880,8 @@ function positionBreakdown(p) {
     kpi('Adam ING', p.ing, { id: 'kpi-ing', hint: p.virtualOnIng ? `w tym konta wirtualne: ${formatMoney(p.virtualOnIng)}` : null }),
     kpi('OKO Adam', p.oko, { id: 'kpi-oko', hint: 'oszczędności + konta wirtualne na OKO' }),
     kpi('Oszczędności', p.savings, { id: 'kpi-savings', hint: 'OKO minus konta wirtualne na OKO' }),
-    kpi('Na kontach wirtualnych', p.virtualTotal, { id: 'kpi-virtual', hint: `na OKO ${formatMoney(p.virtualOnOko)} · osobno ${formatMoney(p.virtualOwn)}${p.virtualOnIng ? ` · na ING ${formatMoney(p.virtualOnIng)}` : ''}` }),
+    kpi('Na kontach wirtualnych', p.virtualTotal, { id: 'kpi-virtual', hint: `na OKO ${formatMoney(p.virtualOnOko)}${p.virtualOnIng ? ` · na ING ${formatMoney(p.virtualOnIng)}` : ''} (już w tych saldach)` }),
+    kpi('Konta fizyczne (osobne)', p.virtualOwn, { id: 'kpi-physical', hint: 'Żarcie, Subskrypcje itp. – dodają się do sumy' }),
     kpi('ŻR – żelazna rezerwa', p.zr, { id: 'kpi-zr', hint: 'gotówka w PLN' }),
     kpi('Gotówka $ w PLN', p.usdPLN, { id: 'kpi-usd', hint: fxLine('USD', p.usd) }),
     kpi('Gotówka € w PLN', p.eurPLN, { id: 'kpi-eur', hint: fxLine('EUR', p.eur) }));
@@ -1741,9 +1893,15 @@ function renderAccountsOverview(ctx) {
   const month = monthKey(today);
   const p = position(state, { month, uptoDate: today });
   const m = monthStats(state, month);
-  const visible = state.accounts.filter((a) => !a.archived || p.balances.get(a.id) !== 0);
+  const shown = state.accounts.filter((a) => !a.deleted && (!a.archived || p.balances.get(a.id) !== 0));
+  const virtual = shown.filter((a) => !isPhysical(a));
+  const physical = shown.filter(isPhysical);
+  const visible = shown;
+  const deposited = Object.entries(SPECIAL_TARGETS).map(([id, t]) => ({ ...t, id, value: m.depositsByAccount.get(id) || 0 }));
   const used = (a) => a.opening !== 0 || state.transactions.some((t) => t.accountId === a.id || t.toAccountId === a.id);
   const alerts = visible.filter((a) => used(a) && accountStatus(p.balances.get(a.id), a.threshold) !== 'ok');
+
+  const card = (a) => accountCard(a, p.balances.get(a.id), used(a), accountFill(state, a, today));
 
   return h('div', { class: 'stack' },
     h('section', { class: 'card card--hero' },
@@ -1755,11 +1913,16 @@ function renderAccountsOverview(ctx) {
       h('details', { class: 'details', id: 'position-details' }, h('summary', {}, 'Skąd ta suma'), positionBreakdown(p))),
     section('Konta wirtualne',
       alerts.length ? h('p', { class: 'banner banner--danger', role: 'status' }, `Uwaga: ${alerts.map((a) => a.name).join(', ')} – kończą się pieniądze lub saldo jest ujemne.`) : null,
-      h('div', { class: 'acc-grid', id: 'account-list' }, visible.map((a) => accountCard(a, p.balances.get(a.id), used(a), accountFill(state, a, today)))),
+      h('div', { class: 'acc-grid', id: 'account-list' }, virtual.map(card)),
       h('div', { class: 'form-actions' },
         h('button', { type: 'button', class: 'btn btn--small', id: 'transfer-btn', onclick: () => transferDialog() }, '⇄ Przelew między kontami'),
         h('button', { type: 'button', class: 'btn btn--small', id: 'new-account-btn', onclick: () => newAccountDialog() }, '＋ Nowe konto'),
-        h('button', { type: 'button', class: 'btn btn--small', id: 'go-set-balances', onclick: () => go('manage') }, 'Ustaw salda kont'))),
+        h('button', { type: 'button', class: 'btn btn--small', id: 'go-set-balances', onclick: () => go('manage') }, 'Ustaw salda · usuń konta'))),
+    physical.length ? section('Konta fizyczne (osobne)',
+      h('p', { class: 'muted' }, 'Prawdziwe, osobne konta – liczą się do „Razem do dyspozycji” osobno, nie są częścią OKO ani ING.'),
+      h('div', { class: 'acc-grid', id: 'physical-list' }, physical.map(card))) : null,
+    deposited.some((x) => x.value) ? section('Odłożone z przychodów',
+      h('ul', { class: 'plain-list', id: 'deposited-list' }, deposited.filter((x) => x.value).map((x) => h('li', {}, `${x.name}: `, h('strong', {}, formatMoney(x.value)))))) : null,
     h('section', { class: 'card' },
       h('details', { class: 'details', id: 'month-details', open: true },
         h('summary', {}, `Ten miesiąc – ${monthLabel(month)}`),
@@ -2333,7 +2496,7 @@ __modules['views/entrySheet.js'] = (() => {
 const { h, openDialog, toast } = __modules['ui/dom.js'];
 const { formatMoney } = __modules['core/money.js'];
 const { todayISO, isValidDate, formatDate, monthKey } = __modules['core/dates.js'];
-const { cleanTransaction, validateTransaction, newId } = __modules['core/model.js'];
+const { cleanTransaction, validateTransaction, newId, SPECIAL_TARGETS, isSpecialTarget } = __modules['core/model.js'];
 const { accountBalances, accountStatus, monthStats, limitStatus } = __modules['core/calc.js'];
 const { makeRecurring } = __modules['core/recurring.js'];
 const { keypadPress, displayAmount, keypadCents } = __modules['core/keypad.js'];
@@ -2367,13 +2530,14 @@ function describe(state, kind, target, date) {
       },
     };
   }
-  const acc = state.accounts.find((a) => a.id === target);
+  const special = isSpecialTarget(target) ? SPECIAL_TARGETS[target] : null;
+  const acc = special || state.accounts.find((a) => a.id === target);
   const balance = () => accountBalances(getState(), todayISO()).get(target) ?? 0;
   if (kind === 'deposit') {
     const free = () => monthStats(getState(), monthKey(date())).toDistribute;
     return {
       title: `Wpłata → ${acc.name}`, color: acc.color,
-      info: () => `Do rozdysponowania: ${formatMoney(free())}`,
+      info: () => `Do rozdysponowania: ${formatMoney(free())}${special ? ' · saldo wpisz w „Salda i waluty”' : ''}`,
       after: (cents) => (cents && free() - cents < 0 ? { level: 'bad', text: `⚠ Więcej niż zostało z przychodów (${formatMoney(free() - cents)})` } : null),
     };
   }
@@ -2489,7 +2653,7 @@ __modules['views/entries.js'] = (() => {
 const { h, select, confirmDialog, toast } = __modules['ui/dom.js'];
 const { formatMoney } = __modules['core/money.js'];
 const { monthKey, monthLabel, formatDate, addMonths } = __modules['core/dates.js'];
-const { TX_TYPES, SET_BALANCE, SET_BALANCE_LABEL } = __modules['core/model.js'];
+const { TX_TYPES, SET_BALANCE, SET_BALANCE_LABEL, SPECIAL_TARGETS, targetInfo } = __modules['core/model.js'];
 const TYPE_LABELS = { ...TX_TYPES, [SET_BALANCE]: SET_BALANCE_LABEL };
 const { update } = __modules['store.js'];
 const { getPref } = __modules['prefs.js'];
@@ -2499,7 +2663,7 @@ const TYPE_SHORT = { income: 'Przychód', deposit: 'Wpłata na konto', spend: 'W
 const SIGN = { income: 1, deposit: -1, expense: -1, spend: -1, transfer: 0, [SET_BALANCE]: 0 };
 
 function describeTarget(state, t) {
-  const acc = (id) => state.accounts.find((a) => a.id === id)?.name ?? '?';
+  const acc = (id) => targetInfo(state, id)?.name ?? '?';
   switch (t.type) {
     case 'income': return t.person;
     case 'deposit': return `→ ${acc(t.accountId)}`;
@@ -2520,7 +2684,7 @@ function renderEntries(ctx) {
 
   const months = new Set([monthKey(today), ...state.transactions.map((t) => monthKey(t.date))]);
   const monthOpts = [['all', 'Wszystkie miesiące'], ...[...months].sort().reverse().map((k) => [k, monthLabel(k)])];
-  const targetOpts = [['all', 'Wszystkie konta i kategorie'], ...state.accounts.map((a) => [a.id, `Konto: ${a.name}`]), ...state.categories.map((c) => [c.id, `Kategoria: ${c.name}`])];
+  const targetOpts = [['all', 'Wszystkie konta i kategorie'], ...state.accounts.map((a) => [a.id, `Konto: ${targetInfo(state, a.id).name}`]), ...Object.entries(SPECIAL_TARGETS).map(([id, t]) => [id, `Odłożone: ${t.name}`]), ...state.categories.map((c) => [c.id, `Kategoria: ${c.name}`])];
 
   const list = state.transactions
     .filter((t) => f.month === 'all' || monthKey(t.date) === f.month)
@@ -2579,14 +2743,14 @@ __modules['views/start.js'] = (() => {
 const { h, confirmDialog, toast } = __modules['ui/dom.js'];
 const { formatMoney, formatShort } = __modules['core/money.js'];
 const { monthKey, monthLabel, formatDate } = __modules['core/dates.js'];
-const { PEOPLE, accountUsage } = __modules['core/model.js'];
+const { PEOPLE, SPECIAL_TARGETS, accountUsage } = __modules['core/model.js'];
 const { position, monthStats, accountBalances, accountFill, limitStatus, accountStatus, recentEntries } = __modules['core/calc.js'];
 const { reminderDue } = __modules['core/reminder.js'];
 const { update, getFileHandle } = __modules['store.js'];
 const { supportsFileAccess } = __modules['storage.js'];
 const { getPref, setPref } = __modules['prefs.js'];
 const { cloud, cloudActions, cloudEnabled } = __modules['cloud/cloud.js'];
-const { activeAccounts, activeCategories, miniBar } = __modules['views/common.js'];
+const { virtualAccounts, physicalAccounts, activeCategories, miniBar } = __modules['views/common.js'];
 const { openEntrySheet } = __modules['views/entrySheet.js'];
 const { newAccountDialog, newCategoryDialog, editEntryDialog } = __modules['views/itemDialogs.js'];
 const { describeTarget } = __modules['views/entries.js'];
@@ -2604,9 +2768,16 @@ function tile({ kind, target, name, color, sub, subTone = '', bar = null, id }) 
 
 const addTile = (label, id, onclick) => h('button', { type: 'button', class: 'tile tile--add', id, onclick }, h('span', { class: 'tile__plus', 'aria-hidden': 'true' }, '＋'), h('span', { class: 'tile__name' }, label));
 
-function accountTiles(state, today, kind) {
+function specialTiles(state, month) {
+  const dep = monthStats(state, month).depositsByAccount;
+  return Object.entries(SPECIAL_TARGETS).map(([id, t]) => tile({
+    kind: 'deposit', target: id, name: t.name, color: t.color, id: `tile-deposit-${id.slice(1)}`, sub: `w tym mies.: ${formatShort(dep.get(id) || 0)}`,
+  }));
+}
+
+function accountTiles(state, today, kind, list) {
   const balances = accountBalances(state, today);
-  return activeAccounts(state).map((a) => {
+  return list.map((a) => {
     const bal = balances.get(a.id);
     // A new account that was never used is not a warning just because it is empty.
     const untouched = bal === 0 && a.opening === 0 && accountUsage(state, a.id) === 0;
@@ -2638,7 +2809,7 @@ function recentSection(state, ui, rerender) {
   const me = getPref('me');
   const onlyMine = Boolean(me) && ui.onlyMine;
   const list = recentEntries(state, { count: 3, by: onlyMine ? me : null });
-  const colorOf = (t) => (t.type === 'income' ? PERSON_COLOR[t.person] : (state.accounts.find((a) => a.id === t.accountId) || state.categories.find((c) => c.id === t.categoryId))?.color) || '#94a3b8';
+  const colorOf = (t) => (t.type === 'income' ? PERSON_COLOR[t.person] : SPECIAL_TARGETS[t.accountId]?.color || (state.accounts.find((a) => a.id === t.accountId) || state.categories.find((c) => c.id === t.categoryId))?.color) || '#94a3b8';
   const sign = { income: '+', deposit: '−', spend: '−', expense: '−', transfer: '' };
   return h('section', { class: 'recent', 'aria-labelledby': 'recent-title' },
     h('div', { class: 'recent__head' },
@@ -2699,7 +2870,12 @@ function renderStart(ctx) {
   if (type === 'spend') {
     groups.push(h('section', { class: 'tiles-group', 'aria-label': 'Z kont wirtualnych' },
       h('h2', { class: 'section-title' }, 'Z konta wirtualnego'),
-      h('div', { class: 'tiles' }, accountTiles(state, today, 'spend'), addTile('Nowe konto', 'add-account-tile', () => newAccountDialog()))));
+      h('div', { class: 'tiles' }, accountTiles(state, today, 'spend', virtualAccounts(state)), addTile('Nowe konto', 'add-account-tile', () => newAccountDialog()))));
+    if (physicalAccounts(state).length) {
+      groups.push(h('section', { class: 'tiles-group', 'aria-label': 'Z kont fizycznych' },
+        h('h2', { class: 'section-title' }, 'Z konta fizycznego'),
+        h('div', { class: 'tiles' }, accountTiles(state, today, 'spend', physicalAccounts(state)))));
+    }
     groups.push(h('section', { class: 'tiles-group', 'aria-label': 'Kategorie' },
       h('h2', { class: 'section-title' }, 'Stałe wydatki i kategorie'),
       h('div', { class: 'tiles' }, categoryTiles(state, month), addTile('Nowa kategoria', 'add-category-tile', () => newCategoryDialog()))));
@@ -2707,7 +2883,15 @@ function renderStart(ctx) {
     groups.push(h('section', { class: 'tiles-group', 'aria-label': 'Wpłata na konto' },
       h('h2', { class: 'section-title' }, 'Wpłata na konto wirtualne'),
       h('p', { class: `free-line${m.toDistribute < 0 ? ' is-neg' : ''}`, id: 'free-line' }, 'Do rozdysponowania: ', h('strong', { 'data-cents': m.toDistribute }, formatMoney(m.toDistribute))),
-      h('div', { class: 'tiles' }, accountTiles(state, today, 'deposit'), addTile('Nowe konto', 'add-account-tile', () => newAccountDialog()))));
+      h('div', { class: 'tiles' }, accountTiles(state, today, 'deposit', virtualAccounts(state)), addTile('Nowe konto', 'add-account-tile', () => newAccountDialog()))));
+    if (physicalAccounts(state).length) {
+      groups.push(h('section', { class: 'tiles-group', 'aria-label': 'Wpłata na konto fizyczne' },
+        h('h2', { class: 'section-title' }, 'Wpłata na konto fizyczne'),
+        h('div', { class: 'tiles' }, accountTiles(state, today, 'deposit', physicalAccounts(state)))));
+    }
+    groups.push(h('section', { class: 'tiles-group', 'aria-label': 'Wpłata na oszczędności' },
+      h('h2', { class: 'section-title' }, 'Odłożenie na oszczędności'),
+      h('div', { class: 'tiles' }, specialTiles(state, month))));
   } else {
     groups.push(h('section', { class: 'tiles-group', 'aria-label': 'Przychód' },
       h('h2', { class: 'section-title' }, 'Czyj przychód?'),
@@ -2883,7 +3067,7 @@ __modules['views/bulkForm.js'] = (() => {
 const { h, toast } = __modules['ui/dom.js'];
 const { formatMoney } = __modules['core/money.js'];
 const { todayISO, isValidDate, monthKey, monthLabel } = __modules['core/dates.js'];
-const { PEOPLE } = __modules['core/model.js'];
+const { PEOPLE, SPECIAL_TARGETS } = __modules['core/model.js'];
 const { monthStats } = __modules['core/calc.js'];
 const { buildBulkTransactions, pendingDelta } = __modules['core/bulk.js'];
 const { update, getState } = __modules['store.js'];
@@ -2898,7 +3082,7 @@ function bulkForm() {
   const groups = [
     { title: 'Przychody', kind: 'income', items: PEOPLE.map((p) => ({ target: p, label: p })) },
     { title: 'Wydatki stałe', kind: 'expense', items: activeCategories(state).map((c) => ({ target: c.id, label: c.name })) },
-    { title: 'Wpłaty na konta wirtualne', kind: 'deposit', items: activeAccounts(state).map((a) => ({ target: a.id, label: a.name, color: a.color })) },
+    { title: 'Wpłaty na konta wirtualne', kind: 'deposit', items: [...activeAccounts(state).map((a) => ({ target: a.id, label: a.name, color: a.color })), ...Object.entries(SPECIAL_TARGETS).map(([id, t]) => ({ target: id, label: t.name, color: t.color }))] },
     { title: 'Wydatki z kont wirtualnych', kind: 'spend', items: activeAccounts(state).map((a) => ({ target: a.id, label: a.name, color: a.color })) },
   ].filter((g) => g.items.length);
 
@@ -3041,7 +3225,7 @@ const { parseAmount, centsToInput, formatMoney } = __modules['core/money.js'];
 const { monthsOfYear, monthKey, MONTH_NAMES, monthIndex } = __modules['core/dates.js'];
 const { monthStats, availableYears } = __modules['core/calc.js'];
 const { cellValue, cellEntries, applyCellEdit } = __modules['core/grid.js'];
-const { PEOPLE } = __modules['core/model.js'];
+const { PEOPLE, SPECIAL_TARGETS, targetInfo } = __modules['core/model.js'];
 const { update } = __modules['store.js'];
 // Spreadsheet view: months in rows, every income source, category and account in its own column.
 
@@ -3091,8 +3275,8 @@ function renderSheet(ctx) {
   const nowKey = monthKey(today);
 
   const categories = state.categories.filter((c) => !c.archived || usedInYear(state, year, (t) => t.categoryId === c.id));
-  const depAccounts = state.accounts.filter((a) => !a.archived || usedInYear(state, year, (t) => t.type === 'deposit' && t.accountId === a.id));
-  const spendAccounts = state.accounts.filter((a) => !a.archived || usedInYear(state, year, (t) => t.type === 'spend' && t.accountId === a.id));
+  const depAccounts = state.accounts.filter((a) => (!a.archived && !a.deleted) || usedInYear(state, year, (t) => t.type === 'deposit' && t.accountId === a.id));
+  const spendAccounts = state.accounts.filter((a) => (!a.archived && !a.deleted) || usedInYear(state, year, (t) => t.type === 'spend' && t.accountId === a.id));
 
   const groups = [
     { title: 'Przychody', cls: 'grp-income', cols: [
@@ -3100,9 +3284,10 @@ function renderSheet(ctx) {
       { label: 'Wspólnie', calc: (m) => m.income, cls: 'calc' }] },
     { title: 'Wydatki stałe', cls: 'grp-fixed', cols: categories.map((c) => ({ label: c.name, kind: 'expense', target: c.id })) },
     { title: 'Wpłaty na konta wirtualne', cls: 'grp-deposit', cols: [
-      ...depAccounts.map((a) => ({ label: a.name, kind: 'deposit', target: a.id, color: a.color })),
+      ...depAccounts.map((a) => ({ label: targetInfo(state, a.id).name, kind: 'deposit', target: a.id, color: a.color })),
+      ...Object.entries(SPECIAL_TARGETS).map(([id, t]) => ({ label: t.name, kind: 'deposit', target: id, color: t.color })),
       { label: 'Do rozdysponowania', calc: (m) => m.toDistribute, cls: 'calc calc--key', id: 'to-distribute' }] },
-    { title: 'Wydatki z kont wirtualnych', cls: 'grp-spend', cols: spendAccounts.map((a) => ({ label: a.name, kind: 'spend', target: a.id, color: a.color })) },
+    { title: 'Wydatki z kont wirtualnych', cls: 'grp-spend', cols: spendAccounts.map((a) => ({ label: targetInfo(state, a.id).name, kind: 'spend', target: a.id, color: a.color })) },
     { title: 'Razem', cls: 'grp-total', cols: [{ label: 'Wydatki', calc: (m) => m.outflow, cls: 'calc' }] },
   ].filter((g) => g.cols.length);
   const cols = groups.flatMap((g) => g.cols.map((c) => ({ ...c, group: g.cls })));
@@ -3155,7 +3340,7 @@ function setBalancesSection(ui, rerender) {
   if (!ui.setBalances.date) ui.setBalances.date = todayISO();
   const date = ui.setBalances.date;
   const nextYear = Number(todayISO().slice(0, 4)) + 1;
-  const accounts = state.accounts.filter((a) => !a.archived);
+  const accounts = state.accounts.filter((a) => !a.archived && !a.deleted);
   // Balance just before the setting of that day, so the user sees what is being corrected.
   const dayBefore = isValidDate(date) ? addDays(date, -1) : null;
   const before = dayBefore ? accountBalances(state, dayBefore) : new Map();
@@ -3172,7 +3357,7 @@ function setBalancesSection(ui, rerender) {
           h('button', { type: 'button', class: 'btn btn--small', onclick: () => { ui.setBalances.date = `${nextYear}-01-01`; rerender(); } }, `1 stycznia ${nextYear}`),
           h('button', { type: 'button', class: 'btn btn--small', onclick: () => { ui.setBalances.date = todayISO(); rerender(); } }, 'Dziś')))),
     h('fieldset', { class: 'quick__group', 'data-kind': 'balance' },
-      h('legend', {}, 'Konta wirtualne'),
+      h('legend', {}, 'Konta'),
       accounts.map((a) => {
         const id = `sb-${a.id}`;
         const existing = isValidDate(date) ? balanceSettingOn(state, a.id, date) : null;
@@ -3216,11 +3401,13 @@ return { setBalancesSection };
 __modules['views/accounts.js'] = (() => {
 const { h, select, confirmDialog, toast } = __modules['ui/dom.js'];
 const { parseAmount, centsToInput, formatMoney } = __modules['core/money.js'];
-const { LOCATIONS, DEFAULT_THRESHOLD, validateAccountInput, validateCategoryInput, canDeleteAccount, canDeleteCategory, accountUsage, categoryUsage, newId, nextAccountColor, nextColor } = __modules['core/model.js'];
+const { LOCATIONS, isPhysical, DEFAULT_THRESHOLD, validateAccountInput, validateCategoryInput, canDeleteCategory, accountUsage, categoryUsage, newId, nextAccountColor, nextColor } = __modules['core/model.js'];
 const { accountBalances } = __modules['core/calc.js'];
 const { update } = __modules['store.js'];
 const { section, colorPicker } = __modules['views/common.js'];
 const { setBalancesSection } = __modules['views/setBalances.js'];
+const { deleteAccountDialog } = __modules['views/itemDialogs.js'];
+const { restoreAccount } = __modules['core/accounts.js'];
 const LOCATION_OPTS = Object.entries(LOCATIONS);
 
 function readAccountForm(form) {
@@ -3266,15 +3453,7 @@ function accountRow(state, a, balance) {
         update((s) => { const x = s.accounts.find((y) => y.id === a.id); x.archived = !x.archived; });
         toast(a.archived ? 'Przywrócono konto.' : 'Zarchiwizowano konto. Jego saldo nadal wlicza się do sum.');
       } }, a.archived ? 'Przywróć' : 'Archiwizuj'),
-      h('button', { type: 'button', class: 'btn btn--small btn--danger-ghost', onclick: async () => {
-        if (!canDeleteAccount(state, a.id)) {
-          errEl.textContent = `Nie można usunąć – konto ma ${usage} wpisów lub saldo początkowe. Zarchiwizuj je, aby ukryć je w formularzach bez zmiany historii.`;
-          return;
-        }
-        if (!(await confirmDialog(`Usunąć konto „${a.name}”?`))) return;
-        update((s) => { s.accounts = s.accounts.filter((x) => x.id !== a.id); });
-        toast('Usunięto konto.');
-      } }, 'Usuń')));
+      h('button', { type: 'button', class: 'btn btn--small btn--danger-ghost', 'data-delete-account': a.id, onclick: () => deleteAccountDialog(a.id) }, 'Usuń')));
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     const { value, error } = readAccountForm(form);
@@ -3360,12 +3539,26 @@ function newCategoryForm(state) {
 function renderAccounts(ctx) {
   const { state, today, ui, rerender } = ctx;
   const balances = accountBalances(state, today);
+  const live = state.accounts.filter((a) => !a.deleted);
+  const removed = state.accounts.filter((a) => a.deleted);
   return h('div', { class: 'stack' },
     setBalancesSection(ui, rerender),
     section('Konta wirtualne',
-      h('p', { class: 'muted' }, 'Konta „na OKO” to podział pieniędzy leżących na koncie OKO Adam – odejmują się od oszczędności. Konta „osobne” leżą na innych kontach i dodają się do sumy „Razem do dyspozycji”. Konta „na ING” są już wliczone w saldo Adam ING.'),
-      state.accounts.map((a) => accountRow(state, a, balances.get(a.id)))),
-    section('Nowe konto wirtualne', newAccountForm(state)),
+      h('p', { class: 'muted' }, 'Konta „na OKO” to podział pieniędzy leżących na koncie OKO Adam – odejmują się od oszczędności. Konta „na ING” są już wliczone w saldo Adam ING.'),
+      live.filter((a) => !isPhysical(a)).map((a) => accountRow(state, a, balances.get(a.id)))),
+    section('Konta fizyczne (osobne)',
+      h('p', { class: 'muted' }, 'Prawdziwe, osobne konta (np. Żarcie). Ich saldo dodaje się do „Razem do dyspozycji” i nie jest częścią OKO ani oszczędności.'),
+      live.filter(isPhysical).map((a) => accountRow(state, a, balances.get(a.id)))),
+    section('Nowe konto', newAccountForm(state)),
+    removed.length ? h('section', { class: 'card' }, h('details', { class: 'details', id: 'deleted-accounts' },
+      h('summary', {}, `Usunięte konta (${removed.length})`),
+      h('ul', { class: 'plain-list' }, removed.map((a) => h('li', { class: 'deleted-row', 'data-deleted-account': a.id },
+        h('span', {}, `${a.name} · wpisów: ${accountUsage(state, a.id)}`),
+        h('button', { type: 'button', class: 'btn btn--small', onclick: () => {
+          let problem = null;
+          update((x) => { problem = restoreAccount(x, a.id); });
+          toast(problem || 'Przywrócono konto.', problem ? 'error' : 'success');
+        } }, 'Przywróć')))))) : null,
     section('Kategorie wydatków stałych (poza kontami)',
       h('p', { class: 'muted' }, 'Zaznacz „kredyt”, aby kategoria liczyła się do sumy „Kredyty ogółem”.'),
       h('div', { class: 'stack stack--tight' }, state.categories.map((c) => categoryRow(state, c))),
@@ -3511,6 +3704,7 @@ return { renderBalances };
 
 // ---- views/stats.js ----
 __modules['views/stats.js'] = (() => {
+const { targetInfo } = __modules['core/model.js'];
 const { h, select } = __modules['ui/dom.js'];
 const { formatMoney } = __modules['core/money.js'];
 const { monthKey, monthsOfYear, lastDayOfMonth, MONTH_SHORT } = __modules['core/dates.js'];
@@ -3533,8 +3727,8 @@ function renderStats(ctx) {
   const activeMonths = months.filter((m) => m.income > 0 || m.outflow > 0).length || 1;
 
   const accountSeries = state.accounts
-    .filter((a) => !a.archived || state.transactions.some((t) => t.accountId === a.id || t.toAccountId === a.id))
-    .map((a) => ({ name: a.name, color: a.color, values: keys.map((k) => (pastOrNow(k) ? accountBalances(state, lastDayOfMonth(k)).get(a.id) : null)) }));
+    .filter((a) => (!a.archived && !a.deleted) || state.transactions.some((t) => t.accountId === a.id || t.toAccountId === a.id))
+    .map((a) => ({ name: targetInfo(state, a.id).name, color: a.color, values: keys.map((k) => (pastOrNow(k) ? accountBalances(state, lastDayOfMonth(k)).get(a.id) : null)) }));
 
   const positions = keys.map((k) => (pastOrNow(k) ? position(state, { month: k, useSnapshotRates: true }) : null));
   const posSeries = [
@@ -3544,9 +3738,9 @@ function renderStats(ctx) {
 
   const expenseItems = [
     ...[...totals.byCategory].map(([id, v]) => ({ label: state.categories.find((c) => c.id === id)?.name ?? '?', value: v, color: C.category })),
-    ...[...totals.spendByAccount].map(([id, v]) => { const a = state.accounts.find((x) => x.id === id); return { label: a?.name ?? '?', value: v, color: a?.color ?? C.category }; }),
+    ...[...totals.spendByAccount].map(([id, v]) => { const a = targetInfo(state, id); return { label: a.name, value: v, color: a.color ?? C.category }; }),
   ];
-  const depositItems = [...totals.depositsByAccount].map(([id, v]) => { const a = state.accounts.find((x) => x.id === id); return { label: a?.name ?? '?', value: v, color: a?.color ?? C.category }; });
+  const depositItems = [...totals.depositsByAccount].map(([id, v]) => { const a = targetInfo(state, id); return { label: a.name, value: v, color: a.color ?? C.category }; });
 
   return h('div', { class: 'stack' },
     h('div', { class: 'filters' }, h('label', { for: 'stats-year' }, 'Rok'),
@@ -3578,7 +3772,7 @@ function renderStats(ctx) {
 /** Rows: each fixed category and each virtual account (purchases paid from it); columns: months. */
 function spendingTable(state, months, totals) {
   const rows = [
-    ...state.accounts.filter((a) => totals.spendByAccount.get(a.id)).map((a) => ({ label: a.name, color: a.color, values: months.map((m) => m.spendByAccount.get(a.id) || 0), total: totals.spendByAccount.get(a.id) })),
+    ...state.accounts.filter((a) => totals.spendByAccount.get(a.id)).map((a) => ({ label: targetInfo(state, a.id).name, color: a.color, values: months.map((m) => m.spendByAccount.get(a.id) || 0), total: totals.spendByAccount.get(a.id) })),
     ...state.categories.filter((c) => totals.byCategory.get(c.id)).map((c) => ({ label: c.name, values: months.map((m) => m.byCategory.get(c.id) || 0), total: totals.byCategory.get(c.id) })),
   ].sort((a, b) => b.total - a.total);
   if (!rows.length) return h('p', { class: 'muted' }, 'Brak wydatków w tym roku.');
@@ -3600,7 +3794,8 @@ __modules['core/summary.js'] = (() => {
 const { formatMoney, formatPercent } = __modules['core/money.js'];
 const { MONTH_NAMES, monthIndex, todayISO } = __modules['core/dates.js'];
 const { yearStats, position, accountBalances, accountStatus } = __modules['core/calc.js'];
-const nameOf = (list, id) => list.find((x) => x.id === id)?.name ?? 'Nieznane';
+const { SPECIAL_TARGETS } = __modules['core/model.js'];
+const nameOf = (list, id) => { const x = list.find((y) => y.id === id); return x ? `${x.name}${x.deleted ? ' (usunięte)' : ''}` : 'Nieznane'; };
 const monthName = (key) => MONTH_NAMES[monthIndex(key)];
 
 /**
@@ -3654,7 +3849,7 @@ function yearSummary(state, year, today = todayISO()) {
 
   // 2b. Spending per virtual account (what we really spend on the car, health, dates…)
   const perAccount = state.accounts
-    .map((a) => ({ name: a.name, value: totals.spendByAccount.get(a.id) || 0 }))
+    .map((a) => ({ name: nameOf(state.accounts, a.id), value: totals.spendByAccount.get(a.id) || 0 }))
     .filter((x) => x.value > 0)
     .sort((a, b) => b.value - a.value);
   if (perAccount.length) {
@@ -3712,6 +3907,7 @@ function yearSummary(state, year, today = todayISO()) {
   const endDate = isComplete ? `${year}-12-31` : today;
   const balances = accountBalances(state, endDate);
   for (const acc of state.accounts) {
+    if (acc.deleted) continue;
     const dep = totals.depositsByAccount.get(acc.id) || 0;
     const sp = totals.spendByAccount.get(acc.id) || 0;
     const bal = balances.get(acc.id);
@@ -3720,6 +3916,10 @@ function yearSummary(state, year, today = todayISO()) {
     else if (sp > dep && dep + sp > 0) add('warn', `Z konta „${acc.name}” wydano ${formatMoney(sp)}, a wpłacono ${formatMoney(dep)} – saldo malało.`);
     else if (status === 'low' && bal !== 0 && dep + sp > 0) add('warn', `Konto „${acc.name}” kończy rok blisko zera (${formatMoney(bal)}).`);
   }
+
+  // 6b. Income set aside on savings, Adam ING and the iron reserve
+  const aside = Object.entries(SPECIAL_TARGETS).map(([id, t]) => ({ name: t.name, value: totals.depositsByAccount.get(id) || 0 })).filter((x) => x.value > 0);
+  if (aside.length) add('good', `Odłożone z przychodów: ${aside.map((x) => `${x.name} ${formatMoney(x.value)}`).join(', ')}.`);
 
   // 7. Year-over-year comparison
   const prev = yearStats(state, year - 1).totals;

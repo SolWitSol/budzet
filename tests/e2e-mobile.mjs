@@ -281,6 +281,68 @@ await step('Kopia JSON ze starego formatu (bez kolorów kategorii, limitów, aut
   assert.ok((await page.locator('.tile[data-kind="expense"]').count()) >= 11);
 });
 
+await step('Wpłata z przychodów na oszczędności, ING i ŻR: zmniejsza „do rozdysponowania”, nie zmienia sum', async () => {
+  await goAdd(page, 'income');
+  await enter(page, '#tile-income-Adam', '5000');
+  await go(page, 'accounts');
+  const total = await cents(page, '#total-now');
+  await goAdd(page, 'deposit');
+  const free0 = await cents(page, '#glance-free');
+  for (const [id, amount] of [['savings', '1000'], ['ing', '200'], ['zr', '100']]) {
+    assert.equal(await page.locator(`#tile-deposit-${id}`).count(), 1);
+    await enter(page, `#tile-deposit-${id}`, amount);
+  }
+  assert.equal(await cents(page, '#glance-free'), free0 - 130000);
+  assert.equal(await cents(page, '#glance-total'), total); // balances come only from "Salda i waluty"
+  await go(page, 'accounts');
+  assert.equal(await cents(page, '#total-now'), total);
+  const list = await page.locator('#deposited-list').textContent();
+  assert.match(list, /Oszczędności \(OKO Adam\)/);
+  assert.match(list, /Adam ING/);
+  assert.match(list, /Żelazna rezerwa/);
+});
+
+await step('Konto Żarcie i inne osobne są w grupie „kont fizycznych”, nie wśród wirtualnych', async () => {
+  await goAdd(page, 'spend');
+  const sections = await page.locator('.tiles-group').evaluateAll((els) => els.map((e) => ({ title: e.querySelector('h2').textContent, tiles: [...e.querySelectorAll('.tile[data-target]')].map((t) => t.dataset.target) })));
+  const virt = sections.find((x) => x.title === 'Z konta wirtualnego').tiles;
+  const phys = sections.find((x) => x.title === 'Z konta fizycznego').tiles;
+  assert.deepEqual(virt.slice(0, 3), ['acc_health', 'acc_dates', 'acc_car']); // plus any account added in earlier steps
+  assert.ok(!virt.includes('acc_food') && !virt.includes('acc_subs'));
+  assert.deepEqual(phys, ['acc_food', 'acc_subs', 'acc_free_adam', 'acc_free_ada']);
+  await go(page, 'accounts');
+  assert.equal(await page.locator('#physical-list .acc-card').count(), 4);
+  assert.ok(await page.locator('#account-list .acc-card').count() >= 3);
+});
+
+await step('Usuwanie konta: wybór co z saldem, saldo przenosi się, historia zostaje, przywracanie', async () => {
+  await go(page, 'manage');
+  await page.fill('#acc-new-name', 'Basen');
+  await page.getByRole('button', { name: 'Dodaj konto' }).click();
+  await goAdd(page, 'deposit');
+  await enter(page, '.tile[data-kind="deposit"]:has-text("Basen")', '300');
+  const health0 = await bal(page, 'acc_health');
+  await go(page, 'manage');
+  await page.locator('.row-form:has-text("Basen")').getByRole('button', { name: 'Usuń' }).click();
+  assert.match(await page.locator('#delete-account-dialog').textContent(), /Saldo konta: 300,00/);
+  await page.click('#del-confirm');
+  assert.match(await page.locator('#delete-account-form .form-error').textContent(), /Wybierz/);
+  await page.selectOption('#del-move', 'acc_health');
+  await page.click('#del-confirm');
+  await page.waitForSelector('#delete-account-dialog', { state: 'detached' });
+  assert.equal(await bal(page, 'acc_health'), health0 + 30000);
+  assert.equal(await page.locator('.acc-card:has-text("Basen")').count(), 0);
+  await goAdd(page, 'spend');
+  assert.equal(await page.locator('.tile:has-text("Basen")').count(), 0);
+  await go(page, 'manage');
+  await page.locator('#deleted-accounts summary').click();
+  await page.locator('[data-deleted-account]:has-text("Basen")').getByRole('button', { name: 'Przywróć' }).click();
+  await go(page, 'accounts');
+  assert.equal(await page.locator('.acc-card:has-text("Basen")').count(), 1);
+  await go(page, 'entries');
+  assert.ok((await page.locator('#entries-table, .entries').first().textContent()).includes('Basen'));
+});
+
 await step('Mobile: przyciski, kafelki i klawisze mają min. 44 px', async () => {
   await goAdd(page);
   const small = await page.evaluate(() => [...document.querySelectorAll('button, .tile, a.tabs__link, select, input:not([type=hidden]):not([type=checkbox]):not([type=radio])')]

@@ -58,7 +58,7 @@ test('balance settings flow into savings and total available', () => {
   const p = position(s, { month: '2027-01' });
   assert.equal(p.savings, 1000000 - 300000); // Auto is on OKO
   assert.equal(p.total, 100000 + 1000000 + 20000); // Subskrypcje is a separate account
-  assert.equal(p.total, p.ing + p.savings + p.virtualTotal + p.cash);
+  assert.equal(p.total, p.ing + p.savings + p.virtualOnOko + p.virtualOwn + p.cash);
 });
 
 test('same day, same account: setting is replaced, not duplicated; invalid input blocks everything', () => {

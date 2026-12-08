@@ -3,7 +3,8 @@
 **Stack:** czysty HTML/CSS/JS (bez bibliotek), build do jednego pliku `dist/budzet.html` oraz wersji online `docs/` (GitHub Pages + Firebase SDK 13.4.0 z CDN gstatic, ładowany dynamicznie).
 
 ## Model danych (`src/js/core/model.js`, wersja 1)
-- `accounts` – konta wirtualne: `location` = `oko` (część OKO Adam), `ing` (część Adam ING), `own` (osobne konto). Saldo = `opening` + wpłaty − wydatki ± przeniesienia.
+- `accounts` – `location` = `oko` (wirtualne, część OKO Adam), `ing` (wirtualne, część Adam ING), `own` (osobne konto FIZYCZNE: Żarcie, Subskrypcje, Wolne środki Adam/Ada – dodaje się do sumy). Flaga `deleted` = usunięte z historią (ukryte w listach i sumach, wpisy zostają jako „Nazwa (usunięte)”, można przywrócić; konto bez historii jest usuwane całkiem). Migracja `settings.migrations.ownAccounts` przenosi cztery domyślne konta na `own` jednorazowo.
+- Wpłata z przychodów może iść też na `@savings` (Oszczędności OKO Adam), `@ing`, `@zr` – tylko zmniejsza „do rozdysponowania”, salda nadal z „Salda i waluty” (bez podwójnego liczenia). Saldo = `opening` + wpłaty − wydatki ± przeniesienia.
 - `categories` – wydatki stałe poza kontami (flaga `loan` = kredyt → „Kredyty ogółem”).
 - `transactions` – `income` (Adam/Ada), `deposit`, `spend`, `expense`, `transfer`. Kwoty w groszach (int).
 - `snapshots` – salda miesięczne: ING, OKO, ŻR, USD, EUR (+ kurs z chwili zapisu). Puste pole = wartość przeniesiona z wcześniejszego miesiąca.

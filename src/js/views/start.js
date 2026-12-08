@@ -1,14 +1,14 @@
 import { h, confirmDialog, toast } from '../ui/dom.js';
 import { formatMoney, formatShort } from '../core/money.js';
 import { monthKey, monthLabel, formatDate } from '../core/dates.js';
-import { PEOPLE, accountUsage } from '../core/model.js';
+import { PEOPLE, SPECIAL_TARGETS, accountUsage } from '../core/model.js';
 import { position, monthStats, accountBalances, accountFill, limitStatus, accountStatus, recentEntries } from '../core/calc.js';
 import { reminderDue } from '../core/reminder.js';
 import { update, getFileHandle } from '../store.js';
 import { supportsFileAccess } from '../storage.js';
 import { getPref, setPref } from '../prefs.js';
 import { cloud, cloudActions, cloudEnabled } from '../cloud/cloud.js';
-import { activeAccounts, activeCategories, miniBar } from './common.js';
+import { virtualAccounts, physicalAccounts, activeCategories, miniBar } from './common.js';
 import { openEntrySheet } from './entrySheet.js';
 import { newAccountDialog, newCategoryDialog, editEntryDialog } from './itemDialogs.js';
 import { describeTarget } from './entries.js';
@@ -27,9 +27,16 @@ function tile({ kind, target, name, color, sub, subTone = '', bar = null, id }) 
 
 const addTile = (label, id, onclick) => h('button', { type: 'button', class: 'tile tile--add', id, onclick }, h('span', { class: 'tile__plus', 'aria-hidden': 'true' }, '＋'), h('span', { class: 'tile__name' }, label));
 
-function accountTiles(state, today, kind) {
+function specialTiles(state, month) {
+  const dep = monthStats(state, month).depositsByAccount;
+  return Object.entries(SPECIAL_TARGETS).map(([id, t]) => tile({
+    kind: 'deposit', target: id, name: t.name, color: t.color, id: `tile-deposit-${id.slice(1)}`, sub: `w tym mies.: ${formatShort(dep.get(id) || 0)}`,
+  }));
+}
+
+function accountTiles(state, today, kind, list) {
   const balances = accountBalances(state, today);
-  return activeAccounts(state).map((a) => {
+  return list.map((a) => {
     const bal = balances.get(a.id);
     // A new account that was never used is not a warning just because it is empty.
     const untouched = bal === 0 && a.opening === 0 && accountUsage(state, a.id) === 0;
@@ -61,7 +68,7 @@ function recentSection(state, ui, rerender) {
   const me = getPref('me');
   const onlyMine = Boolean(me) && ui.onlyMine;
   const list = recentEntries(state, { count: 3, by: onlyMine ? me : null });
-  const colorOf = (t) => (t.type === 'income' ? PERSON_COLOR[t.person] : (state.accounts.find((a) => a.id === t.accountId) || state.categories.find((c) => c.id === t.categoryId))?.color) || '#94a3b8';
+  const colorOf = (t) => (t.type === 'income' ? PERSON_COLOR[t.person] : SPECIAL_TARGETS[t.accountId]?.color || (state.accounts.find((a) => a.id === t.accountId) || state.categories.find((c) => c.id === t.categoryId))?.color) || '#94a3b8';
   const sign = { income: '+', deposit: '−', spend: '−', expense: '−', transfer: '' };
   return h('section', { class: 'recent', 'aria-labelledby': 'recent-title' },
     h('div', { class: 'recent__head' },
@@ -122,7 +129,12 @@ export function renderStart(ctx) {
   if (type === 'spend') {
     groups.push(h('section', { class: 'tiles-group', 'aria-label': 'Z kont wirtualnych' },
       h('h2', { class: 'section-title' }, 'Z konta wirtualnego'),
-      h('div', { class: 'tiles' }, accountTiles(state, today, 'spend'), addTile('Nowe konto', 'add-account-tile', () => newAccountDialog()))));
+      h('div', { class: 'tiles' }, accountTiles(state, today, 'spend', virtualAccounts(state)), addTile('Nowe konto', 'add-account-tile', () => newAccountDialog()))));
+    if (physicalAccounts(state).length) {
+      groups.push(h('section', { class: 'tiles-group', 'aria-label': 'Z kont fizycznych' },
+        h('h2', { class: 'section-title' }, 'Z konta fizycznego'),
+        h('div', { class: 'tiles' }, accountTiles(state, today, 'spend', physicalAccounts(state)))));
+    }
     groups.push(h('section', { class: 'tiles-group', 'aria-label': 'Kategorie' },
       h('h2', { class: 'section-title' }, 'Stałe wydatki i kategorie'),
       h('div', { class: 'tiles' }, categoryTiles(state, month), addTile('Nowa kategoria', 'add-category-tile', () => newCategoryDialog()))));
@@ -130,7 +142,15 @@ export function renderStart(ctx) {
     groups.push(h('section', { class: 'tiles-group', 'aria-label': 'Wpłata na konto' },
       h('h2', { class: 'section-title' }, 'Wpłata na konto wirtualne'),
       h('p', { class: `free-line${m.toDistribute < 0 ? ' is-neg' : ''}`, id: 'free-line' }, 'Do rozdysponowania: ', h('strong', { 'data-cents': m.toDistribute }, formatMoney(m.toDistribute))),
-      h('div', { class: 'tiles' }, accountTiles(state, today, 'deposit'), addTile('Nowe konto', 'add-account-tile', () => newAccountDialog()))));
+      h('div', { class: 'tiles' }, accountTiles(state, today, 'deposit', virtualAccounts(state)), addTile('Nowe konto', 'add-account-tile', () => newAccountDialog()))));
+    if (physicalAccounts(state).length) {
+      groups.push(h('section', { class: 'tiles-group', 'aria-label': 'Wpłata na konto fizyczne' },
+        h('h2', { class: 'section-title' }, 'Wpłata na konto fizyczne'),
+        h('div', { class: 'tiles' }, accountTiles(state, today, 'deposit', physicalAccounts(state)))));
+    }
+    groups.push(h('section', { class: 'tiles-group', 'aria-label': 'Wpłata na oszczędności' },
+      h('h2', { class: 'section-title' }, 'Odłożenie na oszczędności'),
+      h('div', { class: 'tiles' }, specialTiles(state, month))));
   } else {
     groups.push(h('section', { class: 'tiles-group', 'aria-label': 'Przychód' },
       h('h2', { class: 'section-title' }, 'Czyj przychód?'),

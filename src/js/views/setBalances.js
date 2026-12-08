@@ -13,7 +13,7 @@ export function setBalancesSection(ui, rerender) {
   if (!ui.setBalances.date) ui.setBalances.date = todayISO();
   const date = ui.setBalances.date;
   const nextYear = Number(todayISO().slice(0, 4)) + 1;
-  const accounts = state.accounts.filter((a) => !a.archived);
+  const accounts = state.accounts.filter((a) => !a.archived && !a.deleted);
   // Balance just before the setting of that day, so the user sees what is being corrected.
   const dayBefore = isValidDate(date) ? addDays(date, -1) : null;
   const before = dayBefore ? accountBalances(state, dayBefore) : new Map();
@@ -30,7 +30,7 @@ export function setBalancesSection(ui, rerender) {
           h('button', { type: 'button', class: 'btn btn--small', onclick: () => { ui.setBalances.date = `${nextYear}-01-01`; rerender(); } }, `1 stycznia ${nextYear}`),
           h('button', { type: 'button', class: 'btn btn--small', onclick: () => { ui.setBalances.date = todayISO(); rerender(); } }, 'Dziś')))),
     h('fieldset', { class: 'quick__group', 'data-kind': 'balance' },
-      h('legend', {}, 'Konta wirtualne'),
+      h('legend', {}, 'Konta'),
       accounts.map((a) => {
         const id = `sb-${a.id}`;
         const existing = isValidDate(date) ? balanceSettingOn(state, a.id, date) : null;

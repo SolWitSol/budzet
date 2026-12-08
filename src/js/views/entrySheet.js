@@ -1,7 +1,7 @@
 import { h, openDialog, toast } from '../ui/dom.js';
 import { formatMoney } from '../core/money.js';
 import { todayISO, isValidDate, formatDate, monthKey } from '../core/dates.js';
-import { cleanTransaction, validateTransaction, newId } from '../core/model.js';
+import { cleanTransaction, validateTransaction, newId, SPECIAL_TARGETS, isSpecialTarget } from '../core/model.js';
 import { accountBalances, accountStatus, monthStats, limitStatus } from '../core/calc.js';
 import { makeRecurring } from '../core/recurring.js';
 import { keypadPress, displayAmount, keypadCents } from '../core/keypad.js';
@@ -36,13 +36,14 @@ function describe(state, kind, target, date) {
       },
     };
   }
-  const acc = state.accounts.find((a) => a.id === target);
+  const special = isSpecialTarget(target) ? SPECIAL_TARGETS[target] : null;
+  const acc = special || state.accounts.find((a) => a.id === target);
   const balance = () => accountBalances(getState(), todayISO()).get(target) ?? 0;
   if (kind === 'deposit') {
     const free = () => monthStats(getState(), monthKey(date())).toDistribute;
     return {
       title: `Wpłata → ${acc.name}`, color: acc.color,
-      info: () => `Do rozdysponowania: ${formatMoney(free())}`,
+      info: () => `Do rozdysponowania: ${formatMoney(free())}${special ? ' · saldo wpisz w „Salda i waluty”' : ''}`,
       after: (cents) => (cents && free() - cents < 0 ? { level: 'bad', text: `⚠ Więcej niż zostało z przychodów (${formatMoney(free() - cents)})` } : null),
     };
   }

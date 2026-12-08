@@ -1,8 +1,9 @@
 import { formatMoney, formatPercent } from './money.js';
 import { MONTH_NAMES, monthIndex, todayISO } from './dates.js';
 import { yearStats, position, accountBalances, accountStatus } from './calc.js';
+import { SPECIAL_TARGETS } from './model.js';
 
-const nameOf = (list, id) => list.find((x) => x.id === id)?.name ?? 'Nieznane';
+const nameOf = (list, id) => { const x = list.find((y) => y.id === id); return x ? `${x.name}${x.deleted ? ' (usunięte)' : ''}` : 'Nieznane'; };
 const monthName = (key) => MONTH_NAMES[monthIndex(key)];
 
 /**
@@ -56,7 +57,7 @@ export function yearSummary(state, year, today = todayISO()) {
 
   // 2b. Spending per virtual account (what we really spend on the car, health, dates…)
   const perAccount = state.accounts
-    .map((a) => ({ name: a.name, value: totals.spendByAccount.get(a.id) || 0 }))
+    .map((a) => ({ name: nameOf(state.accounts, a.id), value: totals.spendByAccount.get(a.id) || 0 }))
     .filter((x) => x.value > 0)
     .sort((a, b) => b.value - a.value);
   if (perAccount.length) {
@@ -114,6 +115,7 @@ export function yearSummary(state, year, today = todayISO()) {
   const endDate = isComplete ? `${year}-12-31` : today;
   const balances = accountBalances(state, endDate);
   for (const acc of state.accounts) {
+    if (acc.deleted) continue;
     const dep = totals.depositsByAccount.get(acc.id) || 0;
     const sp = totals.spendByAccount.get(acc.id) || 0;
     const bal = balances.get(acc.id);
@@ -122,6 +124,10 @@ export function yearSummary(state, year, today = todayISO()) {
     else if (sp > dep && dep + sp > 0) add('warn', `Z konta „${acc.name}” wydano ${formatMoney(sp)}, a wpłacono ${formatMoney(dep)} – saldo malało.`);
     else if (status === 'low' && bal !== 0 && dep + sp > 0) add('warn', `Konto „${acc.name}” kończy rok blisko zera (${formatMoney(bal)}).`);
   }
+
+  // 6b. Income set aside on savings, Adam ING and the iron reserve
+  const aside = Object.entries(SPECIAL_TARGETS).map(([id, t]) => ({ name: t.name, value: totals.depositsByAccount.get(id) || 0 })).filter((x) => x.value > 0);
+  if (aside.length) add('good', `Odłożone z przychodów: ${aside.map((x) => `${x.name} ${formatMoney(x.value)}`).join(', ')}.`);
 
   // 7. Year-over-year comparison
   const prev = yearStats(state, year - 1).totals;

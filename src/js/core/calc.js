@@ -120,7 +120,8 @@ export function position(state, { month, uptoDate = null, useSnapshotRates = fal
   const date = uptoDate || lastDayOfMonth(month);
   const balances = accountBalances(state, date);
   const sums = { oko: 0, ing: 0, own: 0 };
-  for (const a of state.accounts) sums[a.location] += balances.get(a.id);
+  // Removed accounts no longer count: a removed virtual account returns its money to the savings, a removed physical one drops out.
+  for (const a of state.accounts) if (!a.deleted) sums[a.location] += balances.get(a.id);
   const snap = resolveSnapshot(state, month);
   const val = (f) => snap[f].value ?? 0;
 
@@ -137,7 +138,7 @@ export function position(state, { month, uptoDate = null, useSnapshotRates = fal
   const oko = val('oko');
   const ing = val('ing');
   const zr = val('zr');
-  const virtualTotal = sums.oko + sums.ing + sums.own;
+  const virtualTotal = sums.oko + sums.ing; // physical (own) accounts are counted separately
   return {
     month, date, balances, snapshot: snap, rates, missingRates,
     oko, ing, zr, usd: val('usd'), eur: val('eur'), usdPLN, eurPLN,

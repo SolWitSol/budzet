@@ -1,10 +1,12 @@
 import { h, select, confirmDialog, toast } from '../ui/dom.js';
 import { parseAmount, centsToInput, formatMoney } from '../core/money.js';
-import { LOCATIONS, DEFAULT_THRESHOLD, validateAccountInput, validateCategoryInput, canDeleteAccount, canDeleteCategory, accountUsage, categoryUsage, newId, nextAccountColor, nextColor } from '../core/model.js';
+import { LOCATIONS, isPhysical, DEFAULT_THRESHOLD, validateAccountInput, validateCategoryInput, canDeleteCategory, accountUsage, categoryUsage, newId, nextAccountColor, nextColor } from '../core/model.js';
 import { accountBalances } from '../core/calc.js';
 import { update } from '../store.js';
 import { section, colorPicker } from './common.js';
 import { setBalancesSection } from './setBalances.js';
+import { deleteAccountDialog } from './itemDialogs.js';
+import { restoreAccount } from '../core/accounts.js';
 
 const LOCATION_OPTS = Object.entries(LOCATIONS);
 
@@ -51,15 +53,7 @@ function accountRow(state, a, balance) {
         update((s) => { const x = s.accounts.find((y) => y.id === a.id); x.archived = !x.archived; });
         toast(a.archived ? 'Przywrócono konto.' : 'Zarchiwizowano konto. Jego saldo nadal wlicza się do sum.');
       } }, a.archived ? 'Przywróć' : 'Archiwizuj'),
-      h('button', { type: 'button', class: 'btn btn--small btn--danger-ghost', onclick: async () => {
-        if (!canDeleteAccount(state, a.id)) {
-          errEl.textContent = `Nie można usunąć – konto ma ${usage} wpisów lub saldo początkowe. Zarchiwizuj je, aby ukryć je w formularzach bez zmiany historii.`;
-          return;
-        }
-        if (!(await confirmDialog(`Usunąć konto „${a.name}”?`))) return;
-        update((s) => { s.accounts = s.accounts.filter((x) => x.id !== a.id); });
-        toast('Usunięto konto.');
-      } }, 'Usuń')));
+      h('button', { type: 'button', class: 'btn btn--small btn--danger-ghost', 'data-delete-account': a.id, onclick: () => deleteAccountDialog(a.id) }, 'Usuń')));
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     const { value, error } = readAccountForm(form);
@@ -145,12 +139,26 @@ function newCategoryForm(state) {
 export function renderAccounts(ctx) {
   const { state, today, ui, rerender } = ctx;
   const balances = accountBalances(state, today);
+  const live = state.accounts.filter((a) => !a.deleted);
+  const removed = state.accounts.filter((a) => a.deleted);
   return h('div', { class: 'stack' },
     setBalancesSection(ui, rerender),
     section('Konta wirtualne',
-      h('p', { class: 'muted' }, 'Konta „na OKO” to podział pieniędzy leżących na koncie OKO Adam – odejmują się od oszczędności. Konta „osobne” leżą na innych kontach i dodają się do sumy „Razem do dyspozycji”. Konta „na ING” są już wliczone w saldo Adam ING.'),
-      state.accounts.map((a) => accountRow(state, a, balances.get(a.id)))),
-    section('Nowe konto wirtualne', newAccountForm(state)),
+      h('p', { class: 'muted' }, 'Konta „na OKO” to podział pieniędzy leżących na koncie OKO Adam – odejmują się od oszczędności. Konta „na ING” są już wliczone w saldo Adam ING.'),
+      live.filter((a) => !isPhysical(a)).map((a) => accountRow(state, a, balances.get(a.id)))),
+    section('Konta fizyczne (osobne)',
+      h('p', { class: 'muted' }, 'Prawdziwe, osobne konta (np. Żarcie). Ich saldo dodaje się do „Razem do dyspozycji” i nie jest częścią OKO ani oszczędności.'),
+      live.filter(isPhysical).map((a) => accountRow(state, a, balances.get(a.id)))),
+    section('Nowe konto', newAccountForm(state)),
+    removed.length ? h('section', { class: 'card' }, h('details', { class: 'details', id: 'deleted-accounts' },
+      h('summary', {}, `Usunięte konta (${removed.length})`),
+      h('ul', { class: 'plain-list' }, removed.map((a) => h('li', { class: 'deleted-row', 'data-deleted-account': a.id },
+        h('span', {}, `${a.name} · wpisów: ${accountUsage(state, a.id)}`),
+        h('button', { type: 'button', class: 'btn btn--small', onclick: () => {
+          let problem = null;
+          update((x) => { problem = restoreAccount(x, a.id); });
+          toast(problem || 'Przywrócono konto.', problem ? 'error' : 'success');
+        } }, 'Przywróć')))))) : null,
     section('Kategorie wydatków stałych (poza kontami)',
       h('p', { class: 'muted' }, 'Zaznacz „kredyt”, aby kategoria liczyła się do sumy „Kredyty ogółem”.'),
       h('div', { class: 'stack stack--tight' }, state.categories.map((c) => categoryRow(state, c))),

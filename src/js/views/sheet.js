@@ -3,7 +3,7 @@ import { parseAmount, centsToInput, formatMoney } from '../core/money.js';
 import { monthsOfYear, monthKey, MONTH_NAMES, monthIndex } from '../core/dates.js';
 import { monthStats, availableYears } from '../core/calc.js';
 import { cellValue, cellEntries, applyCellEdit } from '../core/grid.js';
-import { PEOPLE } from '../core/model.js';
+import { PEOPLE, SPECIAL_TARGETS, targetInfo } from '../core/model.js';
 import { update } from '../store.js';
 
 // Spreadsheet view: months in rows, every income source, category and account in its own column.
@@ -54,8 +54,8 @@ export function renderSheet(ctx) {
   const nowKey = monthKey(today);
 
   const categories = state.categories.filter((c) => !c.archived || usedInYear(state, year, (t) => t.categoryId === c.id));
-  const depAccounts = state.accounts.filter((a) => !a.archived || usedInYear(state, year, (t) => t.type === 'deposit' && t.accountId === a.id));
-  const spendAccounts = state.accounts.filter((a) => !a.archived || usedInYear(state, year, (t) => t.type === 'spend' && t.accountId === a.id));
+  const depAccounts = state.accounts.filter((a) => (!a.archived && !a.deleted) || usedInYear(state, year, (t) => t.type === 'deposit' && t.accountId === a.id));
+  const spendAccounts = state.accounts.filter((a) => (!a.archived && !a.deleted) || usedInYear(state, year, (t) => t.type === 'spend' && t.accountId === a.id));
 
   const groups = [
     { title: 'Przychody', cls: 'grp-income', cols: [
@@ -63,9 +63,10 @@ export function renderSheet(ctx) {
       { label: 'Wspólnie', calc: (m) => m.income, cls: 'calc' }] },
     { title: 'Wydatki stałe', cls: 'grp-fixed', cols: categories.map((c) => ({ label: c.name, kind: 'expense', target: c.id })) },
     { title: 'Wpłaty na konta wirtualne', cls: 'grp-deposit', cols: [
-      ...depAccounts.map((a) => ({ label: a.name, kind: 'deposit', target: a.id, color: a.color })),
+      ...depAccounts.map((a) => ({ label: targetInfo(state, a.id).name, kind: 'deposit', target: a.id, color: a.color })),
+      ...Object.entries(SPECIAL_TARGETS).map(([id, t]) => ({ label: t.name, kind: 'deposit', target: id, color: t.color })),
       { label: 'Do rozdysponowania', calc: (m) => m.toDistribute, cls: 'calc calc--key', id: 'to-distribute' }] },
-    { title: 'Wydatki z kont wirtualnych', cls: 'grp-spend', cols: spendAccounts.map((a) => ({ label: a.name, kind: 'spend', target: a.id, color: a.color })) },
+    { title: 'Wydatki z kont wirtualnych', cls: 'grp-spend', cols: spendAccounts.map((a) => ({ label: targetInfo(state, a.id).name, kind: 'spend', target: a.id, color: a.color })) },
     { title: 'Razem', cls: 'grp-total', cols: [{ label: 'Wydatki', calc: (m) => m.outflow, cls: 'calc' }] },
   ].filter((g) => g.cols.length);
   const cols = groups.flatMap((g) => g.cols.map((c) => ({ ...c, group: g.cls })));

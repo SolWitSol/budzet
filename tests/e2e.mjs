@@ -71,7 +71,7 @@ await page.waitForSelector('#total-now');
 await step('Pusty start: 0 zł, 7 kont, brak AGD/Rotacyjne, baner o saldach', async () => {
   assert.equal(await cents('#total-now'), 0);
   const names = await page.locator('.acc-card__name').allTextContents();
-  assert.deepEqual(names, ['Żarcie', 'Zdrowie', 'Randki', 'Auto', 'Subskrypcje', 'Wolne środki Adam', 'Wolne środki Ada']);
+  assert.deepEqual(names, ['Zdrowie', 'Randki', 'Auto', 'Żarcie', 'Subskrypcje', 'Wolne środki Adam', 'Wolne środki Ada']);
   assert.ok(await page.getByText('Nie wpisano jeszcze sald').isVisible());
   assert.equal(await page.locator('.badge--negative').count(), 0);
 });
@@ -119,7 +119,8 @@ await step('Wpisy: przychód, wpłaty (OKO i osobne), wydatek stały, wydatek z 
   assert.equal(await accBalance('acc_car'), 120000);
   assert.equal(await accBalance('acc_subs'), 20000);
   assert.equal(await kpiCents('Oszczędności'), 1000000 - 120000);
-  assert.equal(await kpiCents('Na kontach wirtualnych'), 140000);
+  assert.equal(await kpiCents('Na kontach wirtualnych'), 120000);
+  assert.equal(await kpiCents('Konta fizyczne \\(osobne\\)'), 20000);
   // total = ING + OKO + own accounts + ŻR + $ + €
   assert.equal(await cents('#total-now'), 100000 + 1000000 + 20000 + 50000 + 40000 + 21250);
   assert.equal(await cents('#kpi-month-income .kpi__value'), 800050);
@@ -293,27 +294,51 @@ await step('Konta: wartości po zmianie lokalizacji konta Auto', async () => {
   await auto.getByRole('button', { name: 'Zapisz' }).click();
 });
 
-await step('Konta: usunięcie zablokowane dla konta z historią, archiwizacja działa', async () => {
+await step('Konta: usuwanie z oknem potwierdzenia, historia zostaje, przywracanie, archiwizacja', async () => {
   await tab('Konta i kategorie');
-  const auto = page.locator('form[data-account="acc_car"]');
-  await auto.getByRole('button', { name: 'Usuń' }).click();
-  assert.match(await auto.locator('.form-error').textContent(), /Nie można usunąć/);
-  await auto.getByRole('button', { name: 'Archiwizuj' }).click();
+  // Auto has history: the window explains it and Cancel changes nothing
+  await page.locator('form[data-account="acc_car"]').getByRole('button', { name: 'Usuń' }).click();
+  assert.match(await page.locator('#delete-account-dialog').textContent(), /wpisów.*„Auto \(usunięte\)”/);
+  await page.locator('#delete-account-dialog').getByRole('button', { name: 'Anuluj' }).click();
+  assert.equal(await page.locator('form[data-account="acc_car"]').count(), 1);
+  // archive Auto
+  await page.locator('form[data-account="acc_car"]').getByRole('button', { name: 'Archiwizuj' }).click();
   await tab('Wpisy');
   const form = page.locator('form[aria-label="Nowy wpis"]');
   await form.locator('.segmented__opt', { hasText: 'Wpłata na konto' }).click();
   const opts = (await form.locator('#add-account label').allTextContents()).map((x) => x.trim());
   assert.ok(!opts.includes('Auto'));
+  assert.ok(opts.includes('Oszczędności (OKO Adam)') && opts.includes('Adam ING') && opts.includes('Żelazna rezerwa (ŻR)'));
   await tab('Pulpit');
   assert.equal(await page.locator('.acc-card[data-account="acc_car"]').count(), 1); // still shown (non-zero balance)
   await tab('Konta i kategorie');
   await page.locator('form[data-account="acc_car"]').getByRole('button', { name: 'Przywróć' }).click();
-  // Wakacje has an opening balance -> must be zeroed before deleting
+  // Wakacje (opening 1000, own): deleting needs an explicit choice about the balance
+  const totalBefore = await (async () => { await tab('Pulpit'); return cents('#total-now'); })();
+  await tab('Konta i kategorie');
+  await page.locator('form[data-account="' + await page.locator('.row-form', { hasText: 'Wakacje' }).first().getAttribute('data-account') + '"]').getByRole('button', { name: 'Usuń' }).click();
+  await page.locator('#del-confirm').click();
+  assert.match(await page.locator('#delete-account-form .form-error').textContent(), /Wybierz/);
+  await page.selectOption('#del-move', '@none');
+  await page.locator('#del-confirm').click();
+  assert.equal(await page.locator('.row-form', { hasText: 'Wakacje' }).count(), 0);
+  assert.match(await page.locator('#deleted-accounts summary').textContent(), /Usunięte konta \(1\)/);
+  await tab('Pulpit');
+  assert.equal(await cents('#total-now'), totalBefore - 100000); // the physical account no longer counts
+  assert.equal(await page.locator('.acc-card', { hasText: 'Wakacje' }).count(), 0);
+  // restore
+  await tab('Konta i kategorie');
+  await page.locator('#deleted-accounts summary').click();
+  await page.locator('[data-deleted-account]', { hasText: 'Wakacje' }).getByRole('button', { name: 'Przywróć' }).click();
+  await tab('Pulpit');
+  assert.equal(await cents('#total-now'), totalBefore);
+  // zero it and delete again – balance 0 needs no choice
+  await tab('Konta i kategorie');
   const wak = page.locator('.row-form', { hasText: 'Wakacje' }).first();
   await wak.locator('input[name="opening"]').fill('0');
   await wak.getByRole('button', { name: 'Zapisz' }).click();
   await page.locator('.row-form', { hasText: 'Wakacje' }).first().getByRole('button', { name: 'Usuń' }).click();
-  await page.locator('dialog').getByRole('button', { name: 'Usuń' }).click();
+  await page.locator('#del-confirm').click();
   assert.equal(await page.locator('.row-form', { hasText: 'Wakacje' }).count(), 0);
 });
 
@@ -411,7 +436,7 @@ await step('Wiele wpisów naraz: wszystkie pola widoczne, puste pomijane, błąd
   await tab('Wiele wpisów');
   const form = page.locator('#quick-form');
   const nInputs = await form.locator('.quick__input').count();
-  assert.equal(nInputs, 2 + 11 + 7 + 7); // Adam/Ada + 11 categories + deposits and purchases for 7 accounts
+  assert.equal(nInputs, 2 + 11 + 7 + 3 + 7); // Adam/Ada + 11 categories + deposits (7 accounts + 3 savings targets) + purchases for 7 accounts
   assert.equal(Number(await page.locator('#q-avail-total strong').first().getAttribute('data-cents')), before.free);
   await page.fill('#q-date', '2026-12-06');
   await page.fill('#q-income_Adam', '100');

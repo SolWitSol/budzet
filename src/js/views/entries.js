@@ -1,7 +1,7 @@
 import { h, select, confirmDialog, toast } from '../ui/dom.js';
 import { formatMoney } from '../core/money.js';
 import { monthKey, monthLabel, formatDate, addMonths } from '../core/dates.js';
-import { TX_TYPES, SET_BALANCE, SET_BALANCE_LABEL } from '../core/model.js';
+import { TX_TYPES, SET_BALANCE, SET_BALANCE_LABEL, SPECIAL_TARGETS, targetInfo } from '../core/model.js';
 
 const TYPE_LABELS = { ...TX_TYPES, [SET_BALANCE]: SET_BALANCE_LABEL };
 import { update } from '../store.js';
@@ -13,7 +13,7 @@ const TYPE_SHORT = { income: 'Przychód', deposit: 'Wpłata na konto', spend: 'W
 const SIGN = { income: 1, deposit: -1, expense: -1, spend: -1, transfer: 0, [SET_BALANCE]: 0 };
 
 export function describeTarget(state, t) {
-  const acc = (id) => state.accounts.find((a) => a.id === id)?.name ?? '?';
+  const acc = (id) => targetInfo(state, id)?.name ?? '?';
   switch (t.type) {
     case 'income': return t.person;
     case 'deposit': return `→ ${acc(t.accountId)}`;
@@ -34,7 +34,7 @@ export function renderEntries(ctx) {
 
   const months = new Set([monthKey(today), ...state.transactions.map((t) => monthKey(t.date))]);
   const monthOpts = [['all', 'Wszystkie miesiące'], ...[...months].sort().reverse().map((k) => [k, monthLabel(k)])];
-  const targetOpts = [['all', 'Wszystkie konta i kategorie'], ...state.accounts.map((a) => [a.id, `Konto: ${a.name}`]), ...state.categories.map((c) => [c.id, `Kategoria: ${c.name}`])];
+  const targetOpts = [['all', 'Wszystkie konta i kategorie'], ...state.accounts.map((a) => [a.id, `Konto: ${targetInfo(state, a.id).name}`]), ...Object.entries(SPECIAL_TARGETS).map(([id, t]) => [id, `Odłożone: ${t.name}`]), ...state.categories.map((c) => [c.id, `Kategoria: ${c.name}`])];
 
   const list = state.transactions
     .filter((t) => f.month === 'all' || monthKey(t.date) === f.month)

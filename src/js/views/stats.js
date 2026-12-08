@@ -1,3 +1,4 @@
+import { targetInfo } from '../core/model.js';
 import { h, select } from '../ui/dom.js';
 import { formatMoney } from '../core/money.js';
 import { monthKey, monthsOfYear, lastDayOfMonth, MONTH_SHORT } from '../core/dates.js';
@@ -21,8 +22,8 @@ export function renderStats(ctx) {
   const activeMonths = months.filter((m) => m.income > 0 || m.outflow > 0).length || 1;
 
   const accountSeries = state.accounts
-    .filter((a) => !a.archived || state.transactions.some((t) => t.accountId === a.id || t.toAccountId === a.id))
-    .map((a) => ({ name: a.name, color: a.color, values: keys.map((k) => (pastOrNow(k) ? accountBalances(state, lastDayOfMonth(k)).get(a.id) : null)) }));
+    .filter((a) => (!a.archived && !a.deleted) || state.transactions.some((t) => t.accountId === a.id || t.toAccountId === a.id))
+    .map((a) => ({ name: targetInfo(state, a.id).name, color: a.color, values: keys.map((k) => (pastOrNow(k) ? accountBalances(state, lastDayOfMonth(k)).get(a.id) : null)) }));
 
   const positions = keys.map((k) => (pastOrNow(k) ? position(state, { month: k, useSnapshotRates: true }) : null));
   const posSeries = [
@@ -32,9 +33,9 @@ export function renderStats(ctx) {
 
   const expenseItems = [
     ...[...totals.byCategory].map(([id, v]) => ({ label: state.categories.find((c) => c.id === id)?.name ?? '?', value: v, color: C.category })),
-    ...[...totals.spendByAccount].map(([id, v]) => { const a = state.accounts.find((x) => x.id === id); return { label: a?.name ?? '?', value: v, color: a?.color ?? C.category }; }),
+    ...[...totals.spendByAccount].map(([id, v]) => { const a = targetInfo(state, id); return { label: a.name, value: v, color: a.color ?? C.category }; }),
   ];
-  const depositItems = [...totals.depositsByAccount].map(([id, v]) => { const a = state.accounts.find((x) => x.id === id); return { label: a?.name ?? '?', value: v, color: a?.color ?? C.category }; });
+  const depositItems = [...totals.depositsByAccount].map(([id, v]) => { const a = targetInfo(state, id); return { label: a.name, value: v, color: a.color ?? C.category }; });
 
   return h('div', { class: 'stack' },
     h('div', { class: 'filters' }, h('label', { for: 'stats-year' }, 'Rok'),
@@ -66,7 +67,7 @@ export function renderStats(ctx) {
 /** Rows: each fixed category and each virtual account (purchases paid from it); columns: months. */
 function spendingTable(state, months, totals) {
   const rows = [
-    ...state.accounts.filter((a) => totals.spendByAccount.get(a.id)).map((a) => ({ label: a.name, color: a.color, values: months.map((m) => m.spendByAccount.get(a.id) || 0), total: totals.spendByAccount.get(a.id) })),
+    ...state.accounts.filter((a) => totals.spendByAccount.get(a.id)).map((a) => ({ label: targetInfo(state, a.id).name, color: a.color, values: months.map((m) => m.spendByAccount.get(a.id) || 0), total: totals.spendByAccount.get(a.id) })),
     ...state.categories.filter((c) => totals.byCategory.get(c.id)).map((c) => ({ label: c.name, values: months.map((m) => m.byCategory.get(c.id) || 0), total: totals.byCategory.get(c.id) })),
   ].sort((a, b) => b.total - a.total);
   if (!rows.length) return h('p', { class: 'muted' }, 'Brak wydatków w tym roku.');

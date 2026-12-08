@@ -4,6 +4,7 @@ import { monthKey, monthLabel, formatDate } from '../core/dates.js';
 import { position, monthStats, accountStatus, accountFill } from '../core/calc.js';
 import { section, kpi, accountCard } from './common.js';
 import { transferDialog, newAccountDialog } from './itemDialogs.js';
+import { SPECIAL_TARGETS, isPhysical } from '../core/model.js';
 
 /** Breakdown of the current money position, shared by the dashboard and the balances view. */
 export function positionBreakdown(p) {
@@ -16,7 +17,8 @@ export function positionBreakdown(p) {
     kpi('Adam ING', p.ing, { id: 'kpi-ing', hint: p.virtualOnIng ? `w tym konta wirtualne: ${formatMoney(p.virtualOnIng)}` : null }),
     kpi('OKO Adam', p.oko, { id: 'kpi-oko', hint: 'oszczędności + konta wirtualne na OKO' }),
     kpi('Oszczędności', p.savings, { id: 'kpi-savings', hint: 'OKO minus konta wirtualne na OKO' }),
-    kpi('Na kontach wirtualnych', p.virtualTotal, { id: 'kpi-virtual', hint: `na OKO ${formatMoney(p.virtualOnOko)} · osobno ${formatMoney(p.virtualOwn)}${p.virtualOnIng ? ` · na ING ${formatMoney(p.virtualOnIng)}` : ''}` }),
+    kpi('Na kontach wirtualnych', p.virtualTotal, { id: 'kpi-virtual', hint: `na OKO ${formatMoney(p.virtualOnOko)}${p.virtualOnIng ? ` · na ING ${formatMoney(p.virtualOnIng)}` : ''} (już w tych saldach)` }),
+    kpi('Konta fizyczne (osobne)', p.virtualOwn, { id: 'kpi-physical', hint: 'Żarcie, Subskrypcje itp. – dodają się do sumy' }),
     kpi('ŻR – żelazna rezerwa', p.zr, { id: 'kpi-zr', hint: 'gotówka w PLN' }),
     kpi('Gotówka $ w PLN', p.usdPLN, { id: 'kpi-usd', hint: fxLine('USD', p.usd) }),
     kpi('Gotówka € w PLN', p.eurPLN, { id: 'kpi-eur', hint: fxLine('EUR', p.eur) }));
@@ -28,9 +30,15 @@ export function renderAccountsOverview(ctx) {
   const month = monthKey(today);
   const p = position(state, { month, uptoDate: today });
   const m = monthStats(state, month);
-  const visible = state.accounts.filter((a) => !a.archived || p.balances.get(a.id) !== 0);
+  const shown = state.accounts.filter((a) => !a.deleted && (!a.archived || p.balances.get(a.id) !== 0));
+  const virtual = shown.filter((a) => !isPhysical(a));
+  const physical = shown.filter(isPhysical);
+  const visible = shown;
+  const deposited = Object.entries(SPECIAL_TARGETS).map(([id, t]) => ({ ...t, id, value: m.depositsByAccount.get(id) || 0 }));
   const used = (a) => a.opening !== 0 || state.transactions.some((t) => t.accountId === a.id || t.toAccountId === a.id);
   const alerts = visible.filter((a) => used(a) && accountStatus(p.balances.get(a.id), a.threshold) !== 'ok');
+
+  const card = (a) => accountCard(a, p.balances.get(a.id), used(a), accountFill(state, a, today));
 
   return h('div', { class: 'stack' },
     h('section', { class: 'card card--hero' },
@@ -42,11 +50,16 @@ export function renderAccountsOverview(ctx) {
       h('details', { class: 'details', id: 'position-details' }, h('summary', {}, 'Skąd ta suma'), positionBreakdown(p))),
     section('Konta wirtualne',
       alerts.length ? h('p', { class: 'banner banner--danger', role: 'status' }, `Uwaga: ${alerts.map((a) => a.name).join(', ')} – kończą się pieniądze lub saldo jest ujemne.`) : null,
-      h('div', { class: 'acc-grid', id: 'account-list' }, visible.map((a) => accountCard(a, p.balances.get(a.id), used(a), accountFill(state, a, today)))),
+      h('div', { class: 'acc-grid', id: 'account-list' }, virtual.map(card)),
       h('div', { class: 'form-actions' },
         h('button', { type: 'button', class: 'btn btn--small', id: 'transfer-btn', onclick: () => transferDialog() }, '⇄ Przelew między kontami'),
         h('button', { type: 'button', class: 'btn btn--small', id: 'new-account-btn', onclick: () => newAccountDialog() }, '＋ Nowe konto'),
-        h('button', { type: 'button', class: 'btn btn--small', id: 'go-set-balances', onclick: () => go('manage') }, 'Ustaw salda kont'))),
+        h('button', { type: 'button', class: 'btn btn--small', id: 'go-set-balances', onclick: () => go('manage') }, 'Ustaw salda · usuń konta'))),
+    physical.length ? section('Konta fizyczne (osobne)',
+      h('p', { class: 'muted' }, 'Prawdziwe, osobne konta – liczą się do „Razem do dyspozycji” osobno, nie są częścią OKO ani ING.'),
+      h('div', { class: 'acc-grid', id: 'physical-list' }, physical.map(card))) : null,
+    deposited.some((x) => x.value) ? section('Odłożone z przychodów',
+      h('ul', { class: 'plain-list', id: 'deposited-list' }, deposited.filter((x) => x.value).map((x) => h('li', {}, `${x.name}: `, h('strong', {}, formatMoney(x.value)))))) : null,
     h('section', { class: 'card' },
       h('details', { class: 'details', id: 'month-details', open: true },
         h('summary', {}, `Ten miesiąc – ${monthLabel(month)}`),
