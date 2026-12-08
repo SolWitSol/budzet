@@ -198,3 +198,49 @@ input:disabled, select:disabled { background: var(--c-surface-2); cursor: not-al
 .dialog__actions { display: flex; justify-content: flex-end; gap: var(--sp-2); margin-top: var(--sp-4); }
 .footer { color: var(--c-muted); font-size: var(--fs-xs); padding-bottom: var(--sp-6); }
 .noscript { padding: var(--sp-5); }
+
+/* ---------- chips (no dropdowns) ---------- */
+.chips { border: 0; padding: 0; margin: 0 0 var(--sp-3); min-width: 0; }
+.chips legend { font-size: var(--fs-sm); font-weight: var(--fw-medium); padding: 0; margin-bottom: var(--sp-2); }
+.chips__list { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.chip { position: relative; display: inline-flex; align-items: center; gap: var(--sp-2); min-height: var(--tap); padding: 0 var(--sp-3); border: 1px solid var(--c-border-strong); border-radius: 999px; background: var(--c-surface-2); color: var(--c-muted); font-size: var(--fs-sm); cursor: pointer; transition: all var(--transition); }
+.chip input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+.chip:hover { border-color: var(--c-primary); color: var(--c-text); }
+.chip.is-active { background: var(--c-primary-soft); border-color: var(--c-primary); color: var(--c-text); box-shadow: var(--glow-primary); font-weight: var(--fw-bold); }
+.chip:has(input:focus-visible) { outline: 3px solid var(--c-focus); outline-offset: 2px; }
+.chips[aria-invalid="true"] .chip { border-color: var(--c-bad-border); }
+
+/* ---------- money left to distribute ---------- */
+.avail { font-size: var(--fs-sm); padding: var(--sp-2) var(--sp-3); border-radius: var(--radius-sm); background: var(--c-primary-soft); border: 1px solid rgb(34 211 238 / 0.35); color: var(--c-text); }
+.avail:empty { display: none; }
+.avail strong { color: var(--c-primary); }
+.avail--over { background: var(--c-bad-soft); border-color: var(--c-bad-border); }
+.avail--over strong, .avail__warn { color: var(--c-bad); font-weight: var(--fw-bold); }
+
+/* ---------- year sheet ---------- */
+.sheet-wrap { max-height: 75vh; overflow: auto; border: 1px solid var(--c-border); border-radius: var(--radius-md); }
+.sheet { font-size: var(--fs-sm); border-collapse: separate; border-spacing: 0; }
+.sheet th, .sheet td { padding: 2px; border-bottom: 1px solid var(--c-border); border-right: 1px solid var(--c-border); white-space: nowrap; }
+.sheet thead th { position: sticky; top: 0; background: var(--c-surface-3); z-index: 2; padding: var(--sp-2); text-align: center; color: var(--c-text); }
+.sheet .sheet__group { text-align: left; }
+.sheet thead tr:nth-child(2) th { top: 37px; font-weight: var(--fw-medium); font-size: var(--fs-xs); color: var(--c-muted); }
+.sheet tbody th, .sheet tfoot th { position: sticky; left: 0; background: var(--c-surface-2); z-index: 1; padding: var(--sp-2) var(--sp-3); text-align: left; }
+.sheet .sheet__corner { left: 0; z-index: 3; }
+.sheet tfoot td, .sheet tfoot th { font-weight: var(--fw-bold); background: var(--c-surface-3); padding: var(--sp-2); position: sticky; bottom: 0; }
+.sheet tfoot th { z-index: 2; }
+.sheet .sheet__group.grp-income { box-shadow: inset 0 -2px 0 var(--c-primary); }
+.sheet .sheet__group.grp-fixed { box-shadow: inset 0 -2px 0 #818cf8; }
+.sheet .sheet__group.grp-deposit { box-shadow: inset 0 -2px 0 var(--c-accent); }
+.sheet .sheet__group.grp-spend { box-shadow: inset 0 -2px 0 var(--c-accent-2); }
+.sheet .sheet__col .acc-card__dot { width: 8px; height: 8px; margin-right: 4px; vertical-align: middle; }
+.sheet tr.is-current th[scope="row"] { color: var(--c-primary); text-shadow: 0 0 8px rgb(34 211 238 / 0.5); }
+.sheet tr.is-current td { background: rgb(34 211 238 / 0.04); }
+.sheet td.calc { padding: var(--sp-2); text-align: right; color: var(--c-muted); background: var(--c-surface-2); }
+.sheet td.calc--key { color: var(--c-primary); font-weight: var(--fw-bold); }
+.sheet td.calc--key.is-neg, .sheet td.is-neg { color: var(--c-bad); }
+.sheet .cell { width: 112px; min-height: 40px; padding: 0 var(--sp-2); border: 1px solid transparent; border-radius: 6px; background: transparent; text-align: right; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.sheet .cell:hover { border-color: var(--c-border-strong); background: var(--c-bg); }
+.sheet .cell:focus { border-color: var(--c-primary); background: var(--c-bg); box-shadow: 0 0 0 2px rgb(34 211 238 / 0.25); outline: none; }
+.sheet .cell--locked { color: var(--c-muted); font-style: italic; cursor: help; }
+.sheet .cell[aria-invalid="true"] { border-color: var(--c-bad); }
+@media (pointer: coarse) { .sheet .cell { min-height: var(--tap); } }

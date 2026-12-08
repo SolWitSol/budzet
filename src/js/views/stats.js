@@ -31,7 +31,7 @@ export function renderStats(ctx) {
 
   const expenseItems = [
     ...[...totals.byCategory].map(([id, v]) => ({ label: state.categories.find((c) => c.id === id)?.name ?? '?', value: v, color: C.category })),
-    ...[...totals.spendByAccount].map(([id, v]) => { const a = state.accounts.find((x) => x.id === id); return { label: `${a?.name ?? '?'} (konto)`, value: v, color: a?.color ?? C.category }; }),
+    ...[...totals.spendByAccount].map(([id, v]) => { const a = state.accounts.find((x) => x.id === id); return { label: a?.name ?? '?', value: v, color: a?.color ?? C.category }; }),
   ];
   const depositItems = [...totals.depositsByAccount].map(([id, v]) => { const a = state.accounts.find((x) => x.id === id); return { label: a?.name ?? '?', value: v, color: a?.color ?? C.category }; });
 
@@ -41,7 +41,8 @@ export function renderStats(ctx) {
     section(`Rok ${year} w liczbach`,
       h('div', { class: 'kpi-grid' },
         kpi('Przychody', totals.income, { hint: `Adam ${formatMoney(totals.incomeAdam)} · Ada ${formatMoney(totals.incomeAda)}` }),
-        kpi('Wydatki', totals.outflow, { hint: `śr. ${formatMoney(Math.round(totals.outflow / activeMonths))} / mies.` }),
+        kpi('Wydatki z budżetu', totals.outflow, { id: 'stats-outflow', hint: `wpłaty na konta + stałe · śr. ${formatMoney(Math.round(totals.outflow / activeMonths))} / mies.` }),
+        kpi('Faktycznie wydane', totals.spending, { id: 'stats-spending', hint: 'stałe + zakupy z kont wirtualnych' }),
         kpi('Zostało', totals.left),
         kpi('Kredyty ogółem', totals.loans, { hint: 'suma rat z kategorii oznaczonych jako kredyt' }),
         kpi('Wpłaty na konta wirtualne', totals.deposits),
@@ -50,9 +51,30 @@ export function renderStats(ctx) {
       section(null, barChart({ title: 'Przychody i wydatki w miesiącach', labels, series: [
         { name: 'Przychody', color: C.income, values: months.map((m) => m.income) },
         { name: 'Wydatki', color: C.outflow, values: months.map((m) => m.outflow) }], fmt: formatMoney })),
-      section(null, barChart({ title: 'Zostało w miesiącu', labels, series: [{ name: 'Zostało', color: C.left, values: months.map((m) => m.left) }], fmt: formatMoney })),
-      section(null, hBarChart({ title: 'Na co idą pieniądze (wydatki stałe i z kont)', items: expenseItems, fmt: formatMoney })),
+      section(null, barChart({ title: 'Zostało do rozdysponowania w miesiącu', labels, series: [{ name: 'Zostało', color: C.left, values: months.map((m) => m.left) }], fmt: formatMoney })),
+      section(null, barChart({ title: 'Faktycznie wydane w miesiącach', labels, series: [
+        { name: 'Wydatki stałe', color: C.category, values: months.map((m) => m.fixed) },
+        { name: 'Z kont wirtualnych', color: C.outflow, values: months.map((m) => m.accountSpend) }], fmt: formatMoney })),
+      section(null, hBarChart({ title: 'Na co faktycznie idą pieniądze (stałe + zakupy z kont)', items: expenseItems, fmt: formatMoney })),
       section(null, hBarChart({ title: 'Wpłaty na konta wirtualne', items: depositItems, fmt: formatMoney })),
       section(null, lineChart({ title: 'Salda kont wirtualnych na koniec miesiąca', labels, series: accountSeries, fmt: formatMoney })),
-      section(null, lineChart({ title: 'Oszczędności i wszystkie pieniądze (miesiące z wpisanymi saldami)', labels, series: posSeries, fmt: formatMoney }))));
+      section(null, lineChart({ title: 'Oszczędności i wszystkie pieniądze (miesiące z wpisanymi saldami)', labels, series: posSeries, fmt: formatMoney }))),
+    section('Ile wydajemy na poszczególne rzeczy – miesiąc po miesiącu', spendingTable(state, months, totals)));
+}
+
+/** Rows: each fixed category and each virtual account (purchases paid from it); columns: months. */
+function spendingTable(state, months, totals) {
+  const rows = [
+    ...state.accounts.filter((a) => totals.spendByAccount.get(a.id)).map((a) => ({ label: a.name, color: a.color, values: months.map((m) => m.spendByAccount.get(a.id) || 0), total: totals.spendByAccount.get(a.id) })),
+    ...state.categories.filter((c) => totals.byCategory.get(c.id)).map((c) => ({ label: c.name, values: months.map((m) => m.byCategory.get(c.id) || 0), total: totals.byCategory.get(c.id) })),
+  ].sort((a, b) => b.total - a.total);
+  if (!rows.length) return h('p', { class: 'muted' }, 'Brak wydatków w tym roku.');
+  const active = months.filter((m) => m.income > 0 || m.outflow > 0 || m.spending > 0).length || 1;
+  return h('div', { class: 'table-wrap' }, h('table', { class: 'table table--compact', id: 'spending-table' },
+    h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Na co'), MONTH_SHORT.map((m) => h('th', { scope: 'col', class: 'num' }, m)), h('th', { scope: 'col', class: 'num' }, 'Razem'), h('th', { scope: 'col', class: 'num' }, 'Śr./mies.'))),
+    h('tbody', {}, rows.map((r) => h('tr', {},
+      h('th', { scope: 'row' }, r.color ? h('span', { class: 'acc-card__dot', style: `background:${r.color};color:${r.color};width:8px;height:8px;margin-right:6px`, 'aria-hidden': 'true' }) : null, r.label),
+      r.values.map((v) => h('td', { class: 'num' }, v ? formatMoney(v) : '—')),
+      h('td', { class: 'num', 'data-thing': r.label, 'data-cents': r.total }, h('strong', {}, formatMoney(r.total))),
+      h('td', { class: 'num' }, formatMoney(Math.round(r.total / active))))))));
 }

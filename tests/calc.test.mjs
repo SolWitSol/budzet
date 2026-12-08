@@ -97,10 +97,8 @@ test('month stats: income, outflow, left (deposits + fixed, account spend exclud
   assert.equal(m.entries, 8);
   assert.equal(m.byCategory.get('cat_rent'), 73895);
 
-  s.settings.countAccountSpendInMonthly = true;
-  const m2 = monthStats(s, '2026-01');
-  assert.equal(m2.outflow, 240033 + 409195 + 60800);
-  assert.equal(m2.left, 3040099 - 710028);
+  // real spending on things: fixed + paid from virtual accounts (deposits not included)
+  assert.equal(m.spending, 409195 + 60800);
 });
 
 test('month with only expenses has negative "left"', () => {
@@ -337,4 +335,29 @@ test('year stats and available years', () => {
   assert.equal(y.totals.left, 2200);
   assert.equal(y.months[5].left, 1200);
   assert.deepEqual(availableYears(s, 2027), [2027, 2026, 2025]);
+});
+
+test('spending per thing: purchases from virtual accounts count once, deposits never double-count', () => {
+  const s = stateWith([
+    tx('income', '2026-04-01', 1000000, { person: 'Adam' }),
+    tx('deposit', '2026-04-02', 50000, { accountId: 'acc_car' }),
+    tx('spend', '2026-04-10', 30000, { accountId: 'acc_car' }), // fuel
+    tx('spend', '2026-04-20', 45000, { accountId: 'acc_car' }), // repair, more than deposited this month
+    tx('expense', '2026-04-15', 75000, { categoryId: 'cat_rent' }),
+    tx('transfer', '2026-04-16', 5000, { accountId: 'acc_dates', toAccountId: 'acc_car' }),
+  ]);
+  const m = monthStats(s, '2026-04');
+  assert.equal(m.spendByAccount.get('acc_car'), 75000); // everything spent on the car
+  assert.equal(m.spending, 75000 + 75000); // rent + car purchases
+  assert.equal(m.outflow, 50000 + 75000); // deposit + rent, purchases not added again
+  assert.equal(m.toDistribute, 1000000 - 75000 - 50000);
+  assert.equal(m.left, m.toDistribute);
+  // a purchase from an account changes spending but never the budget outflow
+  s.transactions.push(tx('spend', '2026-04-25', 10000, { accountId: 'acc_car' }));
+  const m2 = monthStats(s, '2026-04');
+  assert.equal(m2.outflow, m.outflow);
+  assert.equal(m2.spending, m.spending + 10000);
+  const y = yearStats(s, 2026).totals;
+  assert.equal(y.spending, 160000);
+  assert.equal(y.spendByAccount.get('acc_car'), 85000);
 });

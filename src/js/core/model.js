@@ -68,7 +68,7 @@ export function createDefaultState() {
       USD: { mode: 'auto', manual: null, fetched: null, fetchedDate: null },
       EUR: { mode: 'auto', manual: null, fetched: null, fetchedDate: null },
     },
-    settings: { countAccountSpendInMonthly: false },
+    settings: {},
   };
 }
 
@@ -189,9 +189,6 @@ export function normalizeState(input) {
         fetchedDate: isValidDate(f.fetchedDate) ? f.fetchedDate : null,
       };
     }
-  }
-  if (input.settings && typeof input.settings === 'object') {
-    s.settings.countAccountSpendInMonthly = input.settings.countAccountSpendInMonthly === true;
   }
   s.savedAt = typeof input.savedAt === 'string' ? input.savedAt : null;
   return s;

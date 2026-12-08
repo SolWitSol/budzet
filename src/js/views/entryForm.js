@@ -1,9 +1,10 @@
-import { h, field, select, toast } from '../ui/dom.js';
-import { parseAmount, centsToInput } from '../core/money.js';
-import { todayISO } from '../core/dates.js';
+import { h, field, toast } from '../ui/dom.js';
+import { parseAmount, centsToInput, formatMoney } from '../core/money.js';
+import { todayISO, isValidDate, monthKey, monthLabel } from '../core/dates.js';
+import { monthStats } from '../core/calc.js';
 import { TX_TYPES, PEOPLE, validateTransaction, cleanTransaction, newId } from '../core/model.js';
 import { update, getState } from '../store.js';
-import { activeAccounts, activeCategories } from './common.js';
+import { activeAccounts, activeCategories, chipGroup } from './common.js';
 
 // Remember the last type/date so adding several entries in a row is quick.
 const lastAdd = { type: null, date: null };
@@ -25,11 +26,11 @@ export function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultTyp
   // Accounts that are archived stay selectable when editing an old entry that uses them.
   const accountOpts = () => {
     const list = state.accounts.filter((a) => !a.archived || a.id === values.accountId || a.id === values.toAccountId);
-    return [['', '— wybierz konto —'], ...list.map((a) => [a.id, a.name])];
+    return list.map((a) => [a.id, a.name, a.color]);
   };
   const categoryOpts = () => {
     const list = state.categories.filter((c) => !c.archived || c.id === values.categoryId);
-    return [['', '— wybierz kategorię —'], ...list.map((c) => [c.id, c.name])];
+    return list.map((c) => [c.id, c.name]);
   };
 
   function render() {
@@ -37,35 +38,67 @@ export function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultTyp
       h('fieldset', { class: 'segmented' },
         h('legend', { class: 'sr-only' }, 'Rodzaj wpisu'),
         Object.keys(TX_TYPES).map((type) => h('label', { class: `segmented__opt${values.type === type ? ' is-active' : ''}`, title: TX_TYPES[type] },
-          h('input', { type: 'radio', name: `${idPrefix}-type`, value: type, checked: values.type === type, onchange: () => { values.type = type; clearErrors(); render(); } }),
+          h('input', { type: 'radio', name: `${idPrefix}-type`, value: type, checked: values.type === type, onchange: () => { values.type = type; clearErrors(); render(); root.querySelector(`input[name="${idPrefix}-type"][value="${type}"]`)?.focus(); } }),
           TYPE_SHORT[type]))),
+      ...typeFields(),
       h('div', { class: 'form-grid' },
-        field({ label: 'Data', id: `${idPrefix}-date`, error: errors.date, input: h('input', { type: 'date', value: values.date, required: true, oninput: (e) => { values.date = e.target.value; } }) }),
-        field({ label: 'Kwota (zł)', id: `${idPrefix}-amount`, error: errors.amount, input: h('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', placeholder: 'np. 250,00', value: values.amountText, required: true, oninput: (e) => { values.amountText = e.target.value; } }) }),
-        ...typeFields(),
+        field({ label: 'Data', id: `${idPrefix}-date`, error: errors.date, input: h('input', { type: 'date', value: values.date, required: true, oninput: (e) => { values.date = e.target.value; updateAvail(); } }) }),
+        field({ label: 'Kwota (zł)', id: `${idPrefix}-amount`, error: errors.amount, input: h('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', placeholder: 'np. 250,00', value: values.amountText, required: true, oninput: (e) => { values.amountText = e.target.value; updateAvail(); } }) }),
         field({ label: 'Opis (opcjonalnie)', id: `${idPrefix}-note`, input: h('input', { type: 'text', maxlength: 200, placeholder: values.type === 'spend' ? 'np. paliwo, naprawa' : '', value: values.note, oninput: (e) => { values.note = e.target.value; } }) })),
+      availEl,
       errors.form ? h('p', { class: 'form-error', role: 'alert' }, errors.form) : null,
       h('div', { class: 'form-actions' },
         h('button', { type: 'submit', class: 'btn btn--primary' }, tx ? 'Zapisz zmiany' : 'Dodaj wpis'),
         tx ? h('button', { type: 'button', class: 'btn', onclick: () => onDone && onDone() }, 'Anuluj') : null),
     ].filter(Boolean));
+    updateAvail();
+  }
+
+  // Re-render after picking a chip and keep keyboard focus on the chosen option.
+  const pick = (key, name) => (v) => {
+    values[key] = v;
+    render();
+    root.querySelector(`input[name="${name}"][value="${CSS.escape(v)}"]`)?.focus();
+  };
+
+  /** How much shared income is still free in the entry's month (deposits come only from shared income). */
+  function available() {
+    if (!isValidDate(values.date)) return null;
+    const key = monthKey(values.date);
+    let free = monthStats(state, key).toDistribute;
+    if (tx && tx.type === 'deposit' && monthKey(tx.date) === key) free += tx.amount; // editing: don't count itself
+    return { key, free };
+  }
+
+  const availEl = h('div', { class: 'avail', id: `${idPrefix}-avail`, 'aria-live': 'polite' });
+  function updateAvail() {
+    const a = available();
+    if (values.type !== 'deposit' || !a) { availEl.replaceChildren(); return; }
+    const amount = parseAmount(values.amountText);
+    const after = a.free - (amount.ok && amount.value ? amount.value : 0);
+    availEl.className = `avail${after < 0 ? ' avail--over' : ''}`;
+    availEl.replaceChildren(
+      h('span', {}, `Do rozdysponowania (${monthLabel(a.key)}): `), h('strong', { 'data-cents': a.free }, formatMoney(a.free)),
+      amount.ok && amount.value ? h('span', {}, ` · po tej wpłacie: `, h('strong', { 'data-cents': after }, formatMoney(after))) : null,
+      after < 0 ? h('span', { class: 'avail__warn' }, ' ⚠ Wpłacasz więcej niż zostało z przychodów wspólnych.') : null);
   }
 
   function typeFields() {
+    const p = idPrefix;
     switch (values.type) {
       case 'income':
-        return [field({ label: 'Czyj przychód', id: `${idPrefix}-person`, input: select(PEOPLE.map((p) => [p, p]), values.person, { onchange: (e) => { values.person = e.target.value; } }) })];
+        return [chipGroup({ legend: 'Czyj przychód', id: `${p}-person`, name: `${p}-person`, options: PEOPLE.map((x) => [x, x]), value: values.person, onchange: pick('person', `${p}-person`) })];
       case 'deposit':
       case 'spend':
         if (!activeAccounts(state).length) return [h('p', { class: 'form-error' }, 'Najpierw dodaj konto wirtualne w zakładce „Konta”.')];
-        return [field({ label: values.type === 'deposit' ? 'Na konto' : 'Z konta', id: `${idPrefix}-account`, error: errors.account, input: select(accountOpts(), values.accountId, { onchange: (e) => { values.accountId = e.target.value; } }) })];
+        return [chipGroup({ legend: values.type === 'deposit' ? 'Na konto' : 'Z konta', id: `${p}-account`, name: `${p}-account`, options: accountOpts(), value: values.accountId, error: errors.account, onchange: pick('accountId', `${p}-account`) })];
       case 'expense':
         if (!activeCategories(state).length) return [h('p', { class: 'form-error' }, 'Najpierw dodaj kategorię w zakładce „Konta”.')];
-        return [field({ label: 'Kategoria', id: `${idPrefix}-category`, error: errors.category, input: select(categoryOpts(), values.categoryId, { onchange: (e) => { values.categoryId = e.target.value; } }) })];
+        return [chipGroup({ legend: 'Kategoria', id: `${p}-category`, name: `${p}-category`, options: categoryOpts(), value: values.categoryId, error: errors.category, onchange: pick('categoryId', `${p}-category`) })];
       case 'transfer':
         return [
-          field({ label: 'Z konta', id: `${idPrefix}-from`, error: errors.account, input: select(accountOpts(), values.accountId, { onchange: (e) => { values.accountId = e.target.value; } }) }),
-          field({ label: 'Na konto', id: `${idPrefix}-to`, error: errors.toAccount, input: select(accountOpts(), values.toAccountId, { onchange: (e) => { values.toAccountId = e.target.value; } }) }),
+          chipGroup({ legend: 'Z konta', id: `${p}-from`, name: `${p}-from`, options: accountOpts(), value: values.accountId, error: errors.account, onchange: pick('accountId', `${p}-from`) }),
+          chipGroup({ legend: 'Na konto', id: `${p}-to`, name: `${p}-to`, options: accountOpts(), value: values.toAccountId, error: errors.toAccount, onchange: pick('toAccountId', `${p}-to`) }),
         ];
       default:
         return [];
@@ -90,6 +123,7 @@ export function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultTyp
       const err = validateTransaction(candidate, getState());
       if (err) {
         if (/dat/i.test(err)) errors.date = err;
+        else if (/przychód/.test(err)) errors.form = err;
         else if (/docelowe/.test(err)) errors.toAccount = err;
         else if (/konto|Konto/.test(err)) errors.account = err;
         else if (/kategori/i.test(err)) errors.category = err;
@@ -98,7 +132,8 @@ export function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultTyp
     }
     if (Object.keys(errors).length) {
       render();
-      root.querySelector('[aria-invalid="true"]')?.focus();
+      const bad = root.querySelector('[aria-invalid="true"]');
+      (bad?.matches('input') ? bad : bad?.querySelector('input'))?.focus();
       return;
     }
     if (!tx) Object.assign(lastAdd, { type: candidate.type, date: candidate.date });

@@ -53,11 +53,12 @@ async function addEntry({ type, amount, date = '2026-12-05', account, to, catego
   await form.locator('.segmented__opt', { hasText: typeLabel }).click();
   await form.locator('#add-date').fill(date);
   await form.locator('#add-amount').fill(amount);
-  if (person) await form.locator('#add-person').selectOption({ label: person });
-  if (account && type === 'transfer') await form.locator('#add-from').selectOption({ label: account });
-  else if (account) await form.locator('#add-account').selectOption({ label: account });
-  if (to) await form.locator('#add-to').selectOption({ label: to });
-  if (category) await form.locator('#add-category').selectOption({ label: category });
+  const chip = (group, name) => form.locator(group).getByRole('radio', { name, exact: true }).check();
+  if (person) await chip('#add-person', person);
+  if (account && type === 'transfer') await chip('#add-from', account);
+  else if (account) await chip('#add-account', account);
+  if (to) await chip('#add-to', to);
+  if (category) await chip('#add-category', category);
   if (note) await form.locator('#add-note').fill(note);
   await form.getByRole('button', { name: 'Dodaj wpis' }).click();
 }
@@ -121,7 +122,26 @@ await step('Wpisy: przychód, wpłaty (OKO i osobne), wydatek stały, wydatek z 
   assert.equal(await cents('#total-now'), 100000 + 1000000 + 20000 + 50000 + 40000 + 21250);
   assert.equal(await cents('#kpi-month-income .kpi__value'), 800050);
   assert.equal(await cents('#kpi-month-outflow .kpi__value'), 150000 + 20000 + 75010);
-  assert.equal(await cents('#kpi-month-left .kpi__value'), 800050 - 245010);
+  // money left to distribute = shared income - fixed expenses - deposits
+  assert.equal(await cents('#kpi-month-free .kpi__value'), 800050 - 75010 - 170000);
+});
+
+await step('Wpłata na konto pokazuje kwotę do rozdysponowania i ostrzega po przekroczeniu', async () => {
+  await tab('Wpisy');
+  const form = page.locator('form[aria-label="Nowy wpis"]');
+  await form.locator('.segmented__opt', { hasText: 'Wpłata na konto' }).click();
+  await form.locator('#add-date').fill('2026-12-05');
+  assert.equal(Number(await form.locator('#add-avail strong').first().getAttribute('data-cents')), 800050 - 75010 - 170000);
+  await form.locator('#add-amount').fill('100');
+  assert.equal(Number(await form.locator('#add-avail strong').nth(1).getAttribute('data-cents')), 800050 - 75010 - 170000 - 10000);
+  assert.equal(await form.locator('.avail--over').count(), 0);
+  await form.locator('#add-amount').fill('6000');
+  assert.ok(await form.locator('.avail--over').isVisible());
+  assert.match(await form.locator('#add-avail').textContent(), /więcej niż zostało/);
+  await form.locator('#add-date').fill('2026-11-05'); // other month: nothing there yet
+  assert.equal(Number(await form.locator('#add-avail strong').first().getAttribute('data-cents')), 0);
+  await form.locator('#add-amount').fill('');
+  await form.locator('#add-date').fill('2026-12-05');
 });
 
 await step('Walidacja wpisu: pusta kwota, tekst, brak konta, to samo konto w przeniesieniu', async () => {
@@ -139,8 +159,8 @@ await step('Walidacja wpisu: pusta kwota, tekst, brak konta, to samo konto w prz
   assert.match(await page.locator('#add-account-err').textContent(), /Wybierz konto/);
   await form.locator('.segmented__opt', { hasText: 'Przeniesienie' }).click();
   await form.locator('#add-amount').fill('10');
-  await form.locator('#add-from').selectOption({ label: 'Auto' });
-  await form.locator('#add-to').selectOption({ label: 'Auto' });
+  await form.locator('#add-from').getByRole('radio', { name: 'Auto', exact: true }).check();
+  await form.locator('#add-to').getByRole('radio', { name: 'Auto', exact: true }).check();
   await form.getByRole('button', { name: 'Dodaj wpis' }).click();
   assert.match(await page.locator('#add-to-err').textContent(), /różne/);
   await form.locator('#add-date').fill('');
@@ -277,7 +297,7 @@ await step('Konta: usunięcie zablokowane dla konta z historią, archiwizacja dz
   await tab('Wpisy');
   const form = page.locator('form[aria-label="Nowy wpis"]');
   await form.locator('.segmented__opt', { hasText: 'Wpłata na konto' }).click();
-  const opts = await form.locator('#add-account option').allTextContents();
+  const opts = (await form.locator('#add-account label').allTextContents()).map((x) => x.trim());
   assert.ok(!opts.includes('Auto'));
   await tab('Pulpit');
   assert.equal(await page.locator('.acc-card[data-account="acc_car"]').count(), 1); // still shown (non-zero balance)
@@ -314,17 +334,20 @@ await step('Kategorie: dodanie, zmiana nazwy, oznaczenie kredytu, usunięcie', a
   assert.match(await page.locator('.stack--tight form.cat-row', { has: page.locator('#cat-cat_loan_dacia-name') }).locator('.form-error').textContent(), /zarchiwizuj/);
 });
 
-await step('Ustawienie: wliczanie wydatków z kont do wydatków miesiąca', async () => {
-  await addEntry({ type: 'spend', amount: '250', account: 'Auto' });
+await step('Zakupy z kont wirtualnych widoczne w statystykach, bez podwójnego liczenia', async () => {
+  await addEntry({ type: 'spend', amount: '250', account: 'Auto', note: 'opony' });
   await tab('Pulpit');
-  const before = await cents('#kpi-month-outflow .kpi__value');
-  await tab('Plik i kopie');
-  await page.check('#set-count-spend');
-  await tab('Pulpit');
-  const spent = 8000 + 25000; // Randki 80 + Auto 250
-  assert.equal(await cents('#kpi-month-outflow .kpi__value'), before + spent);
-  await tab('Plik i kopie');
-  await page.uncheck('#set-count-spend');
+  const outflow = await cents('#kpi-month-outflow .kpi__value');
+  const spending = await cents('#kpi-month-spending .kpi__value');
+  // budget outflow is unchanged by a purchase paid from the Auto account
+  await tab('Statystyki');
+  const autoSpent = Number(await page.locator('#spending-table td[data-thing="Auto"]').getAttribute('data-cents'));
+  assert.equal(autoSpent, 25000);
+  assert.equal(Number(await page.locator('#stats-spending .kpi__value').getAttribute('data-cents')), spending);
+  assert.equal(Number(await page.locator('#stats-outflow .kpi__value').getAttribute('data-cents')), outflow);
+  assert.equal(await page.locator('.hbars__label', { hasText: /^Auto$/ }).count(), 2); // spent on + deposited to
+  await tab('Podsumowanie roku');
+  assert.match(await page.locator('#insights').textContent(), /Zakupy z kont wirtualnych: .*Auto 250,00 zł/);
 });
 
 await step('Dane przetrwają przeładowanie strony', async () => {
@@ -334,6 +357,47 @@ await step('Dane przetrwają przeładowanie strony', async () => {
   await page.waitForSelector('#total-now');
   assert.equal(await cents('#total-now'), total);
   assert.equal(await accBalance('acc_car'), 115000);
+});
+
+await step('Arkusz: wpisywanie w kolumnach kategorii, Tab przechodzi dalej, sumy się zgadzają', async () => {
+  await tab('Pulpit');
+  const fixedBefore = await cents('#kpi-month-outflow .kpi__value');
+  const freeBefore = await cents('#kpi-month-free .kpi__value');
+  await tab('Arkusz');
+  await page.fill('#c-expense-cat_zus-2026-12', '462');
+  await page.keyboard.press('Tab');
+  await page.waitForFunction(() => document.getElementById('c-expense-cat_zus-2026-12').dataset.cents === '46200');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'c-expense-cat_accounting-2026-12');
+  assert.equal(Number(await page.locator('#to-distribute-now').getAttribute('data-cents')), freeBefore - 46200);
+  // editing an existing single entry (Adam income 5000 -> 6000)
+  await page.fill('#c-income-Adam-2026-12', '6000');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.getElementById('c-income-Adam-2026-12').dataset.cents === '600000');
+  // clearing a cell removes the entry
+  await page.fill('#c-expense-cat_zus-2026-12', '');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.getElementById('c-expense-cat_zus-2026-12').dataset.cents === '0');
+  // invalid input is rejected
+  await page.fill('#c-expense-cat_play-2026-11', 'abc');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => /Wpisz liczbę/.test(document.getElementById('toast').textContent));
+  await page.fill('#c-expense-cat_play-2026-11', '');
+  await page.keyboard.press('Enter');
+  await tab('Pulpit');
+  assert.equal(await cents('#kpi-month-outflow .kpi__value'), fixedBefore);
+  assert.equal(await cents('#kpi-month-free .kpi__value'), freeBefore + 100000);
+  // a cell with two dated entries is read-only
+  await addEntry({ type: 'income', amount: '10', person: 'Adam', note: 'zwrot' });
+  await tab('Arkusz');
+  assert.equal(await page.locator('#c-income-Adam-2026-12').getAttribute('readonly'), '');
+  assert.equal(Number(await page.locator('#c-income-Adam-2026-12').getAttribute('data-cents')), 601000);
+  await tab('Wpisy');
+  await page.locator('#entries-table tbody tr', { hasText: 'zwrot' }).getByRole('button', { name: /Usuń/ }).click();
+  await page.locator('dialog').getByRole('button', { name: 'Usuń' }).click();
+  await tab('Arkusz');
+  await page.fill('#c-income-Adam-2026-12', '5000');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.getElementById('c-income-Adam-2026-12').dataset.cents === '500000');
 });
 
 await step('Statystyki: wykresy SVG i tabele danych', async () => {
@@ -400,7 +464,7 @@ const widths = [360, 768, 1024, 1440];
 for (const w of widths) {
   await step(`Responsywność ${w}px: brak poziomego przewijania na każdej zakładce`, async () => {
     await page.setViewportSize({ width: w, height: 900 });
-    for (const [hash, name] of [['dashboard', 'Pulpit'], ['entries', 'Wpisy'], ['balances', 'Salda i waluty'], ['accounts', 'Konta i kategorie'], ['stats', 'Statystyki'], ['summary', 'Podsumowanie roku'], ['data', 'Plik i kopie']]) {
+    for (const [hash, name] of [['dashboard', 'Pulpit'], ['sheet', 'Arkusz'], ['entries', 'Wpisy'], ['balances', 'Salda i waluty'], ['accounts', 'Konta i kategorie'], ['stats', 'Statystyki'], ['summary', 'Podsumowanie roku'], ['data', 'Plik i kopie']]) {
       await page.goto(`${FILE}#${hash}`);
       await page.waitForSelector('main');
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);

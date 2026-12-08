@@ -29,6 +29,7 @@ export function yearSummary(state, year, today = todayISO()) {
     months: n,
     avgIncome: Math.round(totals.income / n),
     avgOutflow: Math.round(totals.outflow / n),
+    avgSpending: Math.round(totals.spending / n),
     savingsRate,
   };
 
@@ -51,6 +52,15 @@ export function yearSummary(state, year, today = todayISO()) {
   if (topExpenses.length) {
     const top3 = topExpenses.slice(0, 3).map((x) => `${x.name} (${formatMoney(x.value)}, ${formatPercent(x.share)})`).join(', ');
     add('info', `Najwięcej pieniędzy poszło na: ${top3}.`);
+  }
+
+  // 2b. Spending per virtual account (what we really spend on the car, health, dates…)
+  const perAccount = state.accounts
+    .map((a) => ({ name: a.name, value: totals.spendByAccount.get(a.id) || 0 }))
+    .filter((x) => x.value > 0)
+    .sort((a, b) => b.value - a.value);
+  if (perAccount.length) {
+    add('info', `Zakupy z kont wirtualnych: ${perAccount.map((x) => `${x.name} ${formatMoney(x.value)} (śr. ${formatMoney(Math.round(x.value / n))}/mies.)`).join(', ')}.`);
   }
 
   // 3. Loans

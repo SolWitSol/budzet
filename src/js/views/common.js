@@ -35,3 +35,14 @@ export const activeCategories = (state) => state.categories.filter((c) => !c.arc
 export function emptyState(text, action) {
   return h('div', { class: 'empty' }, h('p', {}, text), action || null);
 }
+
+/** Radio buttons shown as clickable chips – every option visible at once, no dropdown. options: [[value, label, color?]] */
+export function chipGroup({ legend, id, name, options, value, onchange, error }) {
+  return h('fieldset', { class: 'chips', id, 'aria-describedby': `${id}-err`, 'aria-invalid': error ? 'true' : null },
+    h('legend', {}, legend),
+    h('div', { class: 'chips__list' }, options.map(([v, label, color]) => h('label', { class: `chip${v === value ? ' is-active' : ''}` },
+      h('input', { type: 'radio', name, value: v, checked: v === value, onchange: () => onchange(v) }),
+      color ? h('span', { class: 'acc-card__dot', style: `background:${color};color:${color}`, 'aria-hidden': 'true' }) : null,
+      label))),
+    h('p', { class: 'field__error', id: `${id}-err`, role: error ? 'alert' : null }, error || ''));
+}

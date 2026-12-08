@@ -1,6 +1,6 @@
 import { h, confirmDialog, toast } from '../ui/dom.js';
 import { createDefaultState } from '../core/model.js';
-import { update, replaceState, getFileHandle, saveStatus } from '../store.js';
+import { replaceState, getFileHandle, saveStatus } from '../store.js';
 import { supportsFileAccess, downloadBackup, parseFileText } from '../storage.js';
 import { section } from './common.js';
 import { refreshRates } from '../rates.js';
@@ -41,11 +41,6 @@ export function renderData(ctx) {
       h('div', { class: 'form-actions' },
         h('button', { type: 'button', class: 'btn', onclick: () => downloadBackup(state) }, 'Pobierz kopię (JSON)'),
         h('label', { class: 'btn', for: 'import-file' }, 'Wczytaj kopię…'), importInput)),
-    section('Ustawienia obliczeń',
-      h('label', { class: 'check check--block' },
-        h('input', { type: 'checkbox', id: 'set-count-spend', checked: state.settings.countAccountSpendInMonthly, onchange: (e) => update((s) => { s.settings.countAccountSpendInMonthly = e.target.checked; }) }),
-        h('span', {}, h('strong', {}, 'Wliczaj wydatki z kont wirtualnych do „Wydatków” miesiąca'),
-          h('br'), h('span', { class: 'muted' }, 'Domyślnie wyłączone: pieniądze trafiają do wydatków miesiąca w chwili wpłaty na konto wirtualne, a późniejsza płatność z tego konta (np. naprawa auta) tylko zmniejsza jego saldo. Włącz, jeśli chcesz liczyć jak w arkuszu – wtedy ta sama kwota może być policzona dwa razy.')))),
     section('Strefa niebezpieczna',
       h('button', { type: 'button', class: 'btn btn--danger', onclick: async () => {
         if (!(await confirmDialog('Usunąć WSZYSTKIE dane (wpisy, salda, konta) i zacząć od zera? Najpierw zrób kopię zapasową.', 'Usuń wszystko'))) return;

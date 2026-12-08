@@ -12,10 +12,12 @@
 ## Kluczowe wzory (`src/js/core/calc.js`)
 - Oszczędności = OKO − konta wirtualne na OKO.
 - Razem do dyspozycji = ING + OKO + konta osobne + ŻR + $·kurs + €·kurs (= ING + oszczędności + wszystkie konta wirtualne + gotówka; konta „na ING” są w saldzie ING).
-- Wydatki miesiąca = wpłaty na konta wirtualne + wydatki stałe (+ wydatki z kont, jeśli włączone w ustawieniach). Zostało = przychody − wydatki.
+- Wydatki z budżetu = wpłaty na konta wirtualne + wydatki stałe. Do rozdysponowania (= Zostało) = przychody wspólne − wydatki stałe − wpłaty na konta.
+- Faktycznie wydane = wydatki stałe + zakupy z kont wirtualnych (np. ile poszło na auto). Nigdy nie dodajemy do siebie wpłat i zakupów z kont (podwójne liczenie).
 
 ## Decyzje
-- Domyślnie wydatki z kont wirtualnych NIE są wliczane do „Wydatków” miesiąca (pieniądze zeszły z budżetu przy wpłacie na konto) – przełącznik w „Plik i kopie”.
+- Zakładka „Arkusz” (`views/sheet.js`, `core/grid.js`): miesiące × kolumny (przychody, kategorie, konta). Komórka = suma wpisów; edytowalna, gdy ma 0–1 wpis, a kilka wpisów zmienia się w „Wpisach”.
+- Formularz wpisu bez list rozwijanych (przyciski kont/kategorii); przy wpłacie pokazuje kwotę do rozdysponowania i ostrzega po przekroczeniu.
 - Konta/kategorie z historią nie mogą być usunięte – tylko archiwizowane (historia sald się nie zmienia).
 - Podsumowanie roku: reguły w `core/summary.js`, bez AI.
 
@@ -25,4 +27,5 @@
 
 ## Ostatnie prace
 - 2026-12-08: pierwsza wersja, 40 testów logiki + 30 kroków testu w przeglądarce.
+- 2026-12-08: Arkusz, do rozdysponowania, faktyczne wydatki na rzeczy; usunięto przełącznik wliczania zakupów z kont.
 - 2026-12-08: import danych 2026 z arkusza (osobny plik JSON), nowy ciemny motyw (granat + neon), próg 0 = bez ostrzeżenia.

@@ -7,6 +7,7 @@ import { loadLocal, restoreHandle, requestHandlePermission, readFromHandle, writ
 import { refreshRates } from './rates.js';
 import { renderDashboard } from './views/dashboard.js';
 import { renderEntries } from './views/entries.js';
+import { renderSheet } from './views/sheet.js';
 import { renderAccounts } from './views/accounts.js';
 import { renderBalances } from './views/balances.js';
 import { renderStats } from './views/stats.js';
@@ -15,6 +16,7 @@ import { renderData } from './views/data.js';
 
 const TABS = [
   ['dashboard', 'Pulpit', renderDashboard],
+  ['sheet', 'Arkusz', renderSheet],
   ['entries', 'Wpisy', renderEntries],
   ['balances', 'Salda i waluty', renderBalances],
   ['accounts', 'Konta i kategorie', renderAccounts],
@@ -28,6 +30,7 @@ const ui = {
   entries: { month: null, type: 'all', target: 'all', editingId: null },
   balances: { month: null, year: null, base: null },
   stats: { year: null },
+  sheet: { year: null },
   summary: { year: null },
   reconnect: null, // remembered file handle waiting for permission
 };
@@ -120,6 +123,7 @@ function render() {
   const root = document.getElementById('app');
   const scrollY = window.scrollY;
   const active = document.activeElement?.id;
+  const sheetScroll = document.getElementById('sheet-wrap')?.scrollLeft || 0;
   const state = getState();
   const today = todayISO();
   const view = TABS.find(([id]) => id === ui.tab)[2];
@@ -141,6 +145,8 @@ function render() {
     h('footer', { class: 'footer container' }, 'Dane zostają na tym komputerze. Kursy walut: NBP (tabela A).'));
   if (active && document.getElementById(active)) document.getElementById(active).focus({ preventScroll: true });
   window.scrollTo(0, scrollY);
+  const sheet = document.getElementById('sheet-wrap');
+  if (sheet) sheet.scrollLeft = sheetScroll;
 }
 
 async function start() {

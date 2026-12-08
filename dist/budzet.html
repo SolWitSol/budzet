@@ -347,6 +347,52 @@ input:disabled, select:disabled { background: var(--c-surface-2); cursor: not-al
 .footer { color: var(--c-muted); font-size: var(--fs-xs); padding-bottom: var(--sp-6); }
 .noscript { padding: var(--sp-5); }
 
+/* ---------- chips (no dropdowns) ---------- */
+.chips { border: 0; padding: 0; margin: 0 0 var(--sp-3); min-width: 0; }
+.chips legend { font-size: var(--fs-sm); font-weight: var(--fw-medium); padding: 0; margin-bottom: var(--sp-2); }
+.chips__list { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.chip { position: relative; display: inline-flex; align-items: center; gap: var(--sp-2); min-height: var(--tap); padding: 0 var(--sp-3); border: 1px solid var(--c-border-strong); border-radius: 999px; background: var(--c-surface-2); color: var(--c-muted); font-size: var(--fs-sm); cursor: pointer; transition: all var(--transition); }
+.chip input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+.chip:hover { border-color: var(--c-primary); color: var(--c-text); }
+.chip.is-active { background: var(--c-primary-soft); border-color: var(--c-primary); color: var(--c-text); box-shadow: var(--glow-primary); font-weight: var(--fw-bold); }
+.chip:has(input:focus-visible) { outline: 3px solid var(--c-focus); outline-offset: 2px; }
+.chips[aria-invalid="true"] .chip { border-color: var(--c-bad-border); }
+
+/* ---------- money left to distribute ---------- */
+.avail { font-size: var(--fs-sm); padding: var(--sp-2) var(--sp-3); border-radius: var(--radius-sm); background: var(--c-primary-soft); border: 1px solid rgb(34 211 238 / 0.35); color: var(--c-text); }
+.avail:empty { display: none; }
+.avail strong { color: var(--c-primary); }
+.avail--over { background: var(--c-bad-soft); border-color: var(--c-bad-border); }
+.avail--over strong, .avail__warn { color: var(--c-bad); font-weight: var(--fw-bold); }
+
+/* ---------- year sheet ---------- */
+.sheet-wrap { max-height: 75vh; overflow: auto; border: 1px solid var(--c-border); border-radius: var(--radius-md); }
+.sheet { font-size: var(--fs-sm); border-collapse: separate; border-spacing: 0; }
+.sheet th, .sheet td { padding: 2px; border-bottom: 1px solid var(--c-border); border-right: 1px solid var(--c-border); white-space: nowrap; }
+.sheet thead th { position: sticky; top: 0; background: var(--c-surface-3); z-index: 2; padding: var(--sp-2); text-align: center; color: var(--c-text); }
+.sheet .sheet__group { text-align: left; }
+.sheet thead tr:nth-child(2) th { top: 37px; font-weight: var(--fw-medium); font-size: var(--fs-xs); color: var(--c-muted); }
+.sheet tbody th, .sheet tfoot th { position: sticky; left: 0; background: var(--c-surface-2); z-index: 1; padding: var(--sp-2) var(--sp-3); text-align: left; }
+.sheet .sheet__corner { left: 0; z-index: 3; }
+.sheet tfoot td, .sheet tfoot th { font-weight: var(--fw-bold); background: var(--c-surface-3); padding: var(--sp-2); position: sticky; bottom: 0; }
+.sheet tfoot th { z-index: 2; }
+.sheet .sheet__group.grp-income { box-shadow: inset 0 -2px 0 var(--c-primary); }
+.sheet .sheet__group.grp-fixed { box-shadow: inset 0 -2px 0 #818cf8; }
+.sheet .sheet__group.grp-deposit { box-shadow: inset 0 -2px 0 var(--c-accent); }
+.sheet .sheet__group.grp-spend { box-shadow: inset 0 -2px 0 var(--c-accent-2); }
+.sheet .sheet__col .acc-card__dot { width: 8px; height: 8px; margin-right: 4px; vertical-align: middle; }
+.sheet tr.is-current th[scope="row"] { color: var(--c-primary); text-shadow: 0 0 8px rgb(34 211 238 / 0.5); }
+.sheet tr.is-current td { background: rgb(34 211 238 / 0.04); }
+.sheet td.calc { padding: var(--sp-2); text-align: right; color: var(--c-muted); background: var(--c-surface-2); }
+.sheet td.calc--key { color: var(--c-primary); font-weight: var(--fw-bold); }
+.sheet td.calc--key.is-neg, .sheet td.is-neg { color: var(--c-bad); }
+.sheet .cell { width: 112px; min-height: 40px; padding: 0 var(--sp-2); border: 1px solid transparent; border-radius: 6px; background: transparent; text-align: right; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.sheet .cell:hover { border-color: var(--c-border-strong); background: var(--c-bg); }
+.sheet .cell:focus { border-color: var(--c-primary); background: var(--c-bg); box-shadow: 0 0 0 2px rgb(34 211 238 / 0.25); outline: none; }
+.sheet .cell--locked { color: var(--c-muted); font-style: italic; cursor: help; }
+.sheet .cell[aria-invalid="true"] { border-color: var(--c-bad); }
+@media (pointer: coarse) { .sheet .cell { min-height: var(--tap); } }
+
 </style>
 </head>
 <body>
@@ -737,7 +783,7 @@ function createDefaultState() {
       USD: { mode: 'auto', manual: null, fetched: null, fetchedDate: null },
       EUR: { mode: 'auto', manual: null, fetched: null, fetchedDate: null },
     },
-    settings: { countAccountSpendInMonthly: false },
+    settings: {},
   };
 }
 
@@ -858,9 +904,6 @@ function normalizeState(input) {
         fetchedDate: isValidDate(f.fetchedDate) ? f.fetchedDate : null,
       };
     }
-  }
-  if (input.settings && typeof input.settings === 'object') {
-    s.settings.countAccountSpendInMonthly = input.settings.countAccountSpendInMonthly === true;
   }
   s.savedAt = typeof input.savedAt === 'string' ? input.savedAt : null;
   return s;
@@ -1359,10 +1402,14 @@ function monthStats(state, key) {
         break; // transfers move money between accounts, they are not spending
     }
   }
-  // Deposits to virtual accounts leave the monthly budget. Spending from those accounts is paid
-  // from money already set aside, so it is only counted when the user explicitly asks for it.
-  stats.outflow = stats.deposits + stats.fixed + (state.settings.countAccountSpendInMonthly ? stats.accountSpend : 0);
+  // Two views that must never be added together (that would count the same złoty twice):
+  // outflow  = money leaving the monthly budget: deposits to virtual accounts + fixed expenses;
+  // spending = money actually spent on things: fixed expenses + purchases paid from virtual accounts.
+  stats.outflow = stats.deposits + stats.fixed;
+  stats.spending = stats.fixed + stats.accountSpend;
   stats.left = stats.income - stats.outflow;
+  // Deposits to virtual accounts may only come from the shared income, after fixed expenses.
+  stats.toDistribute = stats.income - stats.fixed - stats.deposits;
   return stats;
 }
 
@@ -1429,7 +1476,7 @@ function position(state, { month, uptoDate = null, useSnapshotRates = false }) {
 function yearStats(state, year) {
   const months = monthsOfYear(year).map((k) => monthStats(state, k));
   const totals = {
-    income: 0, incomeAdam: 0, incomeAda: 0, deposits: 0, fixed: 0, loans: 0, accountSpend: 0, outflow: 0, left: 0,
+    income: 0, incomeAdam: 0, incomeAda: 0, deposits: 0, fixed: 0, loans: 0, accountSpend: 0, outflow: 0, spending: 0, left: 0,
     byCategory: new Map(), depositsByAccount: new Map(), spendByAccount: new Map(),
   };
   for (const m of months) {
@@ -1441,6 +1488,7 @@ function yearStats(state, year) {
     totals.loans += m.loans;
     totals.accountSpend += m.accountSpend;
     totals.outflow += m.outflow;
+    totals.spending += m.spending;
     totals.left += m.left;
     for (const [k, v] of m.byCategory) inc(totals.byCategory, k, v);
     for (const [k, v] of m.depositsByAccount) inc(totals.depositsByAccount, k, v);
@@ -1499,17 +1547,29 @@ function emptyState(text, action) {
   return h('div', { class: 'empty' }, h('p', {}, text), action || null);
 }
 
-return { STATUS_LABEL, STATUS_ICON, section, kpi, accountCard, activeAccounts, activeCategories, emptyState };
+/** Radio buttons shown as clickable chips – every option visible at once, no dropdown. options: [[value, label, color?]] */
+function chipGroup({ legend, id, name, options, value, onchange, error }) {
+  return h('fieldset', { class: 'chips', id, 'aria-describedby': `${id}-err`, 'aria-invalid': error ? 'true' : null },
+    h('legend', {}, legend),
+    h('div', { class: 'chips__list' }, options.map(([v, label, color]) => h('label', { class: `chip${v === value ? ' is-active' : ''}` },
+      h('input', { type: 'radio', name, value: v, checked: v === value, onchange: () => onchange(v) }),
+      color ? h('span', { class: 'acc-card__dot', style: `background:${color};color:${color}`, 'aria-hidden': 'true' }) : null,
+      label))),
+    h('p', { class: 'field__error', id: `${id}-err`, role: error ? 'alert' : null }, error || ''));
+}
+
+return { STATUS_LABEL, STATUS_ICON, section, kpi, accountCard, activeAccounts, activeCategories, emptyState, chipGroup };
 })();
 
 // ---- views/entryForm.js ----
 __modules['views/entryForm.js'] = (() => {
-const { h, field, select, toast } = __modules['ui/dom.js'];
-const { parseAmount, centsToInput } = __modules['core/money.js'];
-const { todayISO } = __modules['core/dates.js'];
+const { h, field, toast } = __modules['ui/dom.js'];
+const { parseAmount, centsToInput, formatMoney } = __modules['core/money.js'];
+const { todayISO, isValidDate, monthKey, monthLabel } = __modules['core/dates.js'];
+const { monthStats } = __modules['core/calc.js'];
 const { TX_TYPES, PEOPLE, validateTransaction, cleanTransaction, newId } = __modules['core/model.js'];
 const { update, getState } = __modules['store.js'];
-const { activeAccounts, activeCategories } = __modules['views/common.js'];
+const { activeAccounts, activeCategories, chipGroup } = __modules['views/common.js'];
 // Remember the last type/date so adding several entries in a row is quick.
 const lastAdd = { type: null, date: null };
 
@@ -1530,11 +1590,11 @@ function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultType = 'sp
   // Accounts that are archived stay selectable when editing an old entry that uses them.
   const accountOpts = () => {
     const list = state.accounts.filter((a) => !a.archived || a.id === values.accountId || a.id === values.toAccountId);
-    return [['', '— wybierz konto —'], ...list.map((a) => [a.id, a.name])];
+    return list.map((a) => [a.id, a.name, a.color]);
   };
   const categoryOpts = () => {
     const list = state.categories.filter((c) => !c.archived || c.id === values.categoryId);
-    return [['', '— wybierz kategorię —'], ...list.map((c) => [c.id, c.name])];
+    return list.map((c) => [c.id, c.name]);
   };
 
   function render() {
@@ -1542,35 +1602,67 @@ function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultType = 'sp
       h('fieldset', { class: 'segmented' },
         h('legend', { class: 'sr-only' }, 'Rodzaj wpisu'),
         Object.keys(TX_TYPES).map((type) => h('label', { class: `segmented__opt${values.type === type ? ' is-active' : ''}`, title: TX_TYPES[type] },
-          h('input', { type: 'radio', name: `${idPrefix}-type`, value: type, checked: values.type === type, onchange: () => { values.type = type; clearErrors(); render(); } }),
+          h('input', { type: 'radio', name: `${idPrefix}-type`, value: type, checked: values.type === type, onchange: () => { values.type = type; clearErrors(); render(); root.querySelector(`input[name="${idPrefix}-type"][value="${type}"]`)?.focus(); } }),
           TYPE_SHORT[type]))),
+      ...typeFields(),
       h('div', { class: 'form-grid' },
-        field({ label: 'Data', id: `${idPrefix}-date`, error: errors.date, input: h('input', { type: 'date', value: values.date, required: true, oninput: (e) => { values.date = e.target.value; } }) }),
-        field({ label: 'Kwota (zł)', id: `${idPrefix}-amount`, error: errors.amount, input: h('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', placeholder: 'np. 250,00', value: values.amountText, required: true, oninput: (e) => { values.amountText = e.target.value; } }) }),
-        ...typeFields(),
+        field({ label: 'Data', id: `${idPrefix}-date`, error: errors.date, input: h('input', { type: 'date', value: values.date, required: true, oninput: (e) => { values.date = e.target.value; updateAvail(); } }) }),
+        field({ label: 'Kwota (zł)', id: `${idPrefix}-amount`, error: errors.amount, input: h('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', placeholder: 'np. 250,00', value: values.amountText, required: true, oninput: (e) => { values.amountText = e.target.value; updateAvail(); } }) }),
         field({ label: 'Opis (opcjonalnie)', id: `${idPrefix}-note`, input: h('input', { type: 'text', maxlength: 200, placeholder: values.type === 'spend' ? 'np. paliwo, naprawa' : '', value: values.note, oninput: (e) => { values.note = e.target.value; } }) })),
+      availEl,
       errors.form ? h('p', { class: 'form-error', role: 'alert' }, errors.form) : null,
       h('div', { class: 'form-actions' },
         h('button', { type: 'submit', class: 'btn btn--primary' }, tx ? 'Zapisz zmiany' : 'Dodaj wpis'),
         tx ? h('button', { type: 'button', class: 'btn', onclick: () => onDone && onDone() }, 'Anuluj') : null),
     ].filter(Boolean));
+    updateAvail();
+  }
+
+  // Re-render after picking a chip and keep keyboard focus on the chosen option.
+  const pick = (key, name) => (v) => {
+    values[key] = v;
+    render();
+    root.querySelector(`input[name="${name}"][value="${CSS.escape(v)}"]`)?.focus();
+  };
+
+  /** How much shared income is still free in the entry's month (deposits come only from shared income). */
+  function available() {
+    if (!isValidDate(values.date)) return null;
+    const key = monthKey(values.date);
+    let free = monthStats(state, key).toDistribute;
+    if (tx && tx.type === 'deposit' && monthKey(tx.date) === key) free += tx.amount; // editing: don't count itself
+    return { key, free };
+  }
+
+  const availEl = h('div', { class: 'avail', id: `${idPrefix}-avail`, 'aria-live': 'polite' });
+  function updateAvail() {
+    const a = available();
+    if (values.type !== 'deposit' || !a) { availEl.replaceChildren(); return; }
+    const amount = parseAmount(values.amountText);
+    const after = a.free - (amount.ok && amount.value ? amount.value : 0);
+    availEl.className = `avail${after < 0 ? ' avail--over' : ''}`;
+    availEl.replaceChildren(
+      h('span', {}, `Do rozdysponowania (${monthLabel(a.key)}): `), h('strong', { 'data-cents': a.free }, formatMoney(a.free)),
+      amount.ok && amount.value ? h('span', {}, ` · po tej wpłacie: `, h('strong', { 'data-cents': after }, formatMoney(after))) : null,
+      after < 0 ? h('span', { class: 'avail__warn' }, ' ⚠ Wpłacasz więcej niż zostało z przychodów wspólnych.') : null);
   }
 
   function typeFields() {
+    const p = idPrefix;
     switch (values.type) {
       case 'income':
-        return [field({ label: 'Czyj przychód', id: `${idPrefix}-person`, input: select(PEOPLE.map((p) => [p, p]), values.person, { onchange: (e) => { values.person = e.target.value; } }) })];
+        return [chipGroup({ legend: 'Czyj przychód', id: `${p}-person`, name: `${p}-person`, options: PEOPLE.map((x) => [x, x]), value: values.person, onchange: pick('person', `${p}-person`) })];
       case 'deposit':
       case 'spend':
         if (!activeAccounts(state).length) return [h('p', { class: 'form-error' }, 'Najpierw dodaj konto wirtualne w zakładce „Konta”.')];
-        return [field({ label: values.type === 'deposit' ? 'Na konto' : 'Z konta', id: `${idPrefix}-account`, error: errors.account, input: select(accountOpts(), values.accountId, { onchange: (e) => { values.accountId = e.target.value; } }) })];
+        return [chipGroup({ legend: values.type === 'deposit' ? 'Na konto' : 'Z konta', id: `${p}-account`, name: `${p}-account`, options: accountOpts(), value: values.accountId, error: errors.account, onchange: pick('accountId', `${p}-account`) })];
       case 'expense':
         if (!activeCategories(state).length) return [h('p', { class: 'form-error' }, 'Najpierw dodaj kategorię w zakładce „Konta”.')];
-        return [field({ label: 'Kategoria', id: `${idPrefix}-category`, error: errors.category, input: select(categoryOpts(), values.categoryId, { onchange: (e) => { values.categoryId = e.target.value; } }) })];
+        return [chipGroup({ legend: 'Kategoria', id: `${p}-category`, name: `${p}-category`, options: categoryOpts(), value: values.categoryId, error: errors.category, onchange: pick('categoryId', `${p}-category`) })];
       case 'transfer':
         return [
-          field({ label: 'Z konta', id: `${idPrefix}-from`, error: errors.account, input: select(accountOpts(), values.accountId, { onchange: (e) => { values.accountId = e.target.value; } }) }),
-          field({ label: 'Na konto', id: `${idPrefix}-to`, error: errors.toAccount, input: select(accountOpts(), values.toAccountId, { onchange: (e) => { values.toAccountId = e.target.value; } }) }),
+          chipGroup({ legend: 'Z konta', id: `${p}-from`, name: `${p}-from`, options: accountOpts(), value: values.accountId, error: errors.account, onchange: pick('accountId', `${p}-from`) }),
+          chipGroup({ legend: 'Na konto', id: `${p}-to`, name: `${p}-to`, options: accountOpts(), value: values.toAccountId, error: errors.toAccount, onchange: pick('toAccountId', `${p}-to`) }),
         ];
       default:
         return [];
@@ -1595,6 +1687,7 @@ function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultType = 'sp
       const err = validateTransaction(candidate, getState());
       if (err) {
         if (/dat/i.test(err)) errors.date = err;
+        else if (/przychód/.test(err)) errors.form = err;
         else if (/docelowe/.test(err)) errors.toAccount = err;
         else if (/konto|Konto/.test(err)) errors.account = err;
         else if (/kategori/i.test(err)) errors.category = err;
@@ -1603,7 +1696,8 @@ function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultType = 'sp
     }
     if (Object.keys(errors).length) {
       render();
-      root.querySelector('[aria-invalid="true"]')?.focus();
+      const bad = root.querySelector('[aria-invalid="true"]');
+      (bad?.matches('input') ? bad : bad?.querySelector('input'))?.focus();
       return;
     }
     if (!tx) Object.assign(lastAdd, { type: candidate.type, date: candidate.date });
@@ -1673,9 +1767,9 @@ function renderDashboard(ctx) {
         kpi('Przychody Adam', m.incomeByPerson.Adam || 0),
         kpi('Przychody Ada', m.incomeByPerson.Ada || 0),
         kpi('Wspólnie', m.income, { id: 'kpi-month-income' }),
-        kpi('Wydatki', m.outflow, { id: 'kpi-month-outflow', hint: `wpłaty na konta ${formatMoney(m.deposits)} + stałe ${formatMoney(m.fixed)}${state.settings.countAccountSpendInMonthly ? ` + z kont ${formatMoney(m.accountSpend)}` : ''}` }),
-        kpi('Zostało', m.left, { id: 'kpi-month-left' }),
-        kpi('Wydano z kont wirtualnych', m.accountSpend, { hint: state.settings.countAccountSpendInMonthly ? 'wliczone w wydatki' : 'płacone z odłożonych pieniędzy' }))),
+        kpi('Wydatki z budżetu', m.outflow, { id: 'kpi-month-outflow', hint: `wpłaty na konta ${formatMoney(m.deposits)} + stałe ${formatMoney(m.fixed)}` }),
+        kpi('Do rozdysponowania', m.toDistribute, { id: 'kpi-month-free', hint: 'wspólne przychody − wydatki stałe − wpłaty na konta' }),
+        kpi('Faktycznie wydane', m.spending, { id: 'kpi-month-spending', hint: `stałe ${formatMoney(m.fixed)} + z kont wirtualnych ${formatMoney(m.accountSpend)}` }))),
     section('Konta wirtualne',
       alerts.length ? h('p', { class: 'banner banner--danger', role: 'status' }, `Uwaga: ${alerts.map((a) => a.name).join(', ')} – kończą się pieniądze lub saldo jest ujemne.`) : null,
       h('div', { class: 'acc-grid' }, visible.map((a) => accountCard(a, p.balances.get(a.id), used(a))))),
@@ -1764,6 +1858,164 @@ function renderEntries(ctx) {
 }
 
 return { describeTarget, renderEntries };
+})();
+
+// ---- core/grid.js ----
+__modules['core/grid.js'] = (() => {
+const { monthKey } = __modules['core/dates.js'];
+const { newId, cleanTransaction, validateTransaction } = __modules['core/model.js'];
+// Spreadsheet-style editing: one cell = the total of one kind of entry for one month and one target.
+
+/** kind: 'income' (target = person), 'deposit' | 'spend' (target = account id), 'expense' (target = category id). */
+function cellEntries(state, month, kind, target) {
+  return state.transactions.filter((t) => t.type === kind && monthKey(t.date) === month
+    && (kind === 'income' ? t.person === target : kind === 'expense' ? t.categoryId === target : t.accountId === target));
+}
+
+function cellValue(state, month, kind, target) {
+  return cellEntries(state, month, kind, target).reduce((s, t) => s + t.amount, 0);
+}
+
+/** Date for an entry typed into the sheet: today in the current month (so it counts "now"), otherwise the 1st. */
+function gridDate(month, today) {
+  return monthKey(today) === month ? today : `${month}-01`;
+}
+
+/**
+ * Sets a cell to `cents` (null or 0 clears it). Mutates `state`.
+ * A cell made of several dated entries is not overwritten – those are edited in the entry list.
+ * Returns null on success or a Polish error message.
+ */
+function applyCellEdit(state, { month, kind, target, cents, today }) {
+  const entries = cellEntries(state, month, kind, target);
+  const current = entries.reduce((s, t) => s + t.amount, 0);
+  if ((cents ?? 0) === current) return null;
+  if (entries.length > 1) return 'Ta komórka składa się z kilku wpisów – zmień je w zakładce „Wpisy”.';
+  if (cents !== null && (!Number.isSafeInteger(cents) || cents < 0)) return 'Kwota nie może być ujemna.';
+  if (!cents) {
+    state.transactions = state.transactions.filter((t) => t !== entries[0]);
+    return null;
+  }
+  const base = entries[0] || { id: newId('tx'), date: gridDate(month, today), note: '' };
+  const tx = cleanTransaction({
+    ...base, type: kind, amount: cents,
+    person: kind === 'income' ? target : undefined,
+    accountId: kind === 'deposit' || kind === 'spend' ? target : undefined,
+    categoryId: kind === 'expense' ? target : undefined,
+  });
+  const err = validateTransaction(tx, state);
+  if (err) return err;
+  if (entries[0]) state.transactions = state.transactions.map((t) => (t === entries[0] ? tx : t));
+  else state.transactions.push(tx);
+  return null;
+}
+
+return { cellEntries, cellValue, gridDate, applyCellEdit };
+})();
+
+// ---- views/sheet.js ----
+__modules['views/sheet.js'] = (() => {
+const { h, select, toast } = __modules['ui/dom.js'];
+const { parseAmount, centsToInput, formatMoney } = __modules['core/money.js'];
+const { monthsOfYear, monthKey, MONTH_NAMES, monthIndex } = __modules['core/dates.js'];
+const { monthStats, availableYears } = __modules['core/calc.js'];
+const { cellValue, cellEntries, applyCellEdit } = __modules['core/grid.js'];
+const { PEOPLE } = __modules['core/model.js'];
+const { update } = __modules['store.js'];
+// Spreadsheet view: months in rows, every income source, category and account in its own column.
+
+function usedInYear(state, year, pred) {
+  return state.transactions.some((t) => t.date.startsWith(`${year}-`) && pred(t));
+}
+
+function cellInput(state, { month, kind, target, label, today }) {
+  const entries = cellEntries(state, month, kind, target);
+  const value = entries.reduce((s, t) => s + t.amount, 0);
+  const id = `c-${kind}-${target}-${month}`;
+  const locked = entries.length > 1;
+  const input = h('input', {
+    id, type: 'text', inputmode: 'decimal', autocomplete: 'off', class: `cell${locked ? ' cell--locked' : ''}`,
+    value: value ? centsToInput(value) : '', readonly: locked,
+    title: locked ? `Suma ${entries.length} wpisów – edytuj je w zakładce „Wpisy”` : null,
+    'aria-label': `${label}, ${MONTH_NAMES[monthIndex(month)]}`,
+    'data-cents': value,
+  });
+  if (locked) return input;
+  const commit = () => {
+    const parsed = parseAmount(input.value);
+    if (!parsed.ok) {
+      input.setAttribute('aria-invalid', 'true');
+      toast(`${label}: ${parsed.error}`, 'error');
+      return;
+    }
+    if ((parsed.value ?? 0) === value) return;
+    // Defer so the focus has already moved to the next cell (Tab) before the table re-renders.
+    setTimeout(() => {
+      let error = null;
+      update((s) => { error = applyCellEdit(s, { month, kind, target, cents: parsed.value, today }); });
+      if (error) toast(error, 'error');
+    }, 0);
+  };
+  input.addEventListener('change', commit);
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); input.blur(); } });
+  return input;
+}
+
+function renderSheet(ctx) {
+  const { state, ui, rerender, today } = ctx;
+  const years = availableYears(state, Number(today.slice(0, 4)));
+  if (!ui.sheet.year) ui.sheet.year = years[0];
+  const year = ui.sheet.year;
+  const months = monthsOfYear(year);
+  const nowKey = monthKey(today);
+
+  const categories = state.categories.filter((c) => !c.archived || usedInYear(state, year, (t) => t.categoryId === c.id));
+  const depAccounts = state.accounts.filter((a) => !a.archived || usedInYear(state, year, (t) => t.type === 'deposit' && t.accountId === a.id));
+  const spendAccounts = state.accounts.filter((a) => !a.archived || usedInYear(state, year, (t) => t.type === 'spend' && t.accountId === a.id));
+
+  const groups = [
+    { title: 'Przychody', cls: 'grp-income', cols: [
+      ...PEOPLE.map((p) => ({ label: p, kind: 'income', target: p })),
+      { label: 'Wspólnie', calc: (m) => m.income, cls: 'calc' }] },
+    { title: 'Wydatki stałe', cls: 'grp-fixed', cols: categories.map((c) => ({ label: c.name, kind: 'expense', target: c.id })) },
+    { title: 'Wpłaty na konta wirtualne', cls: 'grp-deposit', cols: [
+      ...depAccounts.map((a) => ({ label: a.name, kind: 'deposit', target: a.id, color: a.color })),
+      { label: 'Do rozdysponowania', calc: (m) => m.toDistribute, cls: 'calc calc--key', id: 'to-distribute' }] },
+    { title: 'Wydatki z kont wirtualnych', cls: 'grp-spend', cols: spendAccounts.map((a) => ({ label: a.name, kind: 'spend', target: a.id, color: a.color })) },
+    { title: 'Razem', cls: 'grp-total', cols: [{ label: 'Wydatki', calc: (m) => m.outflow, cls: 'calc' }] },
+  ].filter((g) => g.cols.length);
+  const cols = groups.flatMap((g) => g.cols.map((c) => ({ ...c, group: g.cls })));
+  const stats = months.map((k) => monthStats(state, k));
+
+  const head = h('thead', {},
+    h('tr', {}, h('th', { scope: 'col', rowspan: 2, class: 'sheet__corner' }, 'Miesiąc'),
+      groups.map((g) => h('th', { scope: 'colgroup', colspan: g.cols.length, class: `sheet__group ${g.cls}` }, g.title))),
+    h('tr', {}, cols.map((c) => h('th', { scope: 'col', class: `sheet__col ${c.group}${c.cls ? ` ${c.cls}` : ''}` },
+      c.color ? h('span', { class: 'acc-card__dot', style: `background:${c.color};color:${c.color}`, 'aria-hidden': 'true' }) : null, c.label))));
+
+  const body = h('tbody', {}, months.map((k, i) => h('tr', { class: k === nowKey ? 'is-current' : '' },
+    h('th', { scope: 'row' }, MONTH_NAMES[i]),
+    cols.map((c) => {
+      if (c.calc) {
+        const v = c.calc(stats[i]);
+        return h('td', { class: `num ${c.cls}${v < 0 ? ' is-neg' : ''}`, id: c.id && k === nowKey ? 'to-distribute-now' : null, 'data-cents': v }, v ? formatMoney(v) : '—');
+      }
+      return h('td', { class: c.group }, cellInput(state, { month: k, kind: c.kind, target: c.target, label: c.label, today }));
+    }))));
+
+  const sum = (c) => (c.calc ? stats.reduce((s, m) => s + c.calc(m), 0) : months.reduce((s, k) => s + cellValue(state, k, c.kind, c.target), 0));
+  const foot = h('tfoot', {}, h('tr', {}, h('th', { scope: 'row' }, 'Suma'), cols.map((c) => { const v = sum(c); return h('td', { class: `num${v < 0 ? ' is-neg' : ''}` }, formatMoney(v)); })));
+
+  return h('div', { class: 'stack' },
+    h('div', { class: 'filters' }, h('label', { for: 'sheet-year' }, 'Rok'),
+      select(years.map((y) => [String(y), String(y)]), String(year), { id: 'sheet-year', onchange: (e) => { ui.sheet.year = Number(e.target.value); rerender(); } })),
+    h('section', { class: 'card' },
+      h('h2', { class: 'card__title' }, `Arkusz ${year}`),
+      h('p', { class: 'muted' }, 'Wpisz kwotę w komórce i naciśnij Enter lub Tab – zapisuje się od razu. Puste pole = 0. „Do rozdysponowania” = przychody wspólne − wydatki stałe − wpłaty na konta. Komórki z kilkoma wpisami (z datami i opisami) zmienia się w zakładce „Wpisy”.'),
+      h('div', { class: 'table-wrap sheet-wrap', id: 'sheet-wrap' }, h('table', { class: 'table sheet', id: 'sheet' }, head, body, foot))));
+}
+
+return { renderSheet };
 })();
 
 // ---- views/accounts.js ----
@@ -2089,7 +2341,7 @@ function renderStats(ctx) {
 
   const expenseItems = [
     ...[...totals.byCategory].map(([id, v]) => ({ label: state.categories.find((c) => c.id === id)?.name ?? '?', value: v, color: C.category })),
-    ...[...totals.spendByAccount].map(([id, v]) => { const a = state.accounts.find((x) => x.id === id); return { label: `${a?.name ?? '?'} (konto)`, value: v, color: a?.color ?? C.category }; }),
+    ...[...totals.spendByAccount].map(([id, v]) => { const a = state.accounts.find((x) => x.id === id); return { label: a?.name ?? '?', value: v, color: a?.color ?? C.category }; }),
   ];
   const depositItems = [...totals.depositsByAccount].map(([id, v]) => { const a = state.accounts.find((x) => x.id === id); return { label: a?.name ?? '?', value: v, color: a?.color ?? C.category }; });
 
@@ -2099,7 +2351,8 @@ function renderStats(ctx) {
     section(`Rok ${year} w liczbach`,
       h('div', { class: 'kpi-grid' },
         kpi('Przychody', totals.income, { hint: `Adam ${formatMoney(totals.incomeAdam)} · Ada ${formatMoney(totals.incomeAda)}` }),
-        kpi('Wydatki', totals.outflow, { hint: `śr. ${formatMoney(Math.round(totals.outflow / activeMonths))} / mies.` }),
+        kpi('Wydatki z budżetu', totals.outflow, { id: 'stats-outflow', hint: `wpłaty na konta + stałe · śr. ${formatMoney(Math.round(totals.outflow / activeMonths))} / mies.` }),
+        kpi('Faktycznie wydane', totals.spending, { id: 'stats-spending', hint: 'stałe + zakupy z kont wirtualnych' }),
         kpi('Zostało', totals.left),
         kpi('Kredyty ogółem', totals.loans, { hint: 'suma rat z kategorii oznaczonych jako kredyt' }),
         kpi('Wpłaty na konta wirtualne', totals.deposits),
@@ -2108,11 +2361,32 @@ function renderStats(ctx) {
       section(null, barChart({ title: 'Przychody i wydatki w miesiącach', labels, series: [
         { name: 'Przychody', color: C.income, values: months.map((m) => m.income) },
         { name: 'Wydatki', color: C.outflow, values: months.map((m) => m.outflow) }], fmt: formatMoney })),
-      section(null, barChart({ title: 'Zostało w miesiącu', labels, series: [{ name: 'Zostało', color: C.left, values: months.map((m) => m.left) }], fmt: formatMoney })),
-      section(null, hBarChart({ title: 'Na co idą pieniądze (wydatki stałe i z kont)', items: expenseItems, fmt: formatMoney })),
+      section(null, barChart({ title: 'Zostało do rozdysponowania w miesiącu', labels, series: [{ name: 'Zostało', color: C.left, values: months.map((m) => m.left) }], fmt: formatMoney })),
+      section(null, barChart({ title: 'Faktycznie wydane w miesiącach', labels, series: [
+        { name: 'Wydatki stałe', color: C.category, values: months.map((m) => m.fixed) },
+        { name: 'Z kont wirtualnych', color: C.outflow, values: months.map((m) => m.accountSpend) }], fmt: formatMoney })),
+      section(null, hBarChart({ title: 'Na co faktycznie idą pieniądze (stałe + zakupy z kont)', items: expenseItems, fmt: formatMoney })),
       section(null, hBarChart({ title: 'Wpłaty na konta wirtualne', items: depositItems, fmt: formatMoney })),
       section(null, lineChart({ title: 'Salda kont wirtualnych na koniec miesiąca', labels, series: accountSeries, fmt: formatMoney })),
-      section(null, lineChart({ title: 'Oszczędności i wszystkie pieniądze (miesiące z wpisanymi saldami)', labels, series: posSeries, fmt: formatMoney }))));
+      section(null, lineChart({ title: 'Oszczędności i wszystkie pieniądze (miesiące z wpisanymi saldami)', labels, series: posSeries, fmt: formatMoney }))),
+    section('Ile wydajemy na poszczególne rzeczy – miesiąc po miesiącu', spendingTable(state, months, totals)));
+}
+
+/** Rows: each fixed category and each virtual account (purchases paid from it); columns: months. */
+function spendingTable(state, months, totals) {
+  const rows = [
+    ...state.accounts.filter((a) => totals.spendByAccount.get(a.id)).map((a) => ({ label: a.name, color: a.color, values: months.map((m) => m.spendByAccount.get(a.id) || 0), total: totals.spendByAccount.get(a.id) })),
+    ...state.categories.filter((c) => totals.byCategory.get(c.id)).map((c) => ({ label: c.name, values: months.map((m) => m.byCategory.get(c.id) || 0), total: totals.byCategory.get(c.id) })),
+  ].sort((a, b) => b.total - a.total);
+  if (!rows.length) return h('p', { class: 'muted' }, 'Brak wydatków w tym roku.');
+  const active = months.filter((m) => m.income > 0 || m.outflow > 0 || m.spending > 0).length || 1;
+  return h('div', { class: 'table-wrap' }, h('table', { class: 'table table--compact', id: 'spending-table' },
+    h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Na co'), MONTH_SHORT.map((m) => h('th', { scope: 'col', class: 'num' }, m)), h('th', { scope: 'col', class: 'num' }, 'Razem'), h('th', { scope: 'col', class: 'num' }, 'Śr./mies.'))),
+    h('tbody', {}, rows.map((r) => h('tr', {},
+      h('th', { scope: 'row' }, r.color ? h('span', { class: 'acc-card__dot', style: `background:${r.color};color:${r.color};width:8px;height:8px;margin-right:6px`, 'aria-hidden': 'true' }) : null, r.label),
+      r.values.map((v) => h('td', { class: 'num' }, v ? formatMoney(v) : '—')),
+      h('td', { class: 'num', 'data-thing': r.label, 'data-cents': r.total }, h('strong', {}, formatMoney(r.total))),
+      h('td', { class: 'num' }, formatMoney(Math.round(r.total / active))))))));
 }
 
 return { renderStats };
@@ -2150,6 +2424,7 @@ function yearSummary(state, year, today = todayISO()) {
     months: n,
     avgIncome: Math.round(totals.income / n),
     avgOutflow: Math.round(totals.outflow / n),
+    avgSpending: Math.round(totals.spending / n),
     savingsRate,
   };
 
@@ -2172,6 +2447,15 @@ function yearSummary(state, year, today = todayISO()) {
   if (topExpenses.length) {
     const top3 = topExpenses.slice(0, 3).map((x) => `${x.name} (${formatMoney(x.value)}, ${formatPercent(x.share)})`).join(', ');
     add('info', `Najwięcej pieniędzy poszło na: ${top3}.`);
+  }
+
+  // 2b. Spending per virtual account (what we really spend on the car, health, dates…)
+  const perAccount = state.accounts
+    .map((a) => ({ name: a.name, value: totals.spendByAccount.get(a.id) || 0 }))
+    .filter((x) => x.value > 0)
+    .sort((a, b) => b.value - a.value);
+  if (perAccount.length) {
+    add('info', `Zakupy z kont wirtualnych: ${perAccount.map((x) => `${x.name} ${formatMoney(x.value)} (śr. ${formatMoney(Math.round(x.value / n))}/mies.)`).join(', ')}.`);
   }
 
   // 3. Loans
@@ -2296,7 +2580,8 @@ function renderSummary(ctx) {
     section(`Podsumowanie roku ${r.year}${r.isComplete ? '' : ' (wstępne)'}`,
       r.kpis ? h('div', { class: 'kpi-grid' },
         kpi('Przychody', r.totals.income),
-        kpi('Wydatki', r.totals.outflow),
+        kpi('Wydatki z budżetu', r.totals.outflow, { hint: 'wpłaty na konta + stałe' }),
+        kpi('Faktycznie wydane', r.totals.spending, { hint: 'stałe + zakupy z kont wirtualnych' }),
         kpi('Zostało', r.totals.left, { hint: r.kpis.savingsRate !== null ? `${formatPercent(r.kpis.savingsRate)} przychodów` : null }),
         kpi('Średni przychód / mies.', r.kpis.avgIncome, { hint: `z ${r.kpis.months} mies. z wpisami` }),
         kpi('Średnie wydatki / mies.', r.kpis.avgOutflow),
@@ -2333,7 +2618,7 @@ return { renderSummary };
 __modules['views/data.js'] = (() => {
 const { h, confirmDialog, toast } = __modules['ui/dom.js'];
 const { createDefaultState } = __modules['core/model.js'];
-const { update, replaceState, getFileHandle, saveStatus } = __modules['store.js'];
+const { replaceState, getFileHandle, saveStatus } = __modules['store.js'];
 const { supportsFileAccess, downloadBackup, parseFileText } = __modules['storage.js'];
 const { section } = __modules['views/common.js'];
 const { refreshRates } = __modules['rates.js'];
@@ -2373,11 +2658,6 @@ function renderData(ctx) {
       h('div', { class: 'form-actions' },
         h('button', { type: 'button', class: 'btn', onclick: () => downloadBackup(state) }, 'Pobierz kopię (JSON)'),
         h('label', { class: 'btn', for: 'import-file' }, 'Wczytaj kopię…'), importInput)),
-    section('Ustawienia obliczeń',
-      h('label', { class: 'check check--block' },
-        h('input', { type: 'checkbox', id: 'set-count-spend', checked: state.settings.countAccountSpendInMonthly, onchange: (e) => update((s) => { s.settings.countAccountSpendInMonthly = e.target.checked; }) }),
-        h('span', {}, h('strong', {}, 'Wliczaj wydatki z kont wirtualnych do „Wydatków” miesiąca'),
-          h('br'), h('span', { class: 'muted' }, 'Domyślnie wyłączone: pieniądze trafiają do wydatków miesiąca w chwili wpłaty na konto wirtualne, a późniejsza płatność z tego konta (np. naprawa auta) tylko zmniejsza jego saldo. Włącz, jeśli chcesz liczyć jak w arkuszu – wtedy ta sama kwota może być policzona dwa razy.')))),
     section('Strefa niebezpieczna',
       h('button', { type: 'button', class: 'btn btn--danger', onclick: async () => {
         if (!(await confirmDialog('Usunąć WSZYSTKIE dane (wpisy, salda, konta) i zacząć od zera? Najpierw zrób kopię zapasową.', 'Usuń wszystko'))) return;
@@ -2400,6 +2680,7 @@ const { loadLocal, restoreHandle, requestHandlePermission, readFromHandle, write
 const { refreshRates } = __modules['rates.js'];
 const { renderDashboard } = __modules['views/dashboard.js'];
 const { renderEntries } = __modules['views/entries.js'];
+const { renderSheet } = __modules['views/sheet.js'];
 const { renderAccounts } = __modules['views/accounts.js'];
 const { renderBalances } = __modules['views/balances.js'];
 const { renderStats } = __modules['views/stats.js'];
@@ -2407,6 +2688,7 @@ const { renderSummary } = __modules['views/summary.js'];
 const { renderData } = __modules['views/data.js'];
 const TABS = [
   ['dashboard', 'Pulpit', renderDashboard],
+  ['sheet', 'Arkusz', renderSheet],
   ['entries', 'Wpisy', renderEntries],
   ['balances', 'Salda i waluty', renderBalances],
   ['accounts', 'Konta i kategorie', renderAccounts],
@@ -2420,6 +2702,7 @@ const ui = {
   entries: { month: null, type: 'all', target: 'all', editingId: null },
   balances: { month: null, year: null, base: null },
   stats: { year: null },
+  sheet: { year: null },
   summary: { year: null },
   reconnect: null, // remembered file handle waiting for permission
 };
@@ -2512,6 +2795,7 @@ function render() {
   const root = document.getElementById('app');
   const scrollY = window.scrollY;
   const active = document.activeElement?.id;
+  const sheetScroll = document.getElementById('sheet-wrap')?.scrollLeft || 0;
   const state = getState();
   const today = todayISO();
   const view = TABS.find(([id]) => id === ui.tab)[2];
@@ -2533,6 +2817,8 @@ function render() {
     h('footer', { class: 'footer container' }, 'Dane zostają na tym komputerze. Kursy walut: NBP (tabela A).'));
   if (active && document.getElementById(active)) document.getElementById(active).focus({ preventScroll: true });
   window.scrollTo(0, scrollY);
+  const sheet = document.getElementById('sheet-wrap');
+  if (sheet) sheet.scrollLeft = sheetScroll;
 }
 
 async function start() {

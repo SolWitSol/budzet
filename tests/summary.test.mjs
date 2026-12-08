@@ -44,6 +44,7 @@ test('complete year: totals, records, negatives, loans, accounts, trend', () => 
   assert.match(t, /Przychody: Adam/);
   assert.match(t, /Wydatki wyraźnie powyżej średniej .* Listopad/);
   assert.equal(r.topExpenses[0].name, 'Rata Adam');
+  assert.match(t, /Zakupy z kont wirtualnych: Auto 9 000,00 zł \(śr. 750,00 zł\/mies.\)/);
   assert.doesNotMatch(t, /podsumowanie wstępne/);
 });
 

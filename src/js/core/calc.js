@@ -62,10 +62,14 @@ export function monthStats(state, key) {
         break; // transfers move money between accounts, they are not spending
     }
   }
-  // Deposits to virtual accounts leave the monthly budget. Spending from those accounts is paid
-  // from money already set aside, so it is only counted when the user explicitly asks for it.
-  stats.outflow = stats.deposits + stats.fixed + (state.settings.countAccountSpendInMonthly ? stats.accountSpend : 0);
+  // Two views that must never be added together (that would count the same złoty twice):
+  // outflow  = money leaving the monthly budget: deposits to virtual accounts + fixed expenses;
+  // spending = money actually spent on things: fixed expenses + purchases paid from virtual accounts.
+  stats.outflow = stats.deposits + stats.fixed;
+  stats.spending = stats.fixed + stats.accountSpend;
   stats.left = stats.income - stats.outflow;
+  // Deposits to virtual accounts may only come from the shared income, after fixed expenses.
+  stats.toDistribute = stats.income - stats.fixed - stats.deposits;
   return stats;
 }
 
@@ -132,7 +136,7 @@ export function position(state, { month, uptoDate = null, useSnapshotRates = fal
 export function yearStats(state, year) {
   const months = monthsOfYear(year).map((k) => monthStats(state, k));
   const totals = {
-    income: 0, incomeAdam: 0, incomeAda: 0, deposits: 0, fixed: 0, loans: 0, accountSpend: 0, outflow: 0, left: 0,
+    income: 0, incomeAdam: 0, incomeAda: 0, deposits: 0, fixed: 0, loans: 0, accountSpend: 0, outflow: 0, spending: 0, left: 0,
     byCategory: new Map(), depositsByAccount: new Map(), spendByAccount: new Map(),
   };
   for (const m of months) {
@@ -144,6 +148,7 @@ export function yearStats(state, year) {
     totals.loans += m.loans;
     totals.accountSpend += m.accountSpend;
     totals.outflow += m.outflow;
+    totals.spending += m.spending;
     totals.left += m.left;
     for (const [k, v] of m.byCategory) inc(totals.byCategory, k, v);
     for (const [k, v] of m.depositsByAccount) inc(totals.depositsByAccount, k, v);
