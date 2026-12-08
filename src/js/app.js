@@ -136,7 +136,7 @@ function render() {
   }
   clear(root).append(
     renderHeader(),
-    h('main', { id: 'main', class: 'container', tabindex: '-1' },
+    h('main', { id: 'main', class: `container${ui.tab === 'sheet' ? ' container--wide' : ''}`, tabindex: '-1' },
       ui.reconnect ? h('div', { class: 'banner banner--info' }, h('span', {}, `Kliknij, aby ponownie połączyć plik danych „${ui.reconnect.name}”.`), h('button', { type: 'button', class: 'btn btn--small btn--primary', id: 'reconnect-btn', onclick: actions.reconnect }, 'Połącz plik')) : null,
       !getFileHandle() && !ui.reconnect && supportsFileAccess() && state.transactions.length === 0 && ui.tab === 'dashboard'
         ? h('div', { class: 'banner banner--info' }, h('span', {}, 'Witaj! Wybierz plik, w którym będą zapisywane dane (albo zostaw zapis w przeglądarce).'), h('button', { type: 'button', class: 'btn btn--small btn--primary', onclick: actions.createFile }, 'Utwórz plik danych'), h('button', { type: 'button', class: 'btn btn--small', onclick: actions.openFile }, 'Otwórz istniejący'))

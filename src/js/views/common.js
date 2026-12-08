@@ -10,9 +10,19 @@ export function section(title, ...children) {
   return h('section', { class: 'card' }, title ? h('h2', { class: 'card__title' }, title) : null, ...children);
 }
 
-export function kpi(label, cents, { hint, tone, big = false, id } = {}) {
+// Meaning color of a KPI, so income/expenses/savings look the same on every screen.
+const KPI_KINDS = [
+  [/do rozdysponowania|zostało/i, 'free'],
+  [/przych|wspólnie/i, 'income'],
+  [/wpłaty na konta/i, 'deposit'],
+  [/wydane z kont|faktycznie/i, 'spend'],
+  [/wydatki|kredyty/i, 'fixed'],
+];
+
+export function kpi(label, cents, { hint, tone, big = false, id, kind } = {}) {
   const toneClass = tone || (cents < 0 ? 'neg' : '');
-  return h('div', { class: `kpi${big ? ' kpi--big' : ''}`, id },
+  const k = kind || KPI_KINDS.find(([re]) => re.test(label))?.[1] || 'balance';
+  return h('div', { class: `kpi kpi--${k}${big ? ' kpi--big' : ''}`, id },
     h('span', { class: 'kpi__label' }, label),
     h('span', { class: `kpi__value ${toneClass ? `is-${toneClass}` : ''}`, 'data-cents': cents }, formatMoney(cents)),
     hint ? h('span', { class: 'kpi__hint' }, hint) : null);

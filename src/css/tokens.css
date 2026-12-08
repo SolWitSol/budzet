@@ -4,19 +4,20 @@
   --c-bg: #070b1d;
   --c-bg-glow-1: rgb(34 211 238 / 0.10);
   --c-bg-glow-2: rgb(168 85 247 / 0.12);
-  --c-surface: #0f1631;
-  --c-surface-2: #151e42;
-  --c-surface-3: #1c2753;
+  --c-surface: #111a38;
+  --c-surface-2: #172248;
+  --c-surface-3: #1e2b5a;
+  --c-field: #0a1029;
   --c-topbar: rgb(7 11 29 / 0.82);
-  --c-border: #243063;
-  --c-border-strong: #33427f;
+  --c-border: #2a376f;
+  --c-border-strong: #43549a;
 
   /* text */
-  --c-text: #e9edff;
-  --c-muted: #9ba6d3;
+  --c-text: #f1f4ff;
+  --c-muted: #bcc5ea;
   --c-on-accent: #06101f;
   --c-on-danger: #0b0f1f;
-  --c-placeholder: #7883b5;
+  --c-placeholder: #8892c4;
   --c-border-hover: #4b5bb0;
 
   /* neon accents */
@@ -28,9 +29,17 @@
   --c-focus: #67e8f9;
   --grad-accent: linear-gradient(135deg, #22d3ee 0%, #818cf8 50%, #c084fc 100%);
   --grad-text: linear-gradient(90deg, #67e8f9 0%, #a5b4fc 45%, #f0abfc 100%);
-  --glow-primary: 0 0 0 1px rgb(34 211 238 / 0.45), 0 0 18px rgb(34 211 238 / 0.35);
-  --glow-soft: 0 0 0 1px rgb(129 140 248 / 0.18), 0 10px 40px rgb(0 0 0 / 0.45);
-  --glow-text: 0 0 24px rgb(103 232 249 / 0.35);
+  --glow-primary: 0 0 0 1px rgb(34 211 238 / 0.5), 0 0 10px rgb(34 211 238 / 0.22);
+  --glow-soft: 0 8px 28px rgb(0 0 0 / 0.4);
+  --glow-text: 0 0 18px rgb(103 232 249 / 0.2);
+
+  /* meaning colors – the same everywhere (cards, quick entry, sheet, charts) */
+  --k-income: #38bdf8;     /* przychody */
+  --k-fixed: #f472b6;      /* wydatki stałe */
+  --k-deposit: #a78bfa;    /* wpłaty na konta wirtualne */
+  --k-spend: #fb923c;      /* wydatki z kont wirtualnych */
+  --k-free: #22d3ee;       /* do rozdysponowania / zostało */
+  --k-balance: #e2e8f0;    /* salda i gotówka */
 
   /* status – readable on dark navy */
   --c-good: #4ade80;
@@ -48,7 +57,7 @@
 
   /* charts */
   --c-chart-grid: #1f2a57;
-  --c-chart-axis: #8f9ac8;
+  --c-chart-axis: #aeb8e0;
   --c-tip-bg: #1c2753;
 
   /* overlays */
@@ -57,10 +66,10 @@
 
   /* typography */
   --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --fs-xs: 0.8125rem;
-  --fs-sm: 0.875rem;
-  --fs-md: 1rem;
-  --fs-lg: 1.25rem;
+  --fs-xs: 0.875rem;
+  --fs-sm: 0.9375rem;
+  --fs-md: 1.0625rem;
+  --fs-lg: 1.375rem;
   --fs-xl: 1.5rem;
   --fs-hero: clamp(2.25rem, 7vw, 3.5rem);
   --fw-medium: 500;

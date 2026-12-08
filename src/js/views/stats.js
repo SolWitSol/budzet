@@ -5,7 +5,8 @@ import { yearStats, accountBalances, position, availableYears } from '../core/ca
 import { barChart, lineChart, hBarChart } from '../ui/charts.js';
 import { section, kpi } from './common.js';
 
-const C = { income: '#22d3ee', outflow: '#f472b6', left: '#a78bfa', savings: '#f472b6', total: '#22d3ee', category: '#818cf8' };
+// Same meaning colors as the --k-* tokens in tokens.css.
+const C = { income: '#38bdf8', outflow: '#f472b6', left: '#22d3ee', savings: '#a78bfa', total: '#e2e8f0', category: '#f472b6', spend: '#fb923c' };
 
 export function renderStats(ctx) {
   const { state, ui, rerender, today } = ctx;
@@ -54,7 +55,7 @@ export function renderStats(ctx) {
       section(null, barChart({ title: 'Zostało do rozdysponowania w miesiącu', labels, series: [{ name: 'Zostało', color: C.left, values: months.map((m) => m.left) }], fmt: formatMoney })),
       section(null, barChart({ title: 'Faktycznie wydane w miesiącach', labels, series: [
         { name: 'Wydatki stałe', color: C.category, values: months.map((m) => m.fixed) },
-        { name: 'Z kont wirtualnych', color: C.outflow, values: months.map((m) => m.accountSpend) }], fmt: formatMoney })),
+        { name: 'Z kont wirtualnych', color: C.spend, values: months.map((m) => m.accountSpend) }], fmt: formatMoney })),
       section(null, hBarChart({ title: 'Na co faktycznie idą pieniądze (stałe + zakupy z kont)', items: expenseItems, fmt: formatMoney })),
       section(null, hBarChart({ title: 'Wpłaty na konta wirtualne', items: depositItems, fmt: formatMoney })),
       section(null, lineChart({ title: 'Salda kont wirtualnych na koniec miesiąca', labels, series: accountSeries, fmt: formatMoney })),
