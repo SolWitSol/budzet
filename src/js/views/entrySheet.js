@@ -7,6 +7,7 @@ import { makeRecurring } from '../core/recurring.js';
 import { keypadPress, displayAmount, keypadCents } from '../core/keypad.js';
 import { update, getState } from '../store.js';
 import { getPref } from '../prefs.js';
+import { setPaid } from '../core/subs.js';
 
 // Bottom sheet for one entry: tap a tile → type the amount on a big keypad → Zapisz.
 
@@ -66,7 +67,7 @@ export function openEntrySheet({ kind, target }) {
   const parent = kind === 'spend' ? state.accounts.find((a) => a.id === target) : kind === 'expense' ? state.categories.find((c) => c.id === target) : null;
   const subs = parent?.subs || [];
   const needsNote = kind === 'expense' && parent?.special === 'outside';
-  const v = { amount: '', date: todayISO(), note: '', subId: parent?.defaultSub || '', repeat: false, showDate: false, showNote: false };
+  const v = { amount: '', date: todayISO(), note: '', paid: false, subId: parent?.defaultSub || '', repeat: false, showDate: false, showNote: false };
   const info = describe(state, kind, target, () => (isValidDate(v.date) ? v.date : todayISO()));
 
   openDialog({
@@ -86,12 +87,22 @@ export function openEntrySheet({ kind, target }) {
       const noteBtn = h('button', { type: 'button', class: 'chipbtn', id: 'sheet-note-btn', hidden: needsNote, onclick: () => { noteBox.hidden = !noteBox.hidden; if (!noteBox.hidden) noteInput.focus(); } }, '＋ Opis');
       const repeat = h('input', { type: 'checkbox', id: 'sheet-repeat', onchange: (e) => { v.repeat = e.target.checked; } });
 
+      // "Zapłacone?" is asked right away, only for tracked fixed expenses; the default is No (a calm, unpaid state).
+      const tracked = kind === 'expense' && parent && !parent.special && parent.track !== false;
+      const paidRow = tracked ? h('div', { class: 'paidask', id: 'sheet-paid', role: 'group', 'aria-label': 'Czy zapłacone?' }) : null;
+      const drawPaid = () => paidRow?.replaceChildren(
+        h('span', { class: 'paidask__label' }, 'Zapłacone?'),
+        ...[[false, 'Nie'], [true, 'Tak']].map(([val, label]) => h('button', { type: 'button', class: 'subchip', id: `sheet-paid-${val ? 'yes' : 'no'}`, 'aria-pressed': v.paid === val ? 'true' : 'false', onclick: () => { v.paid = val; drawPaid(); } }, label)));
+      drawPaid();
+      const canMarkPaid = () => tracked && (!subs.length || Boolean(v.subId));
+
       const subRow = subs.length ? h('div', { class: 'subchips', role: 'group', 'aria-label': 'Podkategoria', id: 'sheet-subs' }) : null;
       const drawSubs = () => subRow?.replaceChildren(...subs.map((x) => h('button', {
         type: 'button', class: 'subchip', 'data-sub': x.id, 'aria-pressed': v.subId === x.id ? 'true' : 'false',
-        onclick: () => { v.subId = v.subId === x.id ? '' : x.id; drawSubs(); },
+        onclick: () => { v.subId = v.subId === x.id ? '' : x.id; drawSubs(); if (paidRow) paidRow.hidden = !canMarkPaid(); },
       }, x.name)));
       drawSubs();
+      if (paidRow) paidRow.hidden = !canMarkPaid();
 
       function refresh() {
         const cents = keypadCents(v.amount);
@@ -112,7 +123,7 @@ export function openEntrySheet({ kind, target }) {
         h('div', { class: 'sheet__head' },
           h('span', { class: 'sheet__dot', 'aria-hidden': 'true' }),
           h('div', { class: 'sheet__titles' }, h('strong', { class: 'sheet__title' }, info.title), infoEl)),
-        subRow,
+        subRow, paidRow,
         amountEl, warnEl,
         h('div', { class: 'keypad', role: 'group', 'aria-label': 'Klawiatura kwoty' },
           KEYS.map((k) => h('button', { type: 'button', class: `key${k === 'back' ? ' key--back' : ''}`, 'data-key': k, 'aria-label': k === 'back' ? 'Usuń cyfrę' : k === ',' ? 'Przecinek' : k, onclick: () => press(k) }, KEY_LABEL[k] || k))),
@@ -133,10 +144,13 @@ export function openEntrySheet({ kind, target }) {
         });
         const problem = entryProblem(tx, getState());
         if (problem) { errEl.textContent = problem; if (needsNote) noteInput.focus(); return; }
+        const markPaid = canMarkPaid() && v.paid;
+        const paidMonth = monthKey(v.date);
         const recurringId = v.repeat ? newId('rec') : null;
         const warning = info.after(cents);
         update((s) => {
           s.transactions.push(tx);
+          if (markPaid) setPaid(s, paidMonth, target, v.subId || '', true);
           if (recurringId) s.recurring.push(makeRecurring(tx, recurringId));
         });
         close();
@@ -145,6 +159,7 @@ export function openEntrySheet({ kind, target }) {
           label: 'Cofnij',
           onclick: () => update((s) => {
             s.transactions = s.transactions.filter((t) => t.id !== tx.id);
+            if (markPaid) setPaid(s, paidMonth, target, v.subId || '', false);
             if (recurringId) s.recurring = s.recurring.filter((r) => r.id !== recurringId);
           }),
         });

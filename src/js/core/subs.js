@@ -1,4 +1,5 @@
 import { newId, sortByOrder } from './model.js';
+import { monthStats } from './calc.js';
 
 // Sub-categories, ordering and "paid" marks of fixed expenses. All functions mutate the given state (call inside update()).
 
@@ -110,4 +111,12 @@ export function paidSummary(state, month, categoryId) {
 
 export function unpaidCount(state, month) {
   return paidItems(state).filter((x) => !isPaid(state, month, x.categoryId, x.subId)).length;
+}
+
+/** "Do zapłaty": unpaid items of the month that already have an amount (entered by hand or added by a recurring entry). */
+export function dueItems(state, month) {
+  const bySub = monthStats(state, month).bySub;
+  return paidItems(state)
+    .map((it) => ({ ...it, amount: bySub.get(`${it.categoryId}/${it.subId}`) || 0 }))
+    .filter((it) => it.amount > 0 && !isPaid(state, month, it.categoryId, it.subId));
 }

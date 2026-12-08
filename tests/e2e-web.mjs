@@ -177,7 +177,6 @@ await step('Podkategorie, „zapłacone” i własna kolejność synchronizują 
   // phone A: mark Czynsz as paid, add a sub-category to Zdrowie, move Auto up
   await A.page.evaluate(() => { location.hash = 'fixed'; });
   await A.page.click('.paid-row[data-item="cat_media/sub_rent"]');
-  await A.page.locator('dialog').getByRole('button', { name: 'Zapłacone' }).click();
   await waitStatus(A.page, /Zsynchronizowano/);
   await A.page.evaluate(() => { location.hash = 'manage'; });
   await A.page.fill('[data-subs="acc_health"] [data-sub-new]', 'Dentysta');

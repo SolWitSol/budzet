@@ -3,7 +3,7 @@ import { formatMoney, formatShort } from '../core/money.js';
 import { monthKey, monthLabel, formatDate } from '../core/dates.js';
 import { PEOPLE, SPECIAL_TARGETS, accountUsage } from '../core/model.js';
 import { position, monthStats, accountBalances, accountFill, limitStatus, accountStatus, recentEntries } from '../core/calc.js';
-import { paidSummary, unpaidCount } from '../core/subs.js';
+import { paidSummary, dueItems, setPaid } from '../core/subs.js';
 import { reminderDue } from '../core/reminder.js';
 import { update, getFileHandle } from '../store.js';
 import { supportsFileAccess } from '../storage.js';
@@ -11,7 +11,7 @@ import { getPref, setPref } from '../prefs.js';
 import { cloud, cloudActions, cloudEnabled } from '../cloud/cloud.js';
 import { virtualAccounts, physicalAccounts, activeCategories, miniBar, paidDot } from './common.js';
 import { openEntrySheet } from './entrySheet.js';
-import { newAccountDialog, newCategoryDialog, editEntryDialog } from './itemDialogs.js';
+import { editEntryDialog } from './itemDialogs.js';
 import { describeTarget } from './entries.js';
 
 // Start screen: the first thing you see is "add an expense" – tiles of accounts and categories, each in its own color.
@@ -26,8 +26,6 @@ function tile({ kind, target, name, color, sub, subTone = '', bar = null, id, pa
     h('span', { class: 'tile__sub' }, sub),
     bar);
 }
-
-const addTile = (label, id, onclick) => h('button', { type: 'button', class: 'tile tile--add', id, onclick }, h('span', { class: 'tile__plus', 'aria-hidden': 'true' }, '＋'), h('span', { class: 'tile__name' }, label));
 
 function specialTiles(state, month) {
   const dep = monthStats(state, month).depositsByAccount;
@@ -121,6 +119,25 @@ function notice(ctx) {
   return null;
 }
 
+/** One calm line "Do zapłaty: N · suma ▾"; tap to expand the list, each item has a one-tap "Zapłacone". */
+function dueStrip(ctx) {
+  const { state, ui, today, rerender } = ctx;
+  const month = monthKey(today);
+  const items = dueItems(state, month);
+  if (!items.length) return null;
+  const sum = items.reduce((s, x) => s + x.amount, 0);
+  const open = ui.dueOpen === true;
+  return h('section', { class: `due${open ? ' is-open' : ''}`, id: 'due-strip', 'aria-label': 'Do zapłaty' },
+    h('button', { type: 'button', class: 'due__head', id: 'due-toggle', 'aria-expanded': open ? 'true' : 'false', onclick: () => { ui.dueOpen = !open; rerender(); } },
+      h('span', { class: 'due__dot', 'aria-hidden': 'true' }),
+      h('span', { class: 'due__text' }, `Do zapłaty: ${items.length} · `, h('strong', { 'data-cents': sum }, formatMoney(sum))),
+      h('span', { class: 'due__chev', 'aria-hidden': 'true' }, open ? '▴' : '▾')),
+    open ? h('ul', { class: 'due__list' }, items.map((it) => h('li', { class: 'due__row', 'data-item': `${it.categoryId}/${it.subId}` },
+      h('span', { class: 'due__name' }, it.label),
+      h('span', { class: 'due__amount' }, formatMoney(it.amount)),
+      h('button', { type: 'button', class: 'btn btn--small due__pay', 'aria-label': `Oznacz jako zapłacone: ${it.label}`, onclick: () => update((s) => setPaid(s, month, it.categoryId, it.subId, true)) }, 'Zapłacone')))) : null);
+}
+
 export function renderStart(ctx) {
   const { state, ui, today, go, rerender } = ctx;
   const month = monthKey(today);
@@ -132,18 +149,15 @@ export function renderStart(ctx) {
   if (type === 'spend') {
     groups.push(h('section', { class: 'tiles-group', 'aria-label': 'Z kont wirtualnych' },
       h('h2', { class: 'section-title' }, 'Z konta wirtualnego'),
-      h('div', { class: 'tiles' }, accountTiles(state, today, 'spend', virtualAccounts(state)), addTile('Nowe konto', 'add-account-tile', () => newAccountDialog()))));
+      h('div', { class: 'tiles' }, accountTiles(state, today, 'spend', virtualAccounts(state)))));
     if (physicalAccounts(state).length) {
       groups.push(h('section', { class: 'tiles-group', 'aria-label': 'Z kont fizycznych' },
         h('h2', { class: 'section-title' }, 'Z konta fizycznego'),
         h('div', { class: 'tiles' }, accountTiles(state, today, 'spend', physicalAccounts(state)))));
     }
-    const unpaid = unpaidCount(state, month);
     groups.push(h('section', { class: 'tiles-group', 'aria-label': 'Kategorie' },
-      h('h2', { class: 'section-title' }, 'Stałe wydatki',
-        h('button', { type: 'button', class: `section-title__flag ${unpaid ? 'is-unpaid' : 'is-paid'}`, id: 'unpaid-flag', onclick: () => go('fixed'), 'aria-label': unpaid ? `Niezapłacone stałe wydatki: ${unpaid}. Otwórz listę` : 'Wszystkie stałe wydatki zapłacone. Otwórz listę' },
-          paidDot(unpaid === 0), unpaid ? `niezapłacone: ${unpaid}` : 'wszystko zapłacone')),
-      h('div', { class: 'tiles' }, categoryTiles(state, month), addTile('Nowa kategoria', 'add-category-tile', () => newCategoryDialog()))));
+      h('h2', { class: 'section-title' }, 'Stałe wydatki'),
+      h('div', { class: 'tiles' }, categoryTiles(state, month))));
     const outside = state.categories.find((c) => c.special === 'outside' && !c.archived);
     if (outside) {
       groups.push(h('section', { class: 'tiles-group', 'aria-label': 'Poza budżetem' },
@@ -154,7 +168,7 @@ export function renderStart(ctx) {
     groups.push(h('section', { class: 'tiles-group', 'aria-label': 'Wpłata na konto' },
       h('h2', { class: 'section-title' }, 'Wpłata na konto wirtualne'),
       h('p', { class: `free-line${m.toDistribute < 0 ? ' is-neg' : ''}`, id: 'free-line' }, 'Do rozdysponowania: ', h('strong', { 'data-cents': m.toDistribute }, formatMoney(m.toDistribute))),
-      h('div', { class: 'tiles' }, accountTiles(state, today, 'deposit', virtualAccounts(state)), addTile('Nowe konto', 'add-account-tile', () => newAccountDialog()))));
+      h('div', { class: 'tiles' }, accountTiles(state, today, 'deposit', virtualAccounts(state)))));
     if (physicalAccounts(state).length) {
       groups.push(h('section', { class: 'tiles-group', 'aria-label': 'Wpłata na konto fizyczne' },
         h('h2', { class: 'section-title' }, 'Wpłata na konto fizyczne'),
@@ -170,6 +184,7 @@ export function renderStart(ctx) {
   }
 
   return h('div', { class: 'start' },
+    dueStrip(ctx),
     notice(ctx),
     h('button', { type: 'button', class: 'glance', id: 'glance', onclick: () => go('accounts'), 'aria-label': 'Przejdź do kont' },
       h('span', { class: 'glance__item' }, h('span', { class: 'glance__label' }, 'Razem do dyspozycji'), h('strong', { class: p.total < 0 ? 'is-neg' : '', 'data-cents': p.total, id: 'glance-total' }, formatShort(p.total))),

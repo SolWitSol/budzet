@@ -1847,84 +1847,20 @@ __modules['views/itemDialogs.js'] = (() => {
 const { h, openDialog, toast } = __modules['ui/dom.js'];
 const { parseAmount } = __modules['core/money.js'];
 const { todayISO } = __modules['core/dates.js'];
-const { LOCATIONS, DEFAULT_THRESHOLD, validateAccountInput, validateCategoryInput, validateTransaction, cleanTransaction, newId, nextColor } = __modules['core/model.js'];
+const { validateTransaction, cleanTransaction, newId } = __modules['core/model.js'];
 const { update, getState } = __modules['store.js'];
 const { getPref } = __modules['prefs.js'];
 const { deletionPlan, deleteAccount } = __modules['core/accounts.js'];
 const { formatMoney } = __modules['core/money.js'];
 const { isPhysical } = __modules['core/model.js'];
-const { colorPicker, chipGroup, activeAccounts } = __modules['views/common.js'];
+const { chipGroup, activeAccounts } = __modules['views/common.js'];
 const { entryForm } = __modules['views/entryForm.js'];
-// Small windows opened from the start screen and the account list: new account, new category, transfer, edit entry.
+// Small windows opened from the start screen and the account list: transfer, edit entry, delete account.
 
 const errorLine = () => h('p', { class: 'form-error', role: 'alert' });
 
 function field(label, input, id) {
   return h('div', { class: 'field' }, h('label', { for: id }, label), input);
-}
-
-function newAccountDialog({ onAdded = null } = {}) {
-  const state = getState();
-  openDialog({
-    title: 'Nowe konto wirtualne',
-    build: (close) => {
-      const err = errorLine();
-      const loc = { value: 'oko' };
-      const locGroup = () => chipGroup({ legend: 'Gdzie leżą pieniądze', id: 'na-loc', name: 'na-loc', value: loc.value, options: Object.entries(LOCATIONS), onchange: (v) => { loc.value = v; } });
-      const form = h('form', { class: 'dialog-form', id: 'new-account-dialog', novalidate: true },
-        field('Nazwa', h('input', { id: 'na-name', name: 'name', type: 'text', maxlength: 40, autocomplete: 'off', required: true }), 'na-name'),
-        locGroup(),
-        colorPicker({ value: nextColor(state), id: 'na-color' }),
-        err,
-        h('div', { class: 'form-actions' }, h('button', { type: 'submit', class: 'btn btn--primary', id: 'na-save' }, 'Dodaj konto'), h('button', { type: 'button', class: 'btn', onclick: close }, 'Anuluj')));
-      form.addEventListener('submit', (e) => {
-        e.preventDefault();
-        const data = new FormData(form);
-        const value = { name: String(data.get('name') || '').trim(), location: loc.value, opening: 0, threshold: DEFAULT_THRESHOLD, color: String(data.get('color')) };
-        const problem = validateAccountInput(value, getState());
-        if (problem) { err.textContent = problem; return; }
-        const id = newId('acc');
-        update((s) => { s.accounts.push({ id, archived: false, deleted: false, subs: [], defaultSub: null, ...value }); });
-        toast(`Dodano konto „${value.name}”.`, 'success');
-        close();
-        if (onAdded) onAdded(id);
-      });
-      setTimeout(() => form.querySelector('#na-name')?.focus(), 50);
-      return form;
-    },
-  });
-}
-
-function newCategoryDialog({ onAdded = null } = {}) {
-  const state = getState();
-  openDialog({
-    title: 'Nowa kategoria wydatków',
-    build: (close) => {
-      const err = errorLine();
-      const form = h('form', { class: 'dialog-form', id: 'new-category-dialog', novalidate: true },
-        field('Nazwa', h('input', { id: 'nc-name', name: 'name', type: 'text', maxlength: 40, autocomplete: 'off', required: true }), 'nc-name'),
-        field('Limit miesięczny (zł, opcjonalnie)', h('input', { id: 'nc-limit', name: 'limit', type: 'text', inputmode: 'decimal', autocomplete: 'off', placeholder: 'bez limitu' }), 'nc-limit'),
-        colorPicker({ value: nextColor(state), id: 'nc-color' }),
-        h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'loan' }), 'to jest kredyt (liczy się do „Kredyty ogółem”)'),
-        err,
-        h('div', { class: 'form-actions' }, h('button', { type: 'submit', class: 'btn btn--primary', id: 'nc-save' }, 'Dodaj kategorię'), h('button', { type: 'button', class: 'btn', onclick: close }, 'Anuluj')));
-      form.addEventListener('submit', (e) => {
-        e.preventDefault();
-        const data = new FormData(form);
-        const name = String(data.get('name') || '').trim();
-        const limit = parseAmount(data.get('limit'));
-        const problem = validateCategoryInput({ name }, getState()) || (limit.ok ? null : `Limit: ${limit.error}`);
-        if (problem) { err.textContent = problem; return; }
-        const id = newId('cat');
-        update((s) => { s.categories.push({ id, name, loan: data.get('loan') === 'on', archived: false, track: true, special: null, subs: [], defaultSub: null, color: String(data.get('color')), limit: limit.value || 0 }); });
-        toast(`Dodano kategorię „${name}”.`, 'success');
-        close();
-        if (onAdded) onAdded(id);
-      });
-      setTimeout(() => form.querySelector('#nc-name')?.focus(), 50);
-      return form;
-    },
-  });
 }
 
 /** Transfer between two virtual accounts, from a small window (no separate screen). */
@@ -2006,7 +1942,7 @@ function deleteAccountDialog(accountId) {
   });
 }
 
-return { newAccountDialog, newCategoryDialog, transferDialog, editEntryDialog, deleteAccountDialog };
+return { transferDialog, editEntryDialog, deleteAccountDialog };
 })();
 
 // ---- views/dashboard.js ----
@@ -2016,7 +1952,7 @@ const { formatMoney, formatRate } = __modules['core/money.js'];
 const { monthKey, monthLabel, formatDate } = __modules['core/dates.js'];
 const { position, monthStats, accountStatus, accountFill } = __modules['core/calc.js'];
 const { section, kpi, accountCard } = __modules['views/common.js'];
-const { transferDialog, newAccountDialog } = __modules['views/itemDialogs.js'];
+const { transferDialog } = __modules['views/itemDialogs.js'];
 const { SPECIAL_TARGETS, isPhysical } = __modules['core/model.js'];
 /** Breakdown of the current money position, shared by the dashboard and the balances view. */
 function positionBreakdown(p) {
@@ -2065,7 +2001,6 @@ function renderAccountsOverview(ctx) {
       h('div', { class: 'acc-grid', id: 'account-list' }, virtual.map(card)),
       h('div', { class: 'form-actions' },
         h('button', { type: 'button', class: 'btn btn--small', id: 'transfer-btn', onclick: () => transferDialog() }, '⇄ Przelew między kontami'),
-        h('button', { type: 'button', class: 'btn btn--small', id: 'new-account-btn', onclick: () => newAccountDialog() }, '＋ Nowe konto'),
         h('button', { type: 'button', class: 'btn btn--small', id: 'go-set-balances', onclick: () => go('manage') }, 'Ustaw salda · usuń konta'))),
     physical.length ? section('Konta fizyczne (osobne)',
       h('p', { class: 'muted' }, 'Prawdziwe, osobne konta – liczą się do „Razem do dyspozycji” osobno, nie są częścią OKO ani ING.'),
@@ -2090,6 +2025,7 @@ return { positionBreakdown, renderAccountsOverview };
 // ---- core/subs.js ----
 __modules['core/subs.js'] = (() => {
 const { newId, sortByOrder } = __modules['core/model.js'];
+const { monthStats } = __modules['core/calc.js'];
 // Sub-categories, ordering and "paid" marks of fixed expenses. All functions mutate the given state (call inside update()).
 
 const listOf = (state, kind) => (kind === 'account' ? state.accounts : state.categories);
@@ -2202,7 +2138,15 @@ function unpaidCount(state, month) {
   return paidItems(state).filter((x) => !isPaid(state, month, x.categoryId, x.subId)).length;
 }
 
-return { findParent, addSub, renameSub, removeSub, setDefaultSub, moveInList, moveItem, moveSub, paidKey, paidItems, isPaid, setPaid, paidSummary, unpaidCount };
+/** "Do zapłaty": unpaid items of the month that already have an amount (entered by hand or added by a recurring entry). */
+function dueItems(state, month) {
+  const bySub = monthStats(state, month).bySub;
+  return paidItems(state)
+    .map((it) => ({ ...it, amount: bySub.get(`${it.categoryId}/${it.subId}`) || 0 }))
+    .filter((it) => it.amount > 0 && !isPaid(state, month, it.categoryId, it.subId));
+}
+
+return { findParent, addSub, renameSub, removeSub, setDefaultSub, moveInList, moveItem, moveSub, paidKey, paidItems, isPaid, setPaid, paidSummary, unpaidCount, dueItems };
 })();
 
 // ---- core/reminder.js ----
@@ -2782,6 +2726,7 @@ const { makeRecurring } = __modules['core/recurring.js'];
 const { keypadPress, displayAmount, keypadCents } = __modules['core/keypad.js'];
 const { update, getState } = __modules['store.js'];
 const { getPref } = __modules['prefs.js'];
+const { setPaid } = __modules['core/subs.js'];
 // Bottom sheet for one entry: tap a tile → type the amount on a big keypad → Zapisz.
 
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', ',', '0', 'back'];
@@ -2840,7 +2785,7 @@ function openEntrySheet({ kind, target }) {
   const parent = kind === 'spend' ? state.accounts.find((a) => a.id === target) : kind === 'expense' ? state.categories.find((c) => c.id === target) : null;
   const subs = parent?.subs || [];
   const needsNote = kind === 'expense' && parent?.special === 'outside';
-  const v = { amount: '', date: todayISO(), note: '', subId: parent?.defaultSub || '', repeat: false, showDate: false, showNote: false };
+  const v = { amount: '', date: todayISO(), note: '', paid: false, subId: parent?.defaultSub || '', repeat: false, showDate: false, showNote: false };
   const info = describe(state, kind, target, () => (isValidDate(v.date) ? v.date : todayISO()));
 
   openDialog({
@@ -2860,12 +2805,22 @@ function openEntrySheet({ kind, target }) {
       const noteBtn = h('button', { type: 'button', class: 'chipbtn', id: 'sheet-note-btn', hidden: needsNote, onclick: () => { noteBox.hidden = !noteBox.hidden; if (!noteBox.hidden) noteInput.focus(); } }, '＋ Opis');
       const repeat = h('input', { type: 'checkbox', id: 'sheet-repeat', onchange: (e) => { v.repeat = e.target.checked; } });
 
+      // "Zapłacone?" is asked right away, only for tracked fixed expenses; the default is No (a calm, unpaid state).
+      const tracked = kind === 'expense' && parent && !parent.special && parent.track !== false;
+      const paidRow = tracked ? h('div', { class: 'paidask', id: 'sheet-paid', role: 'group', 'aria-label': 'Czy zapłacone?' }) : null;
+      const drawPaid = () => paidRow?.replaceChildren(
+        h('span', { class: 'paidask__label' }, 'Zapłacone?'),
+        ...[[false, 'Nie'], [true, 'Tak']].map(([val, label]) => h('button', { type: 'button', class: 'subchip', id: `sheet-paid-${val ? 'yes' : 'no'}`, 'aria-pressed': v.paid === val ? 'true' : 'false', onclick: () => { v.paid = val; drawPaid(); } }, label)));
+      drawPaid();
+      const canMarkPaid = () => tracked && (!subs.length || Boolean(v.subId));
+
       const subRow = subs.length ? h('div', { class: 'subchips', role: 'group', 'aria-label': 'Podkategoria', id: 'sheet-subs' }) : null;
       const drawSubs = () => subRow?.replaceChildren(...subs.map((x) => h('button', {
         type: 'button', class: 'subchip', 'data-sub': x.id, 'aria-pressed': v.subId === x.id ? 'true' : 'false',
-        onclick: () => { v.subId = v.subId === x.id ? '' : x.id; drawSubs(); },
+        onclick: () => { v.subId = v.subId === x.id ? '' : x.id; drawSubs(); if (paidRow) paidRow.hidden = !canMarkPaid(); },
       }, x.name)));
       drawSubs();
+      if (paidRow) paidRow.hidden = !canMarkPaid();
 
       function refresh() {
         const cents = keypadCents(v.amount);
@@ -2886,7 +2841,7 @@ function openEntrySheet({ kind, target }) {
         h('div', { class: 'sheet__head' },
           h('span', { class: 'sheet__dot', 'aria-hidden': 'true' }),
           h('div', { class: 'sheet__titles' }, h('strong', { class: 'sheet__title' }, info.title), infoEl)),
-        subRow,
+        subRow, paidRow,
         amountEl, warnEl,
         h('div', { class: 'keypad', role: 'group', 'aria-label': 'Klawiatura kwoty' },
           KEYS.map((k) => h('button', { type: 'button', class: `key${k === 'back' ? ' key--back' : ''}`, 'data-key': k, 'aria-label': k === 'back' ? 'Usuń cyfrę' : k === ',' ? 'Przecinek' : k, onclick: () => press(k) }, KEY_LABEL[k] || k))),
@@ -2907,10 +2862,13 @@ function openEntrySheet({ kind, target }) {
         });
         const problem = entryProblem(tx, getState());
         if (problem) { errEl.textContent = problem; if (needsNote) noteInput.focus(); return; }
+        const markPaid = canMarkPaid() && v.paid;
+        const paidMonth = monthKey(v.date);
         const recurringId = v.repeat ? newId('rec') : null;
         const warning = info.after(cents);
         update((s) => {
           s.transactions.push(tx);
+          if (markPaid) setPaid(s, paidMonth, target, v.subId || '', true);
           if (recurringId) s.recurring.push(makeRecurring(tx, recurringId));
         });
         close();
@@ -2919,6 +2877,7 @@ function openEntrySheet({ kind, target }) {
           label: 'Cofnij',
           onclick: () => update((s) => {
             s.transactions = s.transactions.filter((t) => t.id !== tx.id);
+            if (markPaid) setPaid(s, paidMonth, target, v.subId || '', false);
             if (recurringId) s.recurring = s.recurring.filter((r) => r.id !== recurringId);
           }),
         });
@@ -3042,7 +3001,7 @@ const { formatMoney, formatShort } = __modules['core/money.js'];
 const { monthKey, monthLabel, formatDate } = __modules['core/dates.js'];
 const { PEOPLE, SPECIAL_TARGETS, accountUsage } = __modules['core/model.js'];
 const { position, monthStats, accountBalances, accountFill, limitStatus, accountStatus, recentEntries } = __modules['core/calc.js'];
-const { paidSummary, unpaidCount } = __modules['core/subs.js'];
+const { paidSummary, dueItems, setPaid } = __modules['core/subs.js'];
 const { reminderDue } = __modules['core/reminder.js'];
 const { update, getFileHandle } = __modules['store.js'];
 const { supportsFileAccess } = __modules['storage.js'];
@@ -3050,7 +3009,7 @@ const { getPref, setPref } = __modules['prefs.js'];
 const { cloud, cloudActions, cloudEnabled } = __modules['cloud/cloud.js'];
 const { virtualAccounts, physicalAccounts, activeCategories, miniBar, paidDot } = __modules['views/common.js'];
 const { openEntrySheet } = __modules['views/entrySheet.js'];
-const { newAccountDialog, newCategoryDialog, editEntryDialog } = __modules['views/itemDialogs.js'];
+const { editEntryDialog } = __modules['views/itemDialogs.js'];
 const { describeTarget } = __modules['views/entries.js'];
 // Start screen: the first thing you see is "add an expense" – tiles of accounts and categories, each in its own color.
 
@@ -3064,8 +3023,6 @@ function tile({ kind, target, name, color, sub, subTone = '', bar = null, id, pa
     h('span', { class: 'tile__sub' }, sub),
     bar);
 }
-
-const addTile = (label, id, onclick) => h('button', { type: 'button', class: 'tile tile--add', id, onclick }, h('span', { class: 'tile__plus', 'aria-hidden': 'true' }, '＋'), h('span', { class: 'tile__name' }, label));
 
 function specialTiles(state, month) {
   const dep = monthStats(state, month).depositsByAccount;
@@ -3159,6 +3116,25 @@ function notice(ctx) {
   return null;
 }
 
+/** One calm line "Do zapłaty: N · suma ▾"; tap to expand the list, each item has a one-tap "Zapłacone". */
+function dueStrip(ctx) {
+  const { state, ui, today, rerender } = ctx;
+  const month = monthKey(today);
+  const items = dueItems(state, month);
+  if (!items.length) return null;
+  const sum = items.reduce((s, x) => s + x.amount, 0);
+  const open = ui.dueOpen === true;
+  return h('section', { class: `due${open ? ' is-open' : ''}`, id: 'due-strip', 'aria-label': 'Do zapłaty' },
+    h('button', { type: 'button', class: 'due__head', id: 'due-toggle', 'aria-expanded': open ? 'true' : 'false', onclick: () => { ui.dueOpen = !open; rerender(); } },
+      h('span', { class: 'due__dot', 'aria-hidden': 'true' }),
+      h('span', { class: 'due__text' }, `Do zapłaty: ${items.length} · `, h('strong', { 'data-cents': sum }, formatMoney(sum))),
+      h('span', { class: 'due__chev', 'aria-hidden': 'true' }, open ? '▴' : '▾')),
+    open ? h('ul', { class: 'due__list' }, items.map((it) => h('li', { class: 'due__row', 'data-item': `${it.categoryId}/${it.subId}` },
+      h('span', { class: 'due__name' }, it.label),
+      h('span', { class: 'due__amount' }, formatMoney(it.amount)),
+      h('button', { type: 'button', class: 'btn btn--small due__pay', 'aria-label': `Oznacz jako zapłacone: ${it.label}`, onclick: () => update((s) => setPaid(s, month, it.categoryId, it.subId, true)) }, 'Zapłacone')))) : null);
+}
+
 function renderStart(ctx) {
   const { state, ui, today, go, rerender } = ctx;
   const month = monthKey(today);
@@ -3170,18 +3146,15 @@ function renderStart(ctx) {
   if (type === 'spend') {
     groups.push(h('section', { class: 'tiles-group', 'aria-label': 'Z kont wirtualnych' },
       h('h2', { class: 'section-title' }, 'Z konta wirtualnego'),
-      h('div', { class: 'tiles' }, accountTiles(state, today, 'spend', virtualAccounts(state)), addTile('Nowe konto', 'add-account-tile', () => newAccountDialog()))));
+      h('div', { class: 'tiles' }, accountTiles(state, today, 'spend', virtualAccounts(state)))));
     if (physicalAccounts(state).length) {
       groups.push(h('section', { class: 'tiles-group', 'aria-label': 'Z kont fizycznych' },
         h('h2', { class: 'section-title' }, 'Z konta fizycznego'),
         h('div', { class: 'tiles' }, accountTiles(state, today, 'spend', physicalAccounts(state)))));
     }
-    const unpaid = unpaidCount(state, month);
     groups.push(h('section', { class: 'tiles-group', 'aria-label': 'Kategorie' },
-      h('h2', { class: 'section-title' }, 'Stałe wydatki',
-        h('button', { type: 'button', class: `section-title__flag ${unpaid ? 'is-unpaid' : 'is-paid'}`, id: 'unpaid-flag', onclick: () => go('fixed'), 'aria-label': unpaid ? `Niezapłacone stałe wydatki: ${unpaid}. Otwórz listę` : 'Wszystkie stałe wydatki zapłacone. Otwórz listę' },
-          paidDot(unpaid === 0), unpaid ? `niezapłacone: ${unpaid}` : 'wszystko zapłacone')),
-      h('div', { class: 'tiles' }, categoryTiles(state, month), addTile('Nowa kategoria', 'add-category-tile', () => newCategoryDialog()))));
+      h('h2', { class: 'section-title' }, 'Stałe wydatki'),
+      h('div', { class: 'tiles' }, categoryTiles(state, month))));
     const outside = state.categories.find((c) => c.special === 'outside' && !c.archived);
     if (outside) {
       groups.push(h('section', { class: 'tiles-group', 'aria-label': 'Poza budżetem' },
@@ -3192,7 +3165,7 @@ function renderStart(ctx) {
     groups.push(h('section', { class: 'tiles-group', 'aria-label': 'Wpłata na konto' },
       h('h2', { class: 'section-title' }, 'Wpłata na konto wirtualne'),
       h('p', { class: `free-line${m.toDistribute < 0 ? ' is-neg' : ''}`, id: 'free-line' }, 'Do rozdysponowania: ', h('strong', { 'data-cents': m.toDistribute }, formatMoney(m.toDistribute))),
-      h('div', { class: 'tiles' }, accountTiles(state, today, 'deposit', virtualAccounts(state)), addTile('Nowe konto', 'add-account-tile', () => newAccountDialog()))));
+      h('div', { class: 'tiles' }, accountTiles(state, today, 'deposit', virtualAccounts(state)))));
     if (physicalAccounts(state).length) {
       groups.push(h('section', { class: 'tiles-group', 'aria-label': 'Wpłata na konto fizyczne' },
         h('h2', { class: 'section-title' }, 'Wpłata na konto fizyczne'),
@@ -3208,6 +3181,7 @@ function renderStart(ctx) {
   }
 
   return h('div', { class: 'start' },
+    dueStrip(ctx),
     notice(ctx),
     h('button', { type: 'button', class: 'glance', id: 'glance', onclick: () => go('accounts'), 'aria-label': 'Przejdź do kont' },
       h('span', { class: 'glance__item' }, h('span', { class: 'glance__label' }, 'Razem do dyspozycji'), h('strong', { class: p.total < 0 ? 'is-neg' : '', 'data-cents': p.total, id: 'glance-total' }, formatShort(p.total))),
@@ -4402,7 +4376,7 @@ return { renderSummary };
 
 // ---- views/fixed.js ----
 __modules['views/fixed.js'] = (() => {
-const { h, confirmDialog } = __modules['ui/dom.js'];
+const { h } = __modules['ui/dom.js'];
 const { formatMoney } = __modules['core/money.js'];
 const { monthKey, monthLabel, addMonths } = __modules['core/dates.js'];
 const { monthStats } = __modules['core/calc.js'];
@@ -4440,11 +4414,7 @@ function renderFixed(ctx) {
           const spent = stats.bySub.get(`${it.categoryId}/${it.subId}`) || 0;
           return h('li', {}, h('button', {
             type: 'button', class: `paid-row ${paid ? 'is-paid' : 'is-unpaid'}`, 'data-item': `${it.categoryId}/${it.subId}`, 'aria-pressed': paid ? 'true' : 'false',
-            onclick: async () => {
-              const name = it.subId ? `${cat.name} › ${cat.subs.find((x) => x.id === it.subId).name}` : cat.name;
-              const ok = await confirmDialog(paid ? `Cofnąć oznaczenie „${name}” jako zapłacone (${monthLabel(month)})?` : `Potwierdzasz, że „${name}” jest zapłacone (${monthLabel(month)})?`, paid ? 'Cofnij' : 'Zapłacone');
-              if (ok) update((s) => setPaid(s, month, it.categoryId, it.subId, !paid));
-            },
+            onclick: () => update((x) => setPaid(x, month, it.categoryId, it.subId, !paid)),
           },
           paidDot(paid),
           h('span', { class: 'paid-row__name' }, it.subId ? cat.subs.find((x) => x.id === it.subId).name : cat.name),
@@ -4452,7 +4422,7 @@ function renderFixed(ctx) {
           h('span', { class: 'paid-row__state' }, paid ? 'Zapłacone' : 'Niezapłacone')));
         })));
     }),
-    h('p', { class: 'muted' }, 'Stuknij wiersz, żeby zmienić. Status zmieniasz tylko sam, po potwierdzeniu – dodanie lub powtórzenie wpisu go nie rusza. Które kategorie są śledzone, ustawisz w „Konta i kategorie”.'));
+    h('p', { class: 'muted' }, 'Stuknij wiersz, żeby zmienić. Status zmieniasz tylko sam, jednym stuknięciem – dodanie lub powtórzenie wpisu go nie rusza (nowy wpis jest niezapłacony, chyba że przy dodawaniu wybierzesz „Tak”). Które kategorie są śledzone, ustawisz w „Konta i kategorie”.'));
 }
 
 return { renderFixed };

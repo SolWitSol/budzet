@@ -171,3 +171,14 @@ test('a recurring fixed cost adds entries by itself but never touches the paid m
   assert.deepEqual(s.paid, {});
   assert.equal(unpaidCount(s, '2026-12'), 7); // still unpaid until the user confirms
 });
+
+test('"Do zapłaty": only unpaid items that already have an amount, per month', async () => {
+  const { dueItems } = await import('../src/js/core/subs.js');
+  const s = createDefaultState();
+  assert.deepEqual(dueItems(s, '2026-12'), []); // nothing entered yet
+  s.transactions.push(tx('expense', '2026-12-03', 120000, { categoryId: 'cat_media', subId: 'sub_rent' }), tx('expense', '2026-12-04', 9900, { categoryId: 'cat_media', subId: 'sub_power' }), tx('expense', '2026-12-04', 500, { categoryId: 'cat_overpay' }));
+  assert.deepEqual(dueItems(s, '2026-12').map((x) => [x.label, x.amount]), [['Media › Czynsz', 120000], ['Media › Prąd', 9900]]);
+  setPaid(s, '2026-12', 'cat_media', 'sub_power', true);
+  assert.deepEqual(dueItems(s, '2026-12').map((x) => x.label), ['Media › Czynsz']);
+  assert.deepEqual(dueItems(s, '2027-01'), []);
+});

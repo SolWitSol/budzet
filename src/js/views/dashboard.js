@@ -3,7 +3,7 @@ import { formatMoney, formatRate } from '../core/money.js';
 import { monthKey, monthLabel, formatDate } from '../core/dates.js';
 import { position, monthStats, accountStatus, accountFill } from '../core/calc.js';
 import { section, kpi, accountCard } from './common.js';
-import { transferDialog, newAccountDialog } from './itemDialogs.js';
+import { transferDialog } from './itemDialogs.js';
 import { SPECIAL_TARGETS, isPhysical } from '../core/model.js';
 
 /** Breakdown of the current money position, shared by the dashboard and the balances view. */
@@ -53,7 +53,6 @@ export function renderAccountsOverview(ctx) {
       h('div', { class: 'acc-grid', id: 'account-list' }, virtual.map(card)),
       h('div', { class: 'form-actions' },
         h('button', { type: 'button', class: 'btn btn--small', id: 'transfer-btn', onclick: () => transferDialog() }, '⇄ Przelew między kontami'),
-        h('button', { type: 'button', class: 'btn btn--small', id: 'new-account-btn', onclick: () => newAccountDialog() }, '＋ Nowe konto'),
         h('button', { type: 'button', class: 'btn btn--small', id: 'go-set-balances', onclick: () => go('manage') }, 'Ustaw salda · usuń konta'))),
     physical.length ? section('Konta fizyczne (osobne)',
       h('p', { class: 'muted' }, 'Prawdziwe, osobne konta – liczą się do „Razem do dyspozycji” osobno, nie są częścią OKO ani ING.'),

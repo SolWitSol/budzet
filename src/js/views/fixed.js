@@ -1,4 +1,4 @@
-import { h, confirmDialog } from '../ui/dom.js';
+import { h } from '../ui/dom.js';
 import { formatMoney } from '../core/money.js';
 import { monthKey, monthLabel, addMonths } from '../core/dates.js';
 import { monthStats } from '../core/calc.js';
@@ -37,11 +37,7 @@ export function renderFixed(ctx) {
           const spent = stats.bySub.get(`${it.categoryId}/${it.subId}`) || 0;
           return h('li', {}, h('button', {
             type: 'button', class: `paid-row ${paid ? 'is-paid' : 'is-unpaid'}`, 'data-item': `${it.categoryId}/${it.subId}`, 'aria-pressed': paid ? 'true' : 'false',
-            onclick: async () => {
-              const name = it.subId ? `${cat.name} › ${cat.subs.find((x) => x.id === it.subId).name}` : cat.name;
-              const ok = await confirmDialog(paid ? `Cofnąć oznaczenie „${name}” jako zapłacone (${monthLabel(month)})?` : `Potwierdzasz, że „${name}” jest zapłacone (${monthLabel(month)})?`, paid ? 'Cofnij' : 'Zapłacone');
-              if (ok) update((s) => setPaid(s, month, it.categoryId, it.subId, !paid));
-            },
+            onclick: () => update((x) => setPaid(x, month, it.categoryId, it.subId, !paid)),
           },
           paidDot(paid),
           h('span', { class: 'paid-row__name' }, it.subId ? cat.subs.find((x) => x.id === it.subId).name : cat.name),
@@ -49,5 +45,5 @@ export function renderFixed(ctx) {
           h('span', { class: 'paid-row__state' }, paid ? 'Zapłacone' : 'Niezapłacone')));
         })));
     }),
-    h('p', { class: 'muted' }, 'Stuknij wiersz, żeby zmienić. Status zmieniasz tylko sam, po potwierdzeniu – dodanie lub powtórzenie wpisu go nie rusza. Które kategorie są śledzone, ustawisz w „Konta i kategorie”.'));
+    h('p', { class: 'muted' }, 'Stuknij wiersz, żeby zmienić. Status zmieniasz tylko sam, jednym stuknięciem – dodanie lub powtórzenie wpisu go nie rusza (nowy wpis jest niezapłacony, chyba że przy dodawaniu wybierzesz „Tak”). Które kategorie są śledzone, ustawisz w „Konta i kategorie”.'));
 }

@@ -126,12 +126,13 @@ await step('Ostrzeżenie: saldo konta spada poniżej zera', async () => {
 });
 
 await step('Nowa kategoria z kolorem i limitem; kafelek pokazuje ile zostało i ostrzega przy zbliżaniu się do limitu', async () => {
-  await page.click('#add-category-tile');
-  await page.fill('#nc-name', 'Internet');
-  await page.fill('#nc-limit', '100');
-  await page.locator('#nc-color .swatch').nth(9).click();
-  await page.click('#nc-save');
-  await page.waitForSelector('#new-category-dialog', { state: 'detached' });
+  assert.equal(await page.locator('#add-category-tile, #add-account-tile, .tile--add').count(), 0); // adding is only in the options
+  await go(page, 'manage');
+  await page.fill('#cat-new-name', 'Internet');
+  await page.fill('#new-category input[name="limit"]', '100');
+  await page.locator('#cat-new-color .swatch').nth(9).click();
+  await page.getByRole('button', { name: 'Dodaj kategorię' }).click();
+  await goAdd(page);
   const tile = page.locator('.tile', { hasText: 'Internet' });
   assert.match(await tile.textContent(), /zostało 100 zł/);
   assert.equal(await tile.evaluate((e) => e.style.getPropertyValue('--tc')), '#f43f5e');
@@ -149,12 +150,11 @@ await step('Nowa kategoria z kolorem i limitem; kafelek pokazuje ile zostało i 
 });
 
 await step('Nowe konto wirtualne z koloru palety: kafelek, lista kont i pasek', async () => {
+  await go(page, 'manage');
+  await page.fill('#acc-new-name', 'Wakacje');
+  await page.locator('#acc-new-color .swatch').nth(14).click();
+  await page.getByRole('button', { name: 'Dodaj konto' }).click();
   await goAdd(page);
-  await page.click('#add-account-tile');
-  await page.fill('#na-name', 'Wakacje');
-  await page.locator('#na-color .swatch').nth(14).click();
-  await page.click('#na-save');
-  await page.waitForSelector('#new-account-dialog', { state: 'detached' });
   assert.equal(await page.locator('.tile[data-kind="spend"]', { hasText: 'Wakacje' }).count(), 1);
   await go(page, 'accounts');
   const row = page.locator('.acc-card', { hasText: 'Wakacje' });
@@ -370,41 +370,57 @@ await step('Podkategorie na koncie: domyślna Paliwo jest podpowiedzią, można 
   assert.match(await page.locator('#spending-table').textContent(), /Auto/);
 });
 
-await step('Stałe wydatki: czerwony wskaźnik, zmiana na zielony tylko po potwierdzeniu, dodanie wpisu nie zmienia statusu', async () => {
+await step('„Zapłacone?” pytane przy dodawaniu (Nie/Tak), spokojna rubryka „Do zapłaty” na górze z jednym stuknięciem, strona Stałe wydatki', async () => {
   await goAdd(page, 'spend');
-  const flag = async () => Number((await page.locator('#unpaid-flag').textContent()).match(/niezapłacone: (\d+)/)?.[1] ?? 0);
-  const before = await flag();
-  assert.ok(before >= 5);
-  assert.ok(await page.locator('#unpaid-flag .paid-dot.is-unpaid').isVisible());
-  await page.click('#unpaid-flag');
-  await page.waitForSelector('#fixed-summary');
-  const row = page.locator('.paid-row[data-item="cat_loans/sub_loan_adam"]');
-  assert.equal(await row.getAttribute('aria-pressed'), 'false');
-  assert.ok(await row.locator('.paid-dot.is-unpaid').isVisible());
-  await row.click();
-  await page.locator('dialog').getByRole('button', { name: 'Anuluj' }).click(); // confirmation required: Cancel changes nothing
-  assert.equal(await row.getAttribute('aria-pressed'), 'false');
-  await row.click();
-  await page.locator('dialog').getByRole('button', { name: 'Zapłacone' }).click();
-  assert.equal(await page.locator('.paid-row[data-item="cat_loans/sub_loan_adam"]').getAttribute('aria-pressed'), 'true');
-  assert.ok(await page.locator('.paid-row[data-item="cat_loans/sub_loan_adam"] .paid-dot.is-paid').isVisible());
-  assert.match(await page.locator('#fixed-summary').textContent(), new RegExp(`Niezapłacone: ${before - 1} z`));
-  // a month without marks starts unpaid again
-  await page.click('button[aria-label="Następny miesiąc"]');
-  assert.equal(await page.locator('.paid-row.is-paid').count(), 0);
-  await page.click('button[aria-label="Poprzedni miesiąc"]');
-  // adding an entry for a sub-category never changes the paid status
-  await goAdd(page, 'spend');
-  await go(page, 'add');
-  await page.click('#add-type-spend');
+  const due0 = (await page.locator('#due-toggle').count()) ? Number((await page.locator('#due-toggle').textContent()).match(/Do zapłaty: (\d+)/)[1]) : 0; // e.g. the earlier „Internet” entry
+  const sum0 = due0 ? Number(await page.locator('#due-toggle strong').getAttribute('data-cents')) : 0;
+  // Kredyty › Rata Adam: default answer is "Nie" -> goes to the strip
+  await page.click('#tile-expense-cat_loans');
+  await page.waitForSelector('#entry-sheet[open]');
+  assert.ok(await page.locator('#sheet-paid').isHidden()); // no sub-category chosen yet: nothing to mark
+  await page.click('#sheet-subs .subchip[data-sub="sub_loan_adam"]');
+  assert.ok(await page.locator('#sheet-paid').isVisible());
+  assert.equal(await page.locator('#sheet-paid-no').getAttribute('aria-pressed'), 'true');
+  for (const k of ['1', '5', '0', '0']) await page.click(`#entry-sheet .key[data-key="${k}"]`);
+  await page.click('#sheet-save');
+  await page.waitForSelector('#entry-sheet', { state: 'detached' });
+  // Media › Prąd: answered "Tak" -> not in the strip
   await page.click('#tile-expense-cat_media');
   await page.waitForSelector('#entry-sheet[open]');
   await page.click('#sheet-subs .subchip[data-sub="sub_power"]');
+  await page.click('#sheet-paid-yes');
   for (const k of ['9', '9']) await page.click(`#entry-sheet .key[data-key="${k}"]`);
   await page.click('#sheet-save');
   await page.waitForSelector('#entry-sheet', { state: 'detached' });
-  assert.equal(await flag(), before - 1); // the entry was added, the status is still the user's own decision
-  assert.ok(await page.locator('#tile-expense-cat_loans .tile__paid').count() === 1);
+  // Media › Czynsz entered as "Nie"
+  await enter(page, '#tile-expense-cat_media', '1200', { opts: async () => { await page.click('#sheet-subs .subchip[data-sub="sub_rent"]'); } });
+  // the strip: one low line, collapsed, with count and sum
+  const strip = page.locator('#due-toggle');
+  assert.match(await strip.textContent(), new RegExp(`Do zapłaty: ${due0 + 2} ·`));
+  assert.equal(Number(await page.locator('#due-toggle strong').getAttribute('data-cents')), sum0 + 270000);
+  const box = await strip.boundingBox();
+  assert.ok(box.height <= 52, `rubryka jest niska (${box.height}px)`);
+  assert.equal(await page.locator('.due__row').count(), 0); // collapsed
+  assert.ok(await page.locator('#tile-spend-acc_car').isVisible());
+  await strip.click();
+  assert.equal(await page.locator('.due__row').count(), due0 + 2);
+  assert.equal(await page.locator('.due__row[data-item="cat_media/sub_power"]').count(), 0);
+  // one tap, no confirmation
+  await page.locator('.due__row[data-item="cat_media/sub_rent"] .due__pay').click();
+  assert.equal(await page.locator('dialog[open]').count(), 0);
+  assert.match(await page.locator('#due-toggle').textContent(), new RegExp(`Do zapłaty: ${due0 + 1} ·`));
+  // the full list: one tap toggles too, month switch starts unpaid
+  await page.evaluate(() => { location.hash = 'fixed'; });
+  await page.waitForSelector('#fixed-summary');
+  const row = page.locator('.paid-row[data-item="cat_loans/sub_loan_adam"]');
+  assert.equal(await row.getAttribute('aria-pressed'), 'false');
+  await row.click();
+  assert.equal(await page.locator('.paid-row[data-item="cat_loans/sub_loan_adam"]').getAttribute('aria-pressed'), 'true');
+  await page.click('button[aria-label="Następny miesiąc"]');
+  assert.equal(await page.locator('.paid-row.is-paid').count(), 0);
+  await page.click('button[aria-label="Poprzedni miesiąc"]');
+  await goAdd(page, 'spend');
+  assert.equal(await page.locator('.due__row[data-item="cat_loans/sub_loan_adam"]').count(), 0); // paid on the full list -> gone from the strip
 });
 
 await step('„Poza budżetem”: osobny kafelek, opis obowiązkowy, nie ma go wśród stałych wydatków', async () => {
