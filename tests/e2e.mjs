@@ -528,7 +528,7 @@ await step('Eksport i import kopii JSON', async () => {
   const path = resolve(SHOTS, 'kopia.json');
   await download.saveAs(path);
   const data = JSON.parse(readFileSync(path, 'utf8'));
-  assert.equal(data.version, 1);
+  assert.equal(data.version, 2);
   const count = data.transactions.length;
   await page.getByRole('button', { name: 'Wyczyść wszystkie dane' }).click();
   await page.locator('dialog').getByRole('button', { name: 'Usuń wszystko' }).click();

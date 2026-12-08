@@ -1,6 +1,7 @@
 import { isValidDate, isValidMonth } from './dates.js';
 
-export const SCHEMA_VERSION = 1;
+// 2 = sub-categories. Version 1 files still load; older app versions refuse version 2 data instead of stripping the new fields.
+export const SCHEMA_VERSION = 2;
 
 /** Where the money of a virtual account physically sits. */
 export const LOCATIONS = {
@@ -111,7 +112,7 @@ export function createDefaultState() {
       USD: { mode: 'auto', manual: null, fetched: null, fetchedDate: null },
       EUR: { mode: 'auto', manual: null, fetched: null, fetchedDate: null },
     },
-    settings: { migrations: { ownAccounts: true, subcategories: true } },
+    settings: { migrations: { ownAccounts: true, subcategories: true, subsRepair: true } },
   };
 }
 
@@ -195,7 +196,7 @@ export function cleanTransaction(tx) {
  */
 export function normalizeState(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) fail('Plik nie zawiera danych budżetu.');
-  if (input.version !== SCHEMA_VERSION) fail(`Nieobsługiwana wersja danych (${String(input.version)}).`);
+  if (input.version !== SCHEMA_VERSION && input.version !== 1) fail(`Nieobsługiwana wersja danych (${String(input.version)}).`);
   const s = createDefaultState();
 
   if (!Array.isArray(input.accounts)) fail('Brak listy kont.');
@@ -313,6 +314,14 @@ function migrate(state, settings) {
   if (!done.subcategories) {
     migrateSubcategories(state);
     done.subcategories = true;
+  }
+  if (!done.subsRepair) {
+    // An older app version that did not know sub-categories may have saved the data without them: put the defaults back once.
+    for (const id of Object.keys(DEFAULT_SUBS)) {
+      const parent = state.accounts.find((a) => a.id === id) || state.categories.find((c) => c.id === id);
+      if (parent && !parent.subs.length) Object.assign(parent, { subs: makeSubs(id), defaultSub: DEFAULT_SUB_CHOICE[id] || null });
+    }
+    done.subsRepair = true;
   }
   return { migrations: done };
 }

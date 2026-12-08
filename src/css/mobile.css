@@ -227,8 +227,6 @@ input[type="email"], input[type="number"] { min-height: var(--tap); }
 .due__row { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--tap); font-size: var(--fs-sm); }
 .due__name { flex: 1; min-width: 0; }
 .due__amount { font-variant-numeric: tabular-nums; color: var(--c-muted); }
-.paidask { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-2) 0; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--c-border-strong); border-radius: var(--radius); background: var(--c-surface-2, rgba(255,255,255,.03)); }
-.paidask__label { flex: 1; font-weight: 700; font-size: var(--fs-base, 1rem); }
 .paidask__opt { min-width: 5.5rem; min-height: 48px; padding: 0 var(--sp-3); border-radius: 999px; border: 2px solid var(--c-border-strong); background: transparent; color: var(--c-text); font: inherit; font-weight: 700; cursor: pointer; }
 .paidask__opt--no[aria-pressed="true"] { background: color-mix(in srgb, #f59e0b 28%, transparent); border-color: #f59e0b; color: #fbbf24; }
 .paidask__opt--yes[aria-pressed="true"] { background: color-mix(in srgb, #22c55e 28%, transparent); border-color: #22c55e; color: #4ade80; }
@@ -247,9 +245,16 @@ input[type="email"], input[type="number"] { min-height: var(--tap); }
 .mover { display: inline-flex; gap: 2px; }
 .stats-toggle { display: inline-flex; gap: 4px; margin-bottom: var(--sp-2); }
 
-.paidask[hidden] { display: none; }
 
 .update-banner { position: fixed; left: var(--sp-3); right: var(--sp-3); bottom: calc(var(--nav-h, 64px) + var(--sp-3) + env(safe-area-inset-bottom, 0px)); z-index: 40; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--c-border-strong); border-radius: var(--radius); background: var(--c-surface); font-size: var(--fs-sm); box-shadow: 0 6px 24px rgba(0,0,0,.35); }
 :root[data-theme="light"] .paidask__opt--no[aria-pressed="true"], :root[data-theme="light"] .paid-row.is-unpaid .paid-row__state { color: #b45309; }
 :root[data-theme="light"] .paidask__opt--yes[aria-pressed="true"], :root[data-theme="light"] .paid-row.is-paid .paid-row__state { color: #15803d; }
 .tile { position: relative; }
+
+.paid-q { font-size: 1.15rem; font-weight: 700; margin: 0 0 var(--sp-1); }
+.paid-q__buttons { display: flex; gap: var(--sp-3); margin: var(--sp-3) 0; }
+.paid-q__buttons .paidask__opt { flex: 1; min-height: 56px; border-color: var(--c-border-strong); font-size: 1.1rem; }
+.paid-q__buttons .paidask__opt--yes { border-color: #22c55e; color: #4ade80; background: color-mix(in srgb, #22c55e 18%, transparent); }
+.paid-q__buttons .paidask__opt--no { border-color: #f59e0b; color: #fbbf24; background: color-mix(in srgb, #f59e0b 18%, transparent); }
+:root[data-theme="light"] .paid-q__buttons .paidask__opt--yes { color: #15803d; }
+:root[data-theme="light"] .paid-q__buttons .paidask__opt--no { color: #b45309; }

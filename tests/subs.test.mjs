@@ -182,3 +182,25 @@ test('"Do zapłaty": only unpaid items that already have an amount, per month', 
   assert.deepEqual(dueItems(s, '2026-12').map((x) => x.label), ['Media › Czynsz']);
   assert.deepEqual(dueItems(s, '2027-01'), []);
 });
+
+test('regression: sub-categories stripped by an older app version are put back once, version 1 files still load, new data is version 2', () => {
+  const s = createDefaultState();
+  assert.equal(s.version, 2);
+  // what an old client saves back: same categories and accounts, but no `subs`, no migration flags, no paid marks, no subId on entries
+  const stripped = clone(s);
+  for (const x of [...stripped.accounts, ...stripped.categories]) { delete x.subs; delete x.defaultSub; }
+  stripped.version = 1;
+  stripped.settings = { migrations: { ownAccounts: true } };
+  stripped.transactions.push(tx('expense', '2026-12-03', 120000, { categoryId: 'cat_media' }));
+  const fixed = normalizeState(clone(stripped));
+  assert.deepEqual(fixed.categories.find((c) => c.id === 'cat_media').subs.map((x) => x.name), ['Czynsz', 'Prąd', 'Play']);
+  assert.deepEqual(fixed.categories.find((c) => c.id === 'cat_loans').subs.map((x) => x.name), ['Rata Adam', 'Rata Ada', 'Rata Medlinker', 'Rata Dacia']);
+  assert.deepEqual(fixed.accounts.find((a) => a.id === 'acc_car').subs.map((x) => x.name), ['Paliwo', 'Naprawy', 'Części', 'Ubezpieczenie']);
+  assert.deepEqual(fixed.accounts.find((a) => a.id === 'acc_jdg').subs.map((x) => x.name), ['ZUS', 'Księgowość']);
+  assert.equal(fixed.transactions.length, 1); // entries are kept
+  assert.equal(fixed.version, 2);
+  assert.throws(() => normalizeState({ ...clone(s), version: 3 }), /Nieobsługiwana wersja/);
+  // a user who removed all sub-categories AFTER the repair is not overruled again
+  fixed.categories.find((c) => c.id === 'cat_media').subs = [];
+  assert.deepEqual(normalizeState(clone(fixed)).categories.find((c) => c.id === 'cat_media').subs, []);
+});

@@ -335,7 +335,8 @@ return { MONTH_NAMES, MONTH_SHORT, pad2, todayISO, isValidDate, isValidMonth, mo
 // ---- core/model.js ----
 __modules['core/model.js'] = (() => {
 const { isValidDate, isValidMonth } = __modules['core/dates.js'];
-const SCHEMA_VERSION = 1;
+// 2 = sub-categories. Version 1 files still load; older app versions refuse version 2 data instead of stripping the new fields.
+const SCHEMA_VERSION = 2;
 
 /** Where the money of a virtual account physically sits. */
 const LOCATIONS = {
@@ -446,7 +447,7 @@ function createDefaultState() {
       USD: { mode: 'auto', manual: null, fetched: null, fetchedDate: null },
       EUR: { mode: 'auto', manual: null, fetched: null, fetchedDate: null },
     },
-    settings: { migrations: { ownAccounts: true, subcategories: true } },
+    settings: { migrations: { ownAccounts: true, subcategories: true, subsRepair: true } },
   };
 }
 
@@ -530,7 +531,7 @@ function cleanTransaction(tx) {
  */
 function normalizeState(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) fail('Plik nie zawiera danych budżetu.');
-  if (input.version !== SCHEMA_VERSION) fail(`Nieobsługiwana wersja danych (${String(input.version)}).`);
+  if (input.version !== SCHEMA_VERSION && input.version !== 1) fail(`Nieobsługiwana wersja danych (${String(input.version)}).`);
   const s = createDefaultState();
 
   if (!Array.isArray(input.accounts)) fail('Brak listy kont.');
@@ -648,6 +649,14 @@ function migrate(state, settings) {
   if (!done.subcategories) {
     migrateSubcategories(state);
     done.subcategories = true;
+  }
+  if (!done.subsRepair) {
+    // An older app version that did not know sub-categories may have saved the data without them: put the defaults back once.
+    for (const id of Object.keys(DEFAULT_SUBS)) {
+      const parent = state.accounts.find((a) => a.id === id) || state.categories.find((c) => c.id === id);
+      if (parent && !parent.subs.length) Object.assign(parent, { subs: makeSubs(id), defaultSub: DEFAULT_SUB_CHOICE[id] || null });
+    }
+    done.subsRepair = true;
   }
   return { migrations: done };
 }
@@ -2780,12 +2789,36 @@ function describe(state, kind, target, date) {
   };
 }
 
+/** Modal question "Zapłacone?": resolves true (Tak), false (Nie) or null (Anuluj). Closing it any other way counts as Anuluj. */
+function askPaid(title, cents) {
+  return new Promise((resolve) => {
+    const dlg = h('dialog', { class: 'dialog dialog--paid', id: 'paid-dialog', 'aria-labelledby': 'paid-q' },
+      h('p', { id: 'paid-q', class: 'paid-q' }, 'Czy ten wydatek jest już zapłacony?'),
+      h('p', { class: 'muted' }, `${title}: ${formatMoney(cents)}`),
+      h('div', { class: 'paid-q__buttons' },
+        h('button', { type: 'button', class: 'paidask__opt paidask__opt--yes is-big', id: 'paid-yes', onclick: () => done(true) }, '✓ Tak'),
+        h('button', { type: 'button', class: 'paidask__opt paidask__opt--no is-big', id: 'paid-no', onclick: () => done(false) }, '✕ Nie')),
+      h('button', { type: 'button', class: 'btn btn--small', id: 'paid-cancel', onclick: () => done(null) }, 'Anuluj'));
+    let finished = false;
+    function done(answer) {
+      if (finished) return;
+      finished = true;
+      if (dlg.open) dlg.close();
+      dlg.remove();
+      resolve(answer);
+    }
+    dlg.addEventListener('cancel', (e) => { e.preventDefault(); done(null); }); // Esc / back
+    document.body.append(dlg);
+    dlg.showModal();
+  });
+}
+
 function openEntrySheet({ kind, target }) {
   const state = getState();
   const parent = kind === 'spend' ? state.accounts.find((a) => a.id === target) : kind === 'expense' ? state.categories.find((c) => c.id === target) : null;
   const subs = parent?.subs || [];
   const needsNote = kind === 'expense' && parent?.special === 'outside';
-  const v = { amount: '', date: todayISO(), note: '', paid: false, subId: parent?.defaultSub || '', repeat: false, showDate: false, showNote: false };
+  const v = { amount: '', date: todayISO(), note: '', subId: parent?.defaultSub || '', repeat: false, showDate: false, showNote: false };
   const info = describe(state, kind, target, () => (isValidDate(v.date) ? v.date : todayISO()));
 
   openDialog({
@@ -2805,22 +2838,16 @@ function openEntrySheet({ kind, target }) {
       const noteBtn = h('button', { type: 'button', class: 'chipbtn', id: 'sheet-note-btn', hidden: needsNote, onclick: () => { noteBox.hidden = !noteBox.hidden; if (!noteBox.hidden) noteInput.focus(); } }, '＋ Opis');
       const repeat = h('input', { type: 'checkbox', id: 'sheet-repeat', onchange: (e) => { v.repeat = e.target.checked; } });
 
-      // "Zapłacone?" is asked right away, only for tracked fixed expenses; the default is No (a calm, unpaid state).
+      // After tapping Zapisz a tracked fixed expense must be answered "Zapłacone? Tak / Nie" (no default; Anuluj goes back without saving).
       const tracked = kind === 'expense' && parent && !parent.special && parent.track !== false;
-      const paidRow = tracked ? h('div', { class: 'paidask', id: 'sheet-paid', role: 'group', 'aria-label': 'Czy zapłacone?' }) : null;
-      const drawPaid = () => paidRow?.replaceChildren(
-        h('span', { class: 'paidask__label' }, 'Zapłacone?'),
-        ...[[false, '✕ Nie'], [true, '✓ Tak']].map(([val, label]) => h('button', { type: 'button', class: `paidask__opt paidask__opt--${val ? 'yes' : 'no'}`, id: `sheet-paid-${val ? 'yes' : 'no'}`, 'aria-pressed': v.paid === val ? 'true' : 'false', onclick: () => { v.paid = val; drawPaid(); } }, label)));
-      drawPaid();
       const canMarkPaid = () => tracked && (!subs.length || Boolean(v.subId));
 
       const subRow = subs.length ? h('div', { class: 'subchips', role: 'group', 'aria-label': 'Podkategoria', id: 'sheet-subs' }) : null;
       const drawSubs = () => subRow?.replaceChildren(...subs.map((x) => h('button', {
         type: 'button', class: 'subchip', 'data-sub': x.id, 'aria-pressed': v.subId === x.id ? 'true' : 'false',
-        onclick: () => { v.subId = v.subId === x.id ? '' : x.id; drawSubs(); if (paidRow) paidRow.hidden = !canMarkPaid(); },
+        onclick: () => { v.subId = v.subId === x.id ? '' : x.id; drawSubs(); },
       }, x.name)));
       drawSubs();
-      if (paidRow) paidRow.hidden = !canMarkPaid();
 
       function refresh() {
         const cents = keypadCents(v.amount);
@@ -2841,7 +2868,7 @@ function openEntrySheet({ kind, target }) {
         h('div', { class: 'sheet__head' },
           h('span', { class: 'sheet__dot', 'aria-hidden': 'true' }),
           h('div', { class: 'sheet__titles' }, h('strong', { class: 'sheet__title' }, info.title), infoEl)),
-        subRow, paidRow,
+        subRow,
         amountEl, warnEl,
         h('div', { class: 'keypad', role: 'group', 'aria-label': 'Klawiatura kwoty' },
           KEYS.map((k) => h('button', { type: 'button', class: `key${k === 'back' ? ' key--back' : ''}`, 'data-key': k, 'aria-label': k === 'back' ? 'Usuń cyfrę' : k === ',' ? 'Przecinek' : k, onclick: () => press(k) }, KEY_LABEL[k] || k))),
@@ -2849,7 +2876,7 @@ function openEntrySheet({ kind, target }) {
           h('label', { class: 'chipbtn chipbtn--check' }, repeat, h('span', {}, '🔁 Co miesiąc'))),
         dateBox, noteBox, errEl, saveBtn);
 
-      root.addEventListener('submit', (e) => {
+      root.addEventListener('submit', async (e) => {
         e.preventDefault();
         const cents = keypadCents(v.amount);
         const tx = cleanTransaction({
@@ -2862,7 +2889,12 @@ function openEntrySheet({ kind, target }) {
         });
         const problem = entryProblem(tx, getState());
         if (problem) { errEl.textContent = problem; if (needsNote) noteInput.focus(); return; }
-        const markPaid = canMarkPaid() && v.paid;
+        let markPaid = false;
+        if (canMarkPaid()) {
+          const answer = await askPaid(`${info.title}${v.subId ? ` › ${subs.find((x) => x.id === v.subId)?.name}` : ''}`, cents);
+          if (answer === null) return; // cancelled: back to the keypad, nothing saved
+          markPaid = answer;
+        }
         const paidMonth = monthKey(v.date);
         const recurringId = v.repeat ? newId('rec') : null;
         const warning = info.after(cents);
@@ -4069,7 +4101,7 @@ return { renderBalances };
 
 // ---- views/stats.js ----
 __modules['views/stats.js'] = (() => {
-const { targetInfo } = __modules['core/model.js'];
+const { targetInfo, SPECIAL_TARGETS } = __modules['core/model.js'];
 const { h, select } = __modules['ui/dom.js'];
 const { formatMoney } = __modules['core/money.js'];
 const { monthKey, monthsOfYear, lastDayOfMonth, MONTH_SHORT } = __modules['core/dates.js'];
@@ -4108,6 +4140,13 @@ function renderStats(ctx) {
       ...[...totals.byCategory].map(([id, v]) => { const c = state.categories.find((x) => x.id === id); return { label: c?.name ?? '?', value: v, color: c?.color ?? C.category }; }),
       ...[...totals.spendByAccount].map(([id, v]) => { const a = targetInfo(state, id); return { label: a.name, value: v, color: a.color ?? C.category }; }),
     ];
+  // Savings: money put aside from the shared income (already part of "wpłaty na konta", never of "faktycznie wydane").
+  const savingsKeys = Object.keys(SPECIAL_TARGETS);
+  const savedBy = (id) => totals.depositsByAccount.get(id) || 0;
+  const savedTotal = savingsKeys.reduce((sum, id) => sum + savedBy(id), 0);
+  const savingsKnown = positions.map((p) => (p && p.hasSnapshot ? p.savings : null)).filter((v) => v !== null);
+  const savingsEnd = savingsKnown.length ? savingsKnown.at(-1) : null;
+  const savingsGrowth = savingsKnown.length > 1 ? savingsKnown.at(-1) - savingsKnown[0] : null;
   const depositItems = [...totals.depositsByAccount].map(([id, v]) => { const a = targetInfo(state, id); return { label: a.name, value: v, color: a.color ?? C.category }; });
 
   return h('div', { class: 'stack' },
@@ -4124,6 +4163,14 @@ function renderStats(ctx) {
         kpi('Kredyty ogółem', totals.loans, { hint: 'suma rat z kategorii oznaczonych jako kredyt' }),
         kpi('Wpłaty na konta wirtualne', totals.deposits),
         kpi('Wydane z kont wirtualnych', totals.accountSpend))),
+    section('Oszczędności',
+      h('div', { class: 'kpi-grid', id: 'stats-savings' },
+        kpi('Odłożone z przychodów', savedTotal, { id: 'stats-saved', kind: 'deposit', hint: 'wpłaty na oszczędności, ING i ŻR – wliczone w „wpłaty na konta”, nie w „faktycznie wydane”' }),
+        ...savingsKeys.map((id) => kpi(SPECIAL_TARGETS[id].name, savedBy(id), { id: `stats-saved-${id.slice(1)}`, kind: 'deposit' })),
+        savingsEnd === null ? null : kpi('Stan oszczędności (OKO)', savingsEnd, { id: 'stats-savings-now', hint: 'z ostatnich wpisanych sald w tym roku' }),
+        savingsGrowth === null ? null : kpi('Przyrost oszczędności w roku', savingsGrowth, { id: 'stats-savings-growth', hint: 'różnica stanu między pierwszym a ostatnim wpisanym saldem' })),
+      savedTotal || savingsEnd !== null ? null : h('p', { class: 'muted' }, 'Brak odłożonych kwot i sald w tym roku.'),
+      savedTotal ? barChart({ title: 'Odłożone z przychodów w miesiącach', labels, series: savingsKeys.map((id) => ({ name: SPECIAL_TARGETS[id].name, color: SPECIAL_TARGETS[id].color, values: months.map((m) => m.depositsByAccount.get(id) || 0) })), fmt: formatMoney }) : null),
     h('div', { class: 'chart-grid' },
       section(null, barChart({ title: 'Przychody i wydatki w miesiącach', labels, series: [
         { name: 'Przychody', color: C.income, values: months.map((m) => m.income) },

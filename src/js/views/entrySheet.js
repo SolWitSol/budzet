@@ -62,12 +62,36 @@ function describe(state, kind, target, date) {
   };
 }
 
+/** Modal question "Zapłacone?": resolves true (Tak), false (Nie) or null (Anuluj). Closing it any other way counts as Anuluj. */
+function askPaid(title, cents) {
+  return new Promise((resolve) => {
+    const dlg = h('dialog', { class: 'dialog dialog--paid', id: 'paid-dialog', 'aria-labelledby': 'paid-q' },
+      h('p', { id: 'paid-q', class: 'paid-q' }, 'Czy ten wydatek jest już zapłacony?'),
+      h('p', { class: 'muted' }, `${title}: ${formatMoney(cents)}`),
+      h('div', { class: 'paid-q__buttons' },
+        h('button', { type: 'button', class: 'paidask__opt paidask__opt--yes is-big', id: 'paid-yes', onclick: () => done(true) }, '✓ Tak'),
+        h('button', { type: 'button', class: 'paidask__opt paidask__opt--no is-big', id: 'paid-no', onclick: () => done(false) }, '✕ Nie')),
+      h('button', { type: 'button', class: 'btn btn--small', id: 'paid-cancel', onclick: () => done(null) }, 'Anuluj'));
+    let finished = false;
+    function done(answer) {
+      if (finished) return;
+      finished = true;
+      if (dlg.open) dlg.close();
+      dlg.remove();
+      resolve(answer);
+    }
+    dlg.addEventListener('cancel', (e) => { e.preventDefault(); done(null); }); // Esc / back
+    document.body.append(dlg);
+    dlg.showModal();
+  });
+}
+
 export function openEntrySheet({ kind, target }) {
   const state = getState();
   const parent = kind === 'spend' ? state.accounts.find((a) => a.id === target) : kind === 'expense' ? state.categories.find((c) => c.id === target) : null;
   const subs = parent?.subs || [];
   const needsNote = kind === 'expense' && parent?.special === 'outside';
-  const v = { amount: '', date: todayISO(), note: '', paid: false, subId: parent?.defaultSub || '', repeat: false, showDate: false, showNote: false };
+  const v = { amount: '', date: todayISO(), note: '', subId: parent?.defaultSub || '', repeat: false, showDate: false, showNote: false };
   const info = describe(state, kind, target, () => (isValidDate(v.date) ? v.date : todayISO()));
 
   openDialog({
@@ -87,22 +111,16 @@ export function openEntrySheet({ kind, target }) {
       const noteBtn = h('button', { type: 'button', class: 'chipbtn', id: 'sheet-note-btn', hidden: needsNote, onclick: () => { noteBox.hidden = !noteBox.hidden; if (!noteBox.hidden) noteInput.focus(); } }, '＋ Opis');
       const repeat = h('input', { type: 'checkbox', id: 'sheet-repeat', onchange: (e) => { v.repeat = e.target.checked; } });
 
-      // "Zapłacone?" is asked right away, only for tracked fixed expenses; the default is No (a calm, unpaid state).
+      // After tapping Zapisz a tracked fixed expense must be answered "Zapłacone? Tak / Nie" (no default; Anuluj goes back without saving).
       const tracked = kind === 'expense' && parent && !parent.special && parent.track !== false;
-      const paidRow = tracked ? h('div', { class: 'paidask', id: 'sheet-paid', role: 'group', 'aria-label': 'Czy zapłacone?' }) : null;
-      const drawPaid = () => paidRow?.replaceChildren(
-        h('span', { class: 'paidask__label' }, 'Zapłacone?'),
-        ...[[false, '✕ Nie'], [true, '✓ Tak']].map(([val, label]) => h('button', { type: 'button', class: `paidask__opt paidask__opt--${val ? 'yes' : 'no'}`, id: `sheet-paid-${val ? 'yes' : 'no'}`, 'aria-pressed': v.paid === val ? 'true' : 'false', onclick: () => { v.paid = val; drawPaid(); } }, label)));
-      drawPaid();
       const canMarkPaid = () => tracked && (!subs.length || Boolean(v.subId));
 
       const subRow = subs.length ? h('div', { class: 'subchips', role: 'group', 'aria-label': 'Podkategoria', id: 'sheet-subs' }) : null;
       const drawSubs = () => subRow?.replaceChildren(...subs.map((x) => h('button', {
         type: 'button', class: 'subchip', 'data-sub': x.id, 'aria-pressed': v.subId === x.id ? 'true' : 'false',
-        onclick: () => { v.subId = v.subId === x.id ? '' : x.id; drawSubs(); if (paidRow) paidRow.hidden = !canMarkPaid(); },
+        onclick: () => { v.subId = v.subId === x.id ? '' : x.id; drawSubs(); },
       }, x.name)));
       drawSubs();
-      if (paidRow) paidRow.hidden = !canMarkPaid();
 
       function refresh() {
         const cents = keypadCents(v.amount);
@@ -123,7 +141,7 @@ export function openEntrySheet({ kind, target }) {
         h('div', { class: 'sheet__head' },
           h('span', { class: 'sheet__dot', 'aria-hidden': 'true' }),
           h('div', { class: 'sheet__titles' }, h('strong', { class: 'sheet__title' }, info.title), infoEl)),
-        subRow, paidRow,
+        subRow,
         amountEl, warnEl,
         h('div', { class: 'keypad', role: 'group', 'aria-label': 'Klawiatura kwoty' },
           KEYS.map((k) => h('button', { type: 'button', class: `key${k === 'back' ? ' key--back' : ''}`, 'data-key': k, 'aria-label': k === 'back' ? 'Usuń cyfrę' : k === ',' ? 'Przecinek' : k, onclick: () => press(k) }, KEY_LABEL[k] || k))),
@@ -131,7 +149,7 @@ export function openEntrySheet({ kind, target }) {
           h('label', { class: 'chipbtn chipbtn--check' }, repeat, h('span', {}, '🔁 Co miesiąc'))),
         dateBox, noteBox, errEl, saveBtn);
 
-      root.addEventListener('submit', (e) => {
+      root.addEventListener('submit', async (e) => {
         e.preventDefault();
         const cents = keypadCents(v.amount);
         const tx = cleanTransaction({
@@ -144,7 +162,12 @@ export function openEntrySheet({ kind, target }) {
         });
         const problem = entryProblem(tx, getState());
         if (problem) { errEl.textContent = problem; if (needsNote) noteInput.focus(); return; }
-        const markPaid = canMarkPaid() && v.paid;
+        let markPaid = false;
+        if (canMarkPaid()) {
+          const answer = await askPaid(`${info.title}${v.subId ? ` › ${subs.find((x) => x.id === v.subId)?.name}` : ''}`, cents);
+          if (answer === null) return; // cancelled: back to the keypad, nothing saved
+          markPaid = answer;
+        }
         const paidMonth = monthKey(v.date);
         const recurringId = v.repeat ? newId('rec') : null;
         const warning = info.after(cents);
