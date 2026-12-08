@@ -276,3 +276,25 @@ test('rotating accounts: new physical accounts, added once to old data, own bala
   assert.equal(accountBalances(s, '2026-12-31').get('acc_car'), before.bal.get('acc_car'));
   assert.equal(s.transactions.length, 4);
 });
+
+test('rotating account: a plain spend without category needs a note, lowers the balance and counts as "Poza budżetem" once', async () => {
+  const { accountBalances } = await import('../src/js/core/calc.js');
+  const s = createDefaultState();
+  s.transactions.push(tx('income', '2026-12-01', 1000000, { person: 'Adam' }), tx('deposit', '2026-12-02', 200000, { accountId: 'acc_rot_adam' }));
+  const toDistribute = monthStats(s, '2026-12').toDistribute;
+  const noNote = tx('spend', '2026-12-10', 15000, { accountId: 'acc_rot_adam' });
+  assert.match(entryProblem(noNote, s), /opisu/);
+  assert.equal(entryProblem({ ...noNote, note: 'lekarz' }, s), null);
+  assert.equal(entryProblem(tx('spend', '2026-12-10', 100, { accountId: 'acc_car' }), s), null); // other accounts: note optional
+  s.transactions.push({ ...noNote, note: 'lekarz' });
+  assert.equal(accountBalances(s, '2026-12-31').get('acc_rot_adam'), 185000);
+  const m = monthStats(s, '2026-12');
+  assert.equal(m.byCategory.get('cat_outside'), 15000);
+  assert.equal(m.spending, 15000); // counted once
+  assert.equal(m.toDistribute, toDistribute);
+  assert.ok(!m.spendByAccount.has('acc_rot_adam'));
+  // a refill (via) is not "outside"
+  s.transactions.push(tx('spend', '2026-12-11', 5000, { accountId: 'acc_car', via: 'acc_rot_adam', grp: 'g1' }));
+  assert.equal(monthStats(s, '2026-12').byCategory.get('cat_outside'), 15000);
+  assert.deepEqual(normalizeState(JSON.parse(JSON.stringify(s))).transactions.length, s.transactions.length);
+});

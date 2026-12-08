@@ -178,6 +178,7 @@ export function entryProblem(tx, state) {
   if (base) return base;
   const cat = tx.type === 'expense' ? state.categories.find((c) => c.id === tx.categoryId) : null;
   if (cat?.special === 'outside' && !String(tx.note || '').trim()) return 'Przy wydatku poza budżetem opis jest obowiązkowy.';
+  if (tx.type === 'spend' && !tx.via && state.accounts.find((a) => a.id === tx.accountId)?.rotating && !String(tx.note || '').trim()) return 'Wydatek z konta rotacyjnego (bez kategorii) wymaga opisu.';
   return null;
 }
 

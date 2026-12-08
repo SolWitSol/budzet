@@ -513,6 +513,7 @@ function entryProblem(tx, state) {
   if (base) return base;
   const cat = tx.type === 'expense' ? state.categories.find((c) => c.id === tx.categoryId) : null;
   if (cat?.special === 'outside' && !String(tx.note || '').trim()) return 'Przy wydatku poza budżetem opis jest obowiązkowy.';
+  if (tx.type === 'spend' && !tx.via && state.accounts.find((a) => a.id === tx.accountId)?.rotating && !String(tx.note || '').trim()) return 'Wydatek z konta rotacyjnego (bez kategorii) wymaga opisu.';
   return null;
 }
 
@@ -1373,6 +1374,8 @@ function monthStats(state, key) {
     bySub: new Map(), // 'accountOrCategoryId/subId' (subId empty = no sub-category), spending only
   };
   const loanIds = new Set(state.categories.filter((c) => c.loan).map((c) => c.id));
+  const rotatingIds = new Set(state.accounts.filter((a) => a.rotating).map((a) => a.id));
+  const outsideId = (state.categories.find((c) => c.special === 'outside') || { id: 'cat_outside' }).id;
   for (const t of state.transactions) {
     if (monthKey(t.date) !== key) continue;
     if (t.type === SET_BALANCE) continue; // corrections are not budget activity
@@ -1388,6 +1391,12 @@ function monthStats(state, key) {
         break;
       case 'spend':
         stats.accountSpend += t.amount;
+        if (rotatingIds.has(t.accountId) && !t.via) {
+          // Spending straight from a rotating account has no category: it is shown as "Poza budżetem" (counted once, in accountSpend).
+          inc(stats.byCategory, outsideId, t.amount);
+          inc(stats.bySub, `${outsideId}/`, t.amount);
+          break;
+        }
         inc(stats.spendByAccount, t.accountId, t.amount);
         inc(stats.bySub, `${t.accountId}/${t.subId || ''}`, t.amount);
         break;
@@ -2792,7 +2801,7 @@ function describe(state, kind, target, date) {
     };
   }
   return {
-    title: acc.name, color: acc.color,
+    title: acc.rotating ? `${acc.name} · poza budżetem` : acc.name, color: acc.color,
     info: () => `Saldo konta: ${formatMoney(balance())}`,
     after: (cents) => {
       if (!cents) return null;
@@ -2833,7 +2842,7 @@ function openEntrySheet({ kind, target }) {
   const state = getState();
   const parent = kind === 'spend' ? state.accounts.find((a) => a.id === target) : kind === 'expense' ? state.categories.find((c) => c.id === target) : null;
   const subs = parent?.subs || [];
-  const needsNote = kind === 'expense' && parent?.special === 'outside';
+  const needsNote = (kind === 'expense' && parent?.special === 'outside') || (kind === 'spend' && parent?.rotating === true); // a rotating account has no categories: the description says what it was
   const v = { amount: '', date: todayISO(), note: '', subId: parent?.defaultSub || '', repeat: false, showDate: false, showNote: false };
   const info = describe(state, kind, target, () => (isValidDate(v.date) ? v.date : todayISO()));
 
@@ -3006,6 +3015,7 @@ const { update, getState } = __modules['store.js'];
 const { getPref } = __modules['prefs.js'];
 const { buildRefill, undoRefill } = __modules['core/refill.js'];
 const { virtualAccounts } = __modules['views/common.js'];
+const { openEntrySheet } = __modules['views/entrySheet.js'];
 // "Uzupełnij konto rotacyjne": several rows (virtual account · sub-category · amount) → the card is full again.
 
 function refillDialog(rotatingId) {
@@ -3054,7 +3064,11 @@ function refillDialog(rotatingId) {
         h('div', { class: 'form-actions' }, h('button', { type: 'button', class: 'btn btn--small', id: 'refill-add', onclick: () => addRow().focus() }, '＋ Dodaj pozycję'), total),
         h('div', { class: 'field' }, h('label', { for: 'refill-date' }, 'Data'), date),
         err,
-        h('div', { class: 'form-actions' }, h('button', { type: 'submit', class: 'btn btn--primary', id: 'refill-save' }, 'Uzupełnij'), h('button', { type: 'button', class: 'btn', onclick: close }, 'Anuluj')));
+        h('div', { class: 'form-actions' }, h('button', { type: 'submit', class: 'btn btn--primary', id: 'refill-save' }, 'Uzupełnij'), h('button', { type: 'button', class: 'btn', onclick: close }, 'Anuluj')),
+        h('p', { class: 'refill__alt' },
+          h('button', { type: 'button', class: 'linkbtn', id: 'refill-deposit', onclick: () => { close(); openEntrySheet({ kind: 'deposit', target: rotatingId }); } }, 'Uzupełnij zwykłą wpłatą'),
+          ' · ',
+          h('button', { type: 'button', class: 'linkbtn', id: 'refill-outside', onclick: () => { close(); openEntrySheet({ kind: 'spend', target: rotatingId }); } }, 'Wydatek poza budżetem z tego konta')));
       addRow();
       form.addEventListener('submit', (e) => {
         e.preventDefault();

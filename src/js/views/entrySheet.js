@@ -49,7 +49,7 @@ function describe(state, kind, target, date) {
     };
   }
   return {
-    title: acc.name, color: acc.color,
+    title: acc.rotating ? `${acc.name} · poza budżetem` : acc.name, color: acc.color,
     info: () => `Saldo konta: ${formatMoney(balance())}`,
     after: (cents) => {
       if (!cents) return null;
@@ -90,7 +90,7 @@ export function openEntrySheet({ kind, target }) {
   const state = getState();
   const parent = kind === 'spend' ? state.accounts.find((a) => a.id === target) : kind === 'expense' ? state.categories.find((c) => c.id === target) : null;
   const subs = parent?.subs || [];
-  const needsNote = kind === 'expense' && parent?.special === 'outside';
+  const needsNote = (kind === 'expense' && parent?.special === 'outside') || (kind === 'spend' && parent?.rotating === true); // a rotating account has no categories: the description says what it was
   const v = { amount: '', date: todayISO(), note: '', subId: parent?.defaultSub || '', repeat: false, showDate: false, showNote: false };
   const info = describe(state, kind, target, () => (isValidDate(v.date) ? v.date : todayISO()));
 

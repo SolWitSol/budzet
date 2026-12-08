@@ -383,6 +383,31 @@ await step('Konto rotacyjne: wpłata 2000, uzupełnienie z kilku kont wirtualnyc
   assert.equal(await bal(page, 'acc_car'), car0 - 20000); // only the last refill was undone
 });
 
+await step('Konto rotacyjne: awaryjna wpłata i wydatek poza budżetem z opisem', async () => {
+  const rot0 = await bal(page, 'acc_rot_adam');
+  await goAdd(page, 'spend');
+  await page.click('#tile-spend-acc_rot_adam');
+  await page.waitForSelector('#refill-dialog[open]');
+  await page.click('#refill-deposit'); // normal deposit keypad
+  await page.waitForSelector('#entry-sheet[open]');
+  for (const k of ['1', '0', '0']) await page.click(`.key[data-key="${k}"]`);
+  await page.click('#sheet-save');
+  await page.waitForSelector('#entry-sheet', { state: 'detached' });
+  assert.equal(await bal(page, 'acc_rot_adam'), rot0 + 10000);
+  await goAdd(page, 'spend');
+  await page.click('#tile-spend-acc_rot_adam');
+  await page.waitForSelector('#refill-dialog[open]');
+  await page.click('#refill-outside');
+  await page.waitForSelector('#entry-sheet[open]');
+  for (const k of ['4', '0']) await page.click(`.key[data-key="${k}"]`);
+  await page.click('#sheet-save');
+  assert.match(await page.locator('#sheet-error').textContent(), /opis/i); // description is mandatory
+  await page.fill('#sheet-note', 'Apteka');
+  await page.click('#sheet-save');
+  await page.waitForSelector('#entry-sheet', { state: 'detached' });
+  assert.equal(await bal(page, 'acc_rot_adam'), rot0 + 10000 - 4000);
+});
+
 await step('Usuwanie konta: wybór co z saldem, saldo przenosi się, historia zostaje, przywracanie', async () => {
   await go(page, 'manage');
   await page.fill('#acc-new-name', 'Basen');

@@ -6,6 +6,7 @@ import { update, getState } from '../store.js';
 import { getPref } from '../prefs.js';
 import { buildRefill, undoRefill } from '../core/refill.js';
 import { virtualAccounts } from './common.js';
+import { openEntrySheet } from './entrySheet.js';
 
 // "Uzupełnij konto rotacyjne": several rows (virtual account · sub-category · amount) → the card is full again.
 
@@ -55,7 +56,11 @@ export function refillDialog(rotatingId) {
         h('div', { class: 'form-actions' }, h('button', { type: 'button', class: 'btn btn--small', id: 'refill-add', onclick: () => addRow().focus() }, '＋ Dodaj pozycję'), total),
         h('div', { class: 'field' }, h('label', { for: 'refill-date' }, 'Data'), date),
         err,
-        h('div', { class: 'form-actions' }, h('button', { type: 'submit', class: 'btn btn--primary', id: 'refill-save' }, 'Uzupełnij'), h('button', { type: 'button', class: 'btn', onclick: close }, 'Anuluj')));
+        h('div', { class: 'form-actions' }, h('button', { type: 'submit', class: 'btn btn--primary', id: 'refill-save' }, 'Uzupełnij'), h('button', { type: 'button', class: 'btn', onclick: close }, 'Anuluj')),
+        h('p', { class: 'refill__alt' },
+          h('button', { type: 'button', class: 'linkbtn', id: 'refill-deposit', onclick: () => { close(); openEntrySheet({ kind: 'deposit', target: rotatingId }); } }, 'Uzupełnij zwykłą wpłatą'),
+          ' · ',
+          h('button', { type: 'button', class: 'linkbtn', id: 'refill-outside', onclick: () => { close(); openEntrySheet({ kind: 'spend', target: rotatingId }); } }, 'Wydatek poza budżetem z tego konta')));
       addRow();
       form.addEventListener('submit', (e) => {
         e.preventDefault();

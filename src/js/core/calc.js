@@ -55,6 +55,8 @@ export function monthStats(state, key) {
     bySub: new Map(), // 'accountOrCategoryId/subId' (subId empty = no sub-category), spending only
   };
   const loanIds = new Set(state.categories.filter((c) => c.loan).map((c) => c.id));
+  const rotatingIds = new Set(state.accounts.filter((a) => a.rotating).map((a) => a.id));
+  const outsideId = (state.categories.find((c) => c.special === 'outside') || { id: 'cat_outside' }).id;
   for (const t of state.transactions) {
     if (monthKey(t.date) !== key) continue;
     if (t.type === SET_BALANCE) continue; // corrections are not budget activity
@@ -70,6 +72,12 @@ export function monthStats(state, key) {
         break;
       case 'spend':
         stats.accountSpend += t.amount;
+        if (rotatingIds.has(t.accountId) && !t.via) {
+          // Spending straight from a rotating account has no category: it is shown as "Poza budżetem" (counted once, in accountSpend).
+          inc(stats.byCategory, outsideId, t.amount);
+          inc(stats.bySub, `${outsideId}/`, t.amount);
+          break;
+        }
         inc(stats.spendByAccount, t.accountId, t.amount);
         inc(stats.bySub, `${t.accountId}/${t.subId || ''}`, t.amount);
         break;
