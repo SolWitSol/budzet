@@ -36,7 +36,10 @@ export function renderSheet(ctx) {
       ...depAccounts.map((a) => ({ label: targetInfo(state, a.id).name, kind: 'deposit', target: a.id, color: a.color, item: a })),
       ...Object.entries({ ...SPECIAL_TARGETS, ...ROTATING_TARGETS }).map(([id, t]) => ({ label: t.name, kind: 'deposit', target: id, color: t.color, item: { id, name: t.name, color: t.color } })),
       { label: 'Do rozdysponowania', calc: (m) => m.toDistribute, cls: 'calc calc--key', id: 'to-distribute' }] },
-    { title: 'Wydatki z kont wirtualnych', cls: 'grp-spend', cols: spendAccounts.map((a) => ({ label: targetInfo(state, a.id).name, kind: 'spend', target: a.id, color: a.color, item: a })) },
+    { title: 'Wydatki z kont wirtualnych', cls: 'grp-spend', cols: [
+      ...spendAccounts.map((a) => ({ label: targetInfo(state, a.id).name, kind: 'spend', target: a.id, color: a.color, item: a })),
+      // savings pools and rotating accounts appear here only in years when something was paid straight from them
+      ...Object.entries({ ...SPECIAL_TARGETS, ...ROTATING_TARGETS }).filter(([id]) => usedInYear(state, year, (t) => t.type === 'spend' && t.accountId === id)).map(([id, t]) => ({ label: t.name, kind: 'spend', target: id, color: t.color, item: { id, name: t.name, color: t.color } }))] },
     { title: 'Razem', cls: 'grp-total', cols: [{ label: 'Wydatki', calc: (m) => m.outflow, cls: 'calc' }] },
   ].filter((g) => g.cols.length);
   const cols = groups.flatMap((g) => g.cols.map((c) => ({ ...c, group: g.cls })));

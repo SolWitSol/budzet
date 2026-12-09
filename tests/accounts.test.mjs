@@ -73,9 +73,9 @@ test('deposit from income to savings, Adam ING and ŻR: lowers "do rozdysponowan
 });
 function createWithoutSpecials(s) { const c = structuredClone(s); c.transactions = c.transactions.filter((t) => !String(t.accountId).startsWith('@')); return c; }
 
-test('special targets work for deposits and transfers, never for spending', () => {
+test('special targets work for deposits, transfers and (with a description) spending', () => {
   const s = createDefaultState();
-  assert.notEqual(validateTransaction(tx('x', 'spend', 100, { accountId: '@savings' }), s), null);
+  assert.equal(validateTransaction(tx('x', 'spend', 100, { accountId: '@savings' }), s), null);
   assert.equal(validateTransaction(tx('y', 'transfer', 100, { accountId: '@ing', toAccountId: 'acc_car' }), s), null);
   assert.notEqual(validateTransaction(tx('y2', 'transfer', 100, { accountId: '@ing', toAccountId: '@zr' }), s), null); // pool to pool changes nothing
   assert.equal(validateTransaction(tx('z', 'deposit', 100, { accountId: '@zr' }), s), null);

@@ -294,7 +294,7 @@ test('rotating accounts as deposit targets: a deposit raises the balance and tot
   s.transactions.push(tx('income', '2026-12-01', 1000000, { person: 'Adam' }));
   const dep = tx('deposit', '2026-12-03', 50000, { accountId: '@rot_adam' });
   assert.equal(validateTransaction(dep, s), null);
-  assert.ok(validateTransaction(tx('spend', '2026-12-03', 100, { accountId: '@rot_adam' }), s)); // deposit-only
+  assert.equal(validateTransaction(tx('spend', '2026-12-03', 100, { accountId: '@rot_adam' }), s), null); // spending from it is allowed too (see transfers.test)
   s.transactions.push(dep, tx('spend', '2026-12-05', 20000, { accountId: 'acc_car', card: 'Adam' }));
   const m = monthStats(s, '2026-12');
   assert.equal(m.toDistribute, 1000000 - 50000); // the deposit comes from income

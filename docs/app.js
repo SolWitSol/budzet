@@ -486,7 +486,7 @@ function validateTransaction(tx, state) {
   const accountIds = new Set(state.accounts.map((a) => a.id));
   const withTargets = new Set(accountIds);
   for (const id of [...Object.keys(SPECIAL_TARGETS), ...Object.keys(ROTATING_TARGETS)]) withTargets.add(id);
-  if (tx.type === 'deposit') for (const id of withTargets) accountIds.add(id);
+  if (tx.type === 'deposit' || tx.type === 'spend') for (const id of withTargets) accountIds.add(id);
   if (tx.type === SET_BALANCE) {
     if (!isInt(tx.amount) || Math.abs(tx.amount) > 1e13) return 'Saldo jest nieprawidłowe.';
     return accountIds.has(tx.accountId) || Object.hasOwn(ROTATING_TARGETS, tx.accountId) ? null : 'Wybierz konto wirtualne.';
@@ -525,6 +525,7 @@ function validateTransaction(tx, state) {
 function entryProblem(tx, state) {
   const base = validateTransaction(tx, state);
   if (base) return base;
+  if (tx.type === 'spend' && (isSpecialTarget(tx.accountId) || isRotatingTarget(tx.accountId)) && !String(tx.note || '').trim()) return 'Przy wydatku z oszczędności, ING, ŻR lub konta rotacyjnego opis jest obowiązkowy.';
   const cat = tx.type === 'expense' ? state.categories.find((c) => c.id === tx.categoryId) : null;
   if ((cat?.special === 'outside' || tx.card === CARD_NONE) && !String(tx.note || '').trim()) return 'Przy wydatku poza budżetem opis jest obowiązkowy.';
   return null;
@@ -536,9 +537,11 @@ function cleanTransaction(tx) {
   if (PEOPLE.includes(tx.by)) base.by = tx.by; // who added the entry
   if (isInt(tx.at) && tx.at > 0) base.at = tx.at; // when (ms since 1970), for the "latest entries" list
   if (tx.type === 'income') return { ...base, person: tx.person };
-  const subId = typeof tx.subId === 'string' && tx.subId ? { subId: tx.subId } : {};
+  // Pools (savings / ING / ŻR) and rotating accounts have no sub-categories and are never paid "with a card".
+  const pool = tx.type === 'spend' && (isSpecialTarget(tx.accountId) || isRotatingTarget(tx.accountId));
+  const subId = !pool && typeof tx.subId === 'string' && tx.subId ? { subId: tx.subId } : {};
   // `card`: the spend (or an "Poza budżetem" expense) was paid with the rotating card of Adam / Ada (the balance of the virtual account changes as usual).
-  const card = (tx.type === 'spend' || tx.type === 'expense') && (CARDS.includes(tx.card) || tx.card === CARD_NONE) ? { card: tx.card } : {};
+  const card = !pool && (tx.type === 'spend' || tx.type === 'expense') && (CARDS.includes(tx.card) || tx.card === CARD_NONE) ? { card: tx.card } : {};
   if (tx.type === 'spend') return { ...base, accountId: tx.accountId, ...subId, ...card };
   if (tx.type === 'deposit' || tx.type === SET_BALANCE) return { ...base, accountId: tx.accountId };
   if (tx.type === 'expense') return { ...base, categoryId: tx.categoryId, ...subId, ...card };
@@ -1532,7 +1535,7 @@ function periodKeys(state, today) {
 
 /** Spending from a virtual account or "Poza budżetem" – the only entries a rotating card could have paid. */
 function canBeCardPayment(state, t) {
-  if (t.type === 'spend') return state.accounts.find((a) => a.id === t.accountId)?.location !== 'own';
+  if (t.type === 'spend') { const acc = state.accounts.find((a) => a.id === t.accountId); return Boolean(acc) && acc.location !== 'own'; } // pools and rotating accounts are not paid by card
   if (t.type === 'expense') return state.categories.find((c) => c.id === t.categoryId)?.special === 'outside';
   return false;
 }
@@ -1714,10 +1717,11 @@ function rotatingBalance(state, card, date) {
     .reduce((s, t) => s + t.amount, 0);
   let base = state.settings.rotatingPool?.[card] ?? 0;
   // A transfer into the rotating account adds to its base, a transfer out of it takes from it (like a deposit / a withdrawal).
-  const touches = (t) => t.date <= date && ((t.accountId === id && (t.type === 'deposit' || t.type === SET_BALANCE || t.type === 'transfer')) || (t.type === 'transfer' && t.toAccountId === id));
+  const touches = (t) => t.date <= date && ((t.accountId === id && (t.type === 'deposit' || t.type === 'spend' || t.type === SET_BALANCE || t.type === 'transfer')) || (t.type === 'transfer' && t.toAccountId === id));
   const events = chronological(state.transactions.filter(touches));
   for (const e of events) {
     if (e.type === 'deposit') base += e.amount;
+    else if (e.type === 'spend') base -= e.amount; // paid straight from the rotating account (not a card payment tagged on another account)
     else if (e.type === 'transfer') base += e.toAccountId === id ? e.amount : -e.amount;
     else base = e.amount + spentInPeriod(periodKey(e.date), e.date, false);
   }
@@ -2089,7 +2093,7 @@ function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultType = 'sp
       h('div', { class: 'form-grid' },
         field({ label: 'Data', id: `${idPrefix}-date`, error: errors.date, input: h('input', { type: 'date', value: values.date, required: true, oninput: (e) => { values.date = e.target.value; updateAvail(); } }) }),
         field({ label: 'Kwota (zł)', id: `${idPrefix}-amount`, error: errors.amount, input: h('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', placeholder: 'np. 250,00', value: values.amountText, required: true, oninput: (e) => { values.amountText = e.target.value; updateAvail(); } }) }),
-        field({ label: (values.type === 'expense' && state.categories.find((c) => c.id === values.categoryId)?.special === 'outside') || values.card === CARD_NONE ? 'Opis (obowiązkowy)' : 'Opis (opcjonalnie)', id: `${idPrefix}-note`, input: h('input', { type: 'text', maxlength: 200, placeholder: values.type === 'spend' ? 'np. paliwo, naprawa' : '', value: values.note, oninput: (e) => { values.note = e.target.value; } }) })),
+        field({ label: (values.type === 'expense' && state.categories.find((c) => c.id === values.categoryId)?.special === 'outside') || values.card === CARD_NONE || (values.type === 'spend' && isPool(values.accountId)) ? 'Opis (obowiązkowy)' : 'Opis (opcjonalnie)', id: `${idPrefix}-note`, input: h('input', { type: 'text', maxlength: 200, placeholder: values.type === 'spend' ? 'np. paliwo, naprawa' : '', value: values.note, oninput: (e) => { values.note = e.target.value; } }) })),
       availEl,
       errors.form ? h('p', { class: 'form-error', role: 'alert' }, errors.form) : null,
       h('div', { class: 'form-actions' },
@@ -2143,6 +2147,11 @@ function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultType = 'sp
       after < 0 ? h('span', { class: 'avail__warn' }, ' ⚠ Wpłacasz więcej niż zostało z przychodów wspólnych.') : null].filter(Boolean));
   }
 
+  const isPool = (id) => Object.hasOwn(SPECIAL_TARGETS, id) || Object.hasOwn(ROTATING_TARGETS, id);
+  const spendPoolHint = (id) => (Object.hasOwn(ROTATING_TARGETS, id)
+    ? 'Obniża saldo konta rotacyjnego od razu. Opis jest obowiązkowy (to wydatek poza kategoriami).'
+    : 'Wydatek z oszczędności / ING / ŻR: liczy się w statystykach, a opis jest obowiązkowy. Saldo banku zaktualizuj w „Ustaw salda”.');
+
   /** Plain-words effect of the chosen transfer (what it changes and what stays a memo). */
   function transferHint(v) {
     if (!v.accountId || !v.toAccountId) return 'Przeniesienie zmienia salda wybranych kont. Oszczędności, ING i ŻR to pule: ich saldo wpisujesz w „Ustaw salda”.';
@@ -2159,10 +2168,14 @@ function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultType = 'sp
     switch (values.type) {
       case 'income':
         return [chipGroup({ legend: 'Czyj przychód', id: `${p}-person`, name: `${p}-person`, options: PEOPLE.map((x) => [x, x]), value: values.person, onchange: pick('person', `${p}-person`) })];
-      case 'deposit':
       case 'spend':
+        // any account, savings pool or rotating account: a grouped dropdown instead of a long row of chips
+        return [
+          field({ label: 'Z konta', id: `${p}-account`, error: errors.account, input: endpointSelect({ id: `${p}-account`, name: `${p}-account`, value: values.accountId, groups: endpointGroups(state, [values.accountId]), onchange: (x) => { values.accountId = x; render(); } }) }),
+          ...(isPool(values.accountId) ? [h('p', { class: 'field__hint' }, spendPoolHint(values.accountId))] : subGroup(p))];
+      case 'deposit':
         if (!activeAccounts(state).length) return [h('p', { class: 'form-error' }, 'Najpierw dodaj konto wirtualne w zakładce „Konta”.')];
-        return [chipGroup({ legend: values.type === 'deposit' ? 'Na konto' : 'Z konta', id: `${p}-account`, name: `${p}-account`, options: accountOpts(), value: values.accountId, error: errors.account, onchange: pick('accountId', `${p}-account`) }), ...(values.type === 'spend' ? subGroup(p) : [])];
+        return [chipGroup({ legend: 'Na konto', id: `${p}-account`, name: `${p}-account`, options: accountOpts(), value: values.accountId, error: errors.account, onchange: pick('accountId', `${p}-account`) })];
       case 'expense':
         if (!activeCategories(state).length) return [h('p', { class: 'form-error' }, 'Najpierw dodaj kategorię w zakładce „Konta”.')];
         return [chipGroup({ legend: 'Kategoria', id: `${p}-category`, name: `${p}-category`, options: categoryOpts(), value: values.categoryId, error: errors.category, onchange: pick('categoryId', `${p}-category`) }), ...subGroup(p)];
@@ -2196,7 +2209,8 @@ function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultType = 'sp
     if (!errors.amount) {
       const err = entryProblem(candidate, getState());
       if (err) {
-        if (/dat/i.test(err)) errors.date = err;
+        if (/opis/i.test(err)) errors.form = err; // checked first: "wydatku" contains "dat"
+        else if (/dat/i.test(err)) errors.date = err;
         else if (/przychód/.test(err)) errors.form = err;
         else if (/docelowe/.test(err)) errors.toAccount = err;
         else if (/konto|Konto/.test(err)) errors.account = err;
@@ -4107,7 +4121,10 @@ function renderSheet(ctx) {
       ...depAccounts.map((a) => ({ label: targetInfo(state, a.id).name, kind: 'deposit', target: a.id, color: a.color, item: a })),
       ...Object.entries({ ...SPECIAL_TARGETS, ...ROTATING_TARGETS }).map(([id, t]) => ({ label: t.name, kind: 'deposit', target: id, color: t.color, item: { id, name: t.name, color: t.color } })),
       { label: 'Do rozdysponowania', calc: (m) => m.toDistribute, cls: 'calc calc--key', id: 'to-distribute' }] },
-    { title: 'Wydatki z kont wirtualnych', cls: 'grp-spend', cols: spendAccounts.map((a) => ({ label: targetInfo(state, a.id).name, kind: 'spend', target: a.id, color: a.color, item: a })) },
+    { title: 'Wydatki z kont wirtualnych', cls: 'grp-spend', cols: [
+      ...spendAccounts.map((a) => ({ label: targetInfo(state, a.id).name, kind: 'spend', target: a.id, color: a.color, item: a })),
+      // savings pools and rotating accounts appear here only in years when something was paid straight from them
+      ...Object.entries({ ...SPECIAL_TARGETS, ...ROTATING_TARGETS }).filter(([id]) => usedInYear(state, year, (t) => t.type === 'spend' && t.accountId === id)).map(([id, t]) => ({ label: t.name, kind: 'spend', target: id, color: t.color, item: { id, name: t.name, color: t.color } }))] },
     { title: 'Razem', cls: 'grp-total', cols: [{ label: 'Wydatki', calc: (m) => m.outflow, cls: 'calc' }] },
   ].filter((g) => g.cols.length);
   const cols = groups.flatMap((g) => g.cols.map((c) => ({ ...c, group: g.cls })));
@@ -4768,7 +4785,7 @@ function describeKey(state, key) {
 
 function spendingTable(state, months, totals, detail = false) {
   const rows = detail ? [...totals.bySub].map(([key, total]) => ({ ...describeKey(state, key), values: months.map((m) => m.bySub.get(key) || 0), total })).sort((a, b) => b.total - a.total) : [
-    ...state.accounts.filter((a) => totals.spendByAccount.get(a.id)).map((a) => ({ label: targetInfo(state, a.id).name, color: a.color, values: months.map((m) => m.spendByAccount.get(a.id) || 0), total: totals.spendByAccount.get(a.id) })),
+    ...[...totals.spendByAccount.keys()].filter((id) => totals.spendByAccount.get(id)).map((id) => ({ label: targetInfo(state, id).name, color: targetInfo(state, id).color, values: months.map((m) => m.spendByAccount.get(id) || 0), total: totals.spendByAccount.get(id) })),
     ...state.categories.filter((c) => totals.byCategory.get(c.id)).map((c) => ({ label: c.name, values: months.map((m) => m.byCategory.get(c.id) || 0), total: totals.byCategory.get(c.id) })),
   ].sort((a, b) => b.total - a.total);
   if (!rows.length) return h('p', { class: 'muted' }, 'Brak wydatków w tym roku.');
@@ -4790,7 +4807,7 @@ __modules['core/summary.js'] = (() => {
 const { formatMoney, formatPercent } = __modules['core/money.js'];
 const { MONTH_NAMES, monthIndex, todayISO } = __modules['core/dates.js'];
 const { yearStats, position, accountBalances, accountStatus } = __modules['core/calc.js'];
-const { SPECIAL_TARGETS } = __modules['core/model.js'];
+const { SPECIAL_TARGETS, targetInfo } = __modules['core/model.js'];
 const nameOf = (list, id) => { const x = list.find((y) => y.id === id); return x ? `${x.name}${x.deleted ? ' (usunięte)' : ''}` : 'Nieznane'; };
 const monthName = (key) => MONTH_NAMES[monthIndex(key)];
 
@@ -4834,7 +4851,7 @@ function yearSummary(state, year, today = todayISO()) {
   // 2. Biggest expenses (fixed categories + spending from virtual accounts)
   const expenseItems = [
     ...[...totals.byCategory].map(([id, v]) => ({ name: nameOf(state.categories, id), value: v, kind: 'Wydatek stały' })),
-    ...[...totals.spendByAccount].map(([id, v]) => ({ name: nameOf(state.accounts, id), value: v, kind: 'Z konta wirtualnego' })),
+    ...[...totals.spendByAccount].map(([id, v]) => ({ name: targetInfo(state, id).name, value: v, kind: state.accounts.some((a) => a.id === id) ? 'Z konta wirtualnego' : 'Z oszczędności / konta rotacyjnego' })),
   ].sort((a, b) => b.value - a.value);
   const expenseTotal = expenseItems.reduce((s, x) => s + x.value, 0);
   const topExpenses = expenseItems.slice(0, 5).map((x) => ({ ...x, share: expenseTotal ? x.value / expenseTotal : 0 }));
@@ -4844,8 +4861,8 @@ function yearSummary(state, year, today = todayISO()) {
   }
 
   // 2b. Spending per virtual account (what we really spend on the car, health, dates…)
-  const perAccount = state.accounts
-    .map((a) => ({ name: nameOf(state.accounts, a.id), value: totals.spendByAccount.get(a.id) || 0 }))
+  const perAccount = [...totals.spendByAccount.keys()]
+    .map((id) => ({ name: targetInfo(state, id).name, value: totals.spendByAccount.get(id) || 0 }))
     .filter((x) => x.value > 0)
     .sort((a, b) => b.value - a.value);
   if (perAccount.length) {

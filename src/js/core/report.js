@@ -30,7 +30,7 @@ export function periodKeys(state, today) {
 
 /** Spending from a virtual account or "Poza budżetem" – the only entries a rotating card could have paid. */
 export function canBeCardPayment(state, t) {
-  if (t.type === 'spend') return state.accounts.find((a) => a.id === t.accountId)?.location !== 'own';
+  if (t.type === 'spend') { const acc = state.accounts.find((a) => a.id === t.accountId); return Boolean(acc) && acc.location !== 'own'; } // pools and rotating accounts are not paid by card
   if (t.type === 'expense') return state.categories.find((c) => c.id === t.categoryId)?.special === 'outside';
   return false;
 }

@@ -433,7 +433,7 @@ test('entry rules: amount must be positive, outside needs a note, unknown target
   bad(tx('spend', '2026-12-09', 1.5, { accountId: 'acc_car' }), /większa od zera/);
   bad(tx('spend', '2026-12-31', 5, { accountId: 'acc_nope' }), /konto/i);
   bad(tx('spend', '2026-02-30', 5, { accountId: 'acc_car' }), /dat/i);
-  bad(tx('spend', '2026-12-09', 5, { accountId: '@rot_adam' }), /konto/i);
+  bad(tx('spend', '2026-12-09', 5, { accountId: '@rot_adam' }), /opis/i); // pools and rotating accounts need a description
   bad(tx('expense', '2026-12-09', 5, { categoryId: 'cat_outside' }), /opis/i);
   bad(tx('expense', '2026-12-09', 5, { categoryId: 'cat_outside', note: '   ' }), /opis/i);
   bad(tx('expense', '2026-12-09', 5, { categoryId: 'cat_media', subId: 'sub_car_fuel' }), /podkategori/i);

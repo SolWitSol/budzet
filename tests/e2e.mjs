@@ -59,6 +59,7 @@ async function addEntry({ type, amount, date = '2026-12-05', account, to, catego
   const chip = (group, name) => form.locator(group).getByRole('radio', { name, exact: true }).check();
   if (person) await chip('#add-person', person);
   if (account && type === 'transfer') await form.locator('#add-from').selectOption({ label: account });
+  else if (account && type === 'spend') await form.locator('#add-account').selectOption({ label: account });
   else if (account) await chip('#add-account', account);
   if (to) await form.locator('#add-to').selectOption({ label: to });
   if (category) await chip('#add-category', category);
@@ -650,6 +651,28 @@ await step('Wpisy: przeniesienia z i do oszczędności, ŻR i kont rotacyjnych (
   await tab('Pulpit');
   assert.equal(await cents('#kpi-rotating .kpi__value'), rot0);
   assert.equal(await cents('#total-now'), tot0);
+});
+
+await step('Wpisy: wydatek z oszczędności, ŻR i konta rotacyjnego (opis obowiązkowy, skutki w saldach)', async () => {
+  await tab('Pulpit');
+  const rot0 = await cents('#kpi-rotating .kpi__value');
+  await tab('Wpisy');
+  const form = page.locator('form[aria-label="Nowy wpis"]').first();
+  await form.locator('.segmented__opt', { hasText: 'Wydatek z konta' }).click();
+  const labels = await form.locator('#add-account optgroup').evaluateAll((g) => g.map((x) => x.label));
+  assert.deepEqual(labels, ['Konta wirtualne', 'Konta fizyczne', 'Oszczędności i rezerwy', 'Konta rotacyjne']);
+  await form.locator('#add-amount').fill('30');
+  await form.locator('#add-account').selectOption({ label: 'Rotacyjne Ada' });
+  await form.getByRole('button', { name: 'Dodaj wpis' }).click();
+  assert.match(await form.locator('.form-error').textContent(), /opis jest obowiązkowy/);
+  await form.locator('#add-note').fill('gotówka z bankomatu');
+  await form.getByRole('button', { name: 'Dodaj wpis' }).click();
+  await tab('Pulpit');
+  assert.equal(await cents('#kpi-rotating .kpi__value'), rot0 - 3000); // paid straight from the rotating account
+  await addEntry({ type: 'spend', amount: '12', account: 'Żelazna rezerwa (ŻR)', note: 'naprawa' });
+  await addEntry({ type: 'spend', amount: '8', account: 'Oszczędności (OKO Adam)', note: 'prezent' });
+  await tab('Wpisy');
+  assert.ok(await page.locator('#entries-table tbody tr', { hasText: 'Żelazna rezerwa' }).count() >= 1);
 });
 
 await step('Konsola przeglądarki bez błędów', async () => {

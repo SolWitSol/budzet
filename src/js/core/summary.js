@@ -1,7 +1,7 @@
 import { formatMoney, formatPercent } from './money.js';
 import { MONTH_NAMES, monthIndex, todayISO } from './dates.js';
 import { yearStats, position, accountBalances, accountStatus } from './calc.js';
-import { SPECIAL_TARGETS } from './model.js';
+import { SPECIAL_TARGETS, targetInfo } from './model.js';
 
 const nameOf = (list, id) => { const x = list.find((y) => y.id === id); return x ? `${x.name}${x.deleted ? ' (usunięte)' : ''}` : 'Nieznane'; };
 const monthName = (key) => MONTH_NAMES[monthIndex(key)];
@@ -46,7 +46,7 @@ export function yearSummary(state, year, today = todayISO()) {
   // 2. Biggest expenses (fixed categories + spending from virtual accounts)
   const expenseItems = [
     ...[...totals.byCategory].map(([id, v]) => ({ name: nameOf(state.categories, id), value: v, kind: 'Wydatek stały' })),
-    ...[...totals.spendByAccount].map(([id, v]) => ({ name: nameOf(state.accounts, id), value: v, kind: 'Z konta wirtualnego' })),
+    ...[...totals.spendByAccount].map(([id, v]) => ({ name: targetInfo(state, id).name, value: v, kind: state.accounts.some((a) => a.id === id) ? 'Z konta wirtualnego' : 'Z oszczędności / konta rotacyjnego' })),
   ].sort((a, b) => b.value - a.value);
   const expenseTotal = expenseItems.reduce((s, x) => s + x.value, 0);
   const topExpenses = expenseItems.slice(0, 5).map((x) => ({ ...x, share: expenseTotal ? x.value / expenseTotal : 0 }));
@@ -56,8 +56,8 @@ export function yearSummary(state, year, today = todayISO()) {
   }
 
   // 2b. Spending per virtual account (what we really spend on the car, health, dates…)
-  const perAccount = state.accounts
-    .map((a) => ({ name: nameOf(state.accounts, a.id), value: totals.spendByAccount.get(a.id) || 0 }))
+  const perAccount = [...totals.spendByAccount.keys()]
+    .map((id) => ({ name: targetInfo(state, id).name, value: totals.spendByAccount.get(id) || 0 }))
     .filter((x) => x.value > 0)
     .sort((a, b) => b.value - a.value);
   if (perAccount.length) {

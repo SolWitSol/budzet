@@ -100,7 +100,7 @@ function describeKey(state, key) {
 
 function spendingTable(state, months, totals, detail = false) {
   const rows = detail ? [...totals.bySub].map(([key, total]) => ({ ...describeKey(state, key), values: months.map((m) => m.bySub.get(key) || 0), total })).sort((a, b) => b.total - a.total) : [
-    ...state.accounts.filter((a) => totals.spendByAccount.get(a.id)).map((a) => ({ label: targetInfo(state, a.id).name, color: a.color, values: months.map((m) => m.spendByAccount.get(a.id) || 0), total: totals.spendByAccount.get(a.id) })),
+    ...[...totals.spendByAccount.keys()].filter((id) => totals.spendByAccount.get(id)).map((id) => ({ label: targetInfo(state, id).name, color: targetInfo(state, id).color, values: months.map((m) => m.spendByAccount.get(id) || 0), total: totals.spendByAccount.get(id) })),
     ...state.categories.filter((c) => totals.byCategory.get(c.id)).map((c) => ({ label: c.name, values: months.map((m) => m.byCategory.get(c.id) || 0), total: totals.byCategory.get(c.id) })),
   ].sort((a, b) => b.total - a.total);
   if (!rows.length) return h('p', { class: 'muted' }, 'Brak wydatków w tym roku.');

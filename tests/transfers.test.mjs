@@ -27,7 +27,6 @@ test('a transfer may use any two accounts, pool or rotating account; same end, p
   assert.ok(ok > 100);
   assert.notEqual(validateTransaction(tr('t', 'acc_car', 'nope', 100), s), null);
   assert.notEqual(validateTransaction(tr('t', 'acc_car', 'acc_health', 0), s), null);
-  assert.notEqual(validateTransaction({ ...tr('t', 'acc_car', '@zr', 100), type: 'spend', accountId: '@zr' }, s), null); // spending from a pool is still not an account spend
 });
 
 test('virtual → pool lowers only the account; pool → virtual raises it; totals and the month do not move', () => {
@@ -88,4 +87,33 @@ test('transfers survive cleaning, saving and loading, and are not counted as inc
   assert.equal(n.version, 6);
   const m = monthStats(n, '2026-12');
   assert.deepEqual([m.income, m.deposits, m.spending, m.fixed, m.toDistribute], [0, 0, 0, 0, 0]);
+});
+
+test('spending straight from a pool or a rotating account: needs a description, lowers only what it should, is no card payment', async () => {
+  const { entryProblem } = await import('../src/js/core/model.js');
+  const { periodReport } = await import('../src/js/core/report.js');
+  const { yearStats } = await import('../src/js/core/calc.js');
+  const s = base();
+  const spend = (id, acc, amount, extra = {}) => ({ id, type: 'spend', date: '2026-12-15', amount, note: 'x', accountId: acc, ...extra });
+  for (const acc of ['@savings', '@ing', '@zr', '@rot_adam', '@rot_ada']) {
+    assert.equal(validateTransaction(spend('a', acc, 100), s), null);
+    assert.match(entryProblem(spend('a', acc, 100, { note: ' ' }), s), /opis/);
+    assert.equal(entryProblem(spend('a', acc, 100), s), null);
+  }
+  // cleaning drops a card tag and sub-category that make no sense here
+  assert.deepEqual(Object.keys(cleanTransaction(spend('a', '@zr', 100, { card: 'Adam', subId: 's' }))).sort(), ['accountId', 'amount', 'date', 'id', 'note', 'type']);
+  const before = { p: position(s, { month: '2026-12', uptoDate: TODAY }), m: monthStats(s, '2026-12'), rot: rotatingBalance(s, 'Adam', TODAY) };
+  s.transactions.push(spend('p1', '@savings', 11100), spend('p2', '@rot_adam', 2200), spend('p3', '@zr', 330));
+  const after = { p: position(s, { month: '2026-12', uptoDate: TODAY }), m: monthStats(s, '2026-12') };
+  assert.equal(rotatingBalance(s, 'Adam', TODAY), before.rot - 2200);
+  assert.equal(after.p.total, before.p.total - 2200); // only the rotating balance is computed from entries
+  assert.equal(after.m.spending, before.m.spending + 11100 + 2200 + 330);
+  assert.equal(after.m.toDistribute, before.m.toDistribute); // spending never changes what is left to distribute
+  assert.equal(after.m.spendByAccount.get('@rot_adam'), 2200);
+  assert.deepEqual([...accountBalances(s, TODAY)].map(([k, v]) => `${k}=${v}`), [...accountBalances(base(), TODAY)].map(([k, v]) => `${k}=${v}`)); // no real account moves
+  assert.equal(periodReport(s, '2026-12').unexplained.length, 0); // not a card payment, nothing to explain
+  assert.equal(yearStats(s, 2026).totals.accountSpend, 11100 + 2200 + 330);
+  // a balance setting on the rotating account still wins over earlier spending
+  s.transactions.push({ id: 'sb', type: 'setbalance', date: '2026-12-18', amount: 90000, note: '', accountId: '@rot_adam' });
+  assert.equal(rotatingBalance(s, 'Adam', TODAY), 90000);
 });

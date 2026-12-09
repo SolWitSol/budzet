@@ -151,7 +151,7 @@ export function validateTransaction(tx, state) {
   const accountIds = new Set(state.accounts.map((a) => a.id));
   const withTargets = new Set(accountIds);
   for (const id of [...Object.keys(SPECIAL_TARGETS), ...Object.keys(ROTATING_TARGETS)]) withTargets.add(id);
-  if (tx.type === 'deposit') for (const id of withTargets) accountIds.add(id);
+  if (tx.type === 'deposit' || tx.type === 'spend') for (const id of withTargets) accountIds.add(id);
   if (tx.type === SET_BALANCE) {
     if (!isInt(tx.amount) || Math.abs(tx.amount) > 1e13) return 'Saldo jest nieprawidłowe.';
     return accountIds.has(tx.accountId) || Object.hasOwn(ROTATING_TARGETS, tx.accountId) ? null : 'Wybierz konto wirtualne.';
@@ -190,6 +190,7 @@ export function validateTransaction(tx, state) {
 export function entryProblem(tx, state) {
   const base = validateTransaction(tx, state);
   if (base) return base;
+  if (tx.type === 'spend' && (isSpecialTarget(tx.accountId) || isRotatingTarget(tx.accountId)) && !String(tx.note || '').trim()) return 'Przy wydatku z oszczędności, ING, ŻR lub konta rotacyjnego opis jest obowiązkowy.';
   const cat = tx.type === 'expense' ? state.categories.find((c) => c.id === tx.categoryId) : null;
   if ((cat?.special === 'outside' || tx.card === CARD_NONE) && !String(tx.note || '').trim()) return 'Przy wydatku poza budżetem opis jest obowiązkowy.';
   return null;
@@ -201,9 +202,11 @@ export function cleanTransaction(tx) {
   if (PEOPLE.includes(tx.by)) base.by = tx.by; // who added the entry
   if (isInt(tx.at) && tx.at > 0) base.at = tx.at; // when (ms since 1970), for the "latest entries" list
   if (tx.type === 'income') return { ...base, person: tx.person };
-  const subId = typeof tx.subId === 'string' && tx.subId ? { subId: tx.subId } : {};
+  // Pools (savings / ING / ŻR) and rotating accounts have no sub-categories and are never paid "with a card".
+  const pool = tx.type === 'spend' && (isSpecialTarget(tx.accountId) || isRotatingTarget(tx.accountId));
+  const subId = !pool && typeof tx.subId === 'string' && tx.subId ? { subId: tx.subId } : {};
   // `card`: the spend (or an "Poza budżetem" expense) was paid with the rotating card of Adam / Ada (the balance of the virtual account changes as usual).
-  const card = (tx.type === 'spend' || tx.type === 'expense') && (CARDS.includes(tx.card) || tx.card === CARD_NONE) ? { card: tx.card } : {};
+  const card = !pool && (tx.type === 'spend' || tx.type === 'expense') && (CARDS.includes(tx.card) || tx.card === CARD_NONE) ? { card: tx.card } : {};
   if (tx.type === 'spend') return { ...base, accountId: tx.accountId, ...subId, ...card };
   if (tx.type === 'deposit' || tx.type === SET_BALANCE) return { ...base, accountId: tx.accountId };
   if (tx.type === 'expense') return { ...base, categoryId: tx.categoryId, ...subId, ...card };

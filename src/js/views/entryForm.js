@@ -47,7 +47,7 @@ export function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultTyp
       h('div', { class: 'form-grid' },
         field({ label: 'Data', id: `${idPrefix}-date`, error: errors.date, input: h('input', { type: 'date', value: values.date, required: true, oninput: (e) => { values.date = e.target.value; updateAvail(); } }) }),
         field({ label: 'Kwota (zł)', id: `${idPrefix}-amount`, error: errors.amount, input: h('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', placeholder: 'np. 250,00', value: values.amountText, required: true, oninput: (e) => { values.amountText = e.target.value; updateAvail(); } }) }),
-        field({ label: (values.type === 'expense' && state.categories.find((c) => c.id === values.categoryId)?.special === 'outside') || values.card === CARD_NONE ? 'Opis (obowiązkowy)' : 'Opis (opcjonalnie)', id: `${idPrefix}-note`, input: h('input', { type: 'text', maxlength: 200, placeholder: values.type === 'spend' ? 'np. paliwo, naprawa' : '', value: values.note, oninput: (e) => { values.note = e.target.value; } }) })),
+        field({ label: (values.type === 'expense' && state.categories.find((c) => c.id === values.categoryId)?.special === 'outside') || values.card === CARD_NONE || (values.type === 'spend' && isPool(values.accountId)) ? 'Opis (obowiązkowy)' : 'Opis (opcjonalnie)', id: `${idPrefix}-note`, input: h('input', { type: 'text', maxlength: 200, placeholder: values.type === 'spend' ? 'np. paliwo, naprawa' : '', value: values.note, oninput: (e) => { values.note = e.target.value; } }) })),
       availEl,
       errors.form ? h('p', { class: 'form-error', role: 'alert' }, errors.form) : null,
       h('div', { class: 'form-actions' },
@@ -101,6 +101,11 @@ export function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultTyp
       after < 0 ? h('span', { class: 'avail__warn' }, ' ⚠ Wpłacasz więcej niż zostało z przychodów wspólnych.') : null].filter(Boolean));
   }
 
+  const isPool = (id) => Object.hasOwn(SPECIAL_TARGETS, id) || Object.hasOwn(ROTATING_TARGETS, id);
+  const spendPoolHint = (id) => (Object.hasOwn(ROTATING_TARGETS, id)
+    ? 'Obniża saldo konta rotacyjnego od razu. Opis jest obowiązkowy (to wydatek poza kategoriami).'
+    : 'Wydatek z oszczędności / ING / ŻR: liczy się w statystykach, a opis jest obowiązkowy. Saldo banku zaktualizuj w „Ustaw salda”.');
+
   /** Plain-words effect of the chosen transfer (what it changes and what stays a memo). */
   function transferHint(v) {
     if (!v.accountId || !v.toAccountId) return 'Przeniesienie zmienia salda wybranych kont. Oszczędności, ING i ŻR to pule: ich saldo wpisujesz w „Ustaw salda”.';
@@ -117,10 +122,14 @@ export function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultTyp
     switch (values.type) {
       case 'income':
         return [chipGroup({ legend: 'Czyj przychód', id: `${p}-person`, name: `${p}-person`, options: PEOPLE.map((x) => [x, x]), value: values.person, onchange: pick('person', `${p}-person`) })];
-      case 'deposit':
       case 'spend':
+        // any account, savings pool or rotating account: a grouped dropdown instead of a long row of chips
+        return [
+          field({ label: 'Z konta', id: `${p}-account`, error: errors.account, input: endpointSelect({ id: `${p}-account`, name: `${p}-account`, value: values.accountId, groups: endpointGroups(state, [values.accountId]), onchange: (x) => { values.accountId = x; render(); } }) }),
+          ...(isPool(values.accountId) ? [h('p', { class: 'field__hint' }, spendPoolHint(values.accountId))] : subGroup(p))];
+      case 'deposit':
         if (!activeAccounts(state).length) return [h('p', { class: 'form-error' }, 'Najpierw dodaj konto wirtualne w zakładce „Konta”.')];
-        return [chipGroup({ legend: values.type === 'deposit' ? 'Na konto' : 'Z konta', id: `${p}-account`, name: `${p}-account`, options: accountOpts(), value: values.accountId, error: errors.account, onchange: pick('accountId', `${p}-account`) }), ...(values.type === 'spend' ? subGroup(p) : [])];
+        return [chipGroup({ legend: 'Na konto', id: `${p}-account`, name: `${p}-account`, options: accountOpts(), value: values.accountId, error: errors.account, onchange: pick('accountId', `${p}-account`) })];
       case 'expense':
         if (!activeCategories(state).length) return [h('p', { class: 'form-error' }, 'Najpierw dodaj kategorię w zakładce „Konta”.')];
         return [chipGroup({ legend: 'Kategoria', id: `${p}-category`, name: `${p}-category`, options: categoryOpts(), value: values.categoryId, error: errors.category, onchange: pick('categoryId', `${p}-category`) }), ...subGroup(p)];
@@ -154,7 +163,8 @@ export function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultTyp
     if (!errors.amount) {
       const err = entryProblem(candidate, getState());
       if (err) {
-        if (/dat/i.test(err)) errors.date = err;
+        if (/opis/i.test(err)) errors.form = err; // checked first: "wydatku" contains "dat"
+        else if (/dat/i.test(err)) errors.date = err;
         else if (/przychód/.test(err)) errors.form = err;
         else if (/docelowe/.test(err)) errors.toAccount = err;
         else if (/konto|Konto/.test(err)) errors.account = err;
