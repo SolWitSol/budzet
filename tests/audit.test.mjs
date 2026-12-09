@@ -37,11 +37,17 @@ function randomState(seed, count = 120) {
   const money = () => 1 + Math.floor(r() * r() * 150000);
   for (let i = 0; i < count; i += 1) {
     const date = pick(days);
-    const kind = pick(['income', 'deposit', 'deposit', 'spend', 'spend', 'expense', 'transfer', 'depositSpecial', 'depositRot']);
+    const kind = pick(['income', 'deposit', 'deposit', 'spend', 'spend', 'expense', 'transfer', 'depositSpecial', 'depositRot', 'transferAny', 'spendPool']);
     const card = pick(['', '', 'Adam', 'Ada', 'none']);
     const common = { date, amount: money(), note: 'x' };
     if (kind === 'income') s.transactions.push(tx('income', common.date, common.amount, { person: pick(['Adam', 'Ada']) }));
     else if (kind === 'deposit') s.transactions.push(tx('deposit', date, common.amount, { accountId: pick(accounts) }));
+    else if (kind === 'transferAny') {
+      const ends = [...accounts, ...Object.keys(SPECIAL_TARGETS), ...Object.keys(ROTATING_TARGETS)];
+      const from = pick(ends);
+      const to = pick(ends.filter((e) => e !== from && !(e in SPECIAL_TARGETS && from in SPECIAL_TARGETS)));
+      s.transactions.push(tx('transfer', date, common.amount, { accountId: from, toAccountId: to }));
+    } else if (kind === 'spendPool') s.transactions.push(tx('spend', date, common.amount, { accountId: pick([...Object.keys(SPECIAL_TARGETS), ...Object.keys(ROTATING_TARGETS)]), note: 'opis' }));
     else if (kind === 'depositSpecial') s.transactions.push(tx('deposit', date, common.amount, { accountId: pick(Object.keys(SPECIAL_TARGETS)) }));
     else if (kind === 'depositRot') s.transactions.push(tx('deposit', date, common.amount, { accountId: pick(Object.keys(ROTATING_TARGETS)) }));
     else if (kind === 'spend') { const accountId = pick(accounts); s.transactions.push(tx('spend', date, common.amount, { accountId, ...(card ? { card } : {}) })); } else if (kind === 'expense') { const categoryId = pick(cats); s.transactions.push(tx('expense', date, common.amount, { categoryId, note: 'x', ...(card && categoryId === 'cat_outside' ? { card } : {}) })); } else { let a = pick(accounts); let b = pick(accounts); if (a === b) b = accounts[(accounts.indexOf(a) + 1) % accounts.length]; s.transactions.push(tx('transfer', date, common.amount, { accountId: a, toAccountId: b })); }
@@ -109,7 +115,10 @@ test('account balances: transfers are zero-sum, deposits and spends move exactly
     const real = new Set(s.accounts.map((a) => a.id));
     const expected = sum(s.accounts.map((a) => a.opening))
       + sum(s.transactions.filter((t) => t.type === 'deposit' && real.has(t.accountId)).map((t) => t.amount))
-      - sum(s.transactions.filter((t) => t.type === 'spend').map((t) => t.amount));
+      - sum(s.transactions.filter((t) => t.type === 'spend' && real.has(t.accountId)).map((t) => t.amount))
+      // a transfer to / from a pool or a rotating account moves money across the edge of the real accounts
+      + sum(s.transactions.filter((t) => t.type === 'transfer' && !real.has(t.accountId) && real.has(t.toAccountId)).map((t) => t.amount))
+      - sum(s.transactions.filter((t) => t.type === 'transfer' && real.has(t.accountId) && !real.has(t.toAccountId)).map((t) => t.amount));
     assert.equal(sum([...b.values()]), expected);
     // the date limit really limits
     const cut = '2026-12-01';

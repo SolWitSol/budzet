@@ -117,3 +117,50 @@ test('spending straight from a pool or a rotating account: needs a description, 
   s.transactions.push({ id: 'sb', type: 'setbalance', date: '2026-12-18', amount: 90000, note: '', accountId: '@rot_adam' });
   assert.equal(rotatingBalance(s, 'Adam', TODAY), 90000);
 });
+
+test('random entries: the rotating balance equals pool + deposits + transfers in − transfers out − spending from it − card payments in the period, for both cards', async () => {
+  const { periodKey } = await import('../src/js/core/report.js');
+  const { addDays } = await import('../src/js/core/dates.js');
+  let seed = 7;
+  const r = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 2 ** 32; };
+  const pick = (l) => l[Math.floor(r() * l.length)];
+  for (let round = 0; round < 12; round += 1) {
+    const s = base();
+    const ends = [...s.accounts.map((a) => a.id), ...Object.keys(SPECIAL_TARGETS), ...Object.keys(ROTATING_TARGETS)];
+    for (let i = 0; i < 80; i += 1) {
+      const date = addDays('2026-11-01', Math.floor(r() * 50));
+      const amount = 1 + Math.floor(r() * 30000);
+      const k = pick(['dep', 'in', 'out', 'spend', 'card']);
+      const rot = pick(Object.keys(ROTATING_TARGETS));
+      const acc = pick(s.accounts.map((a) => a.id));
+      const t = { id: `t${round}_${i}`, date, amount, note: 'x' };
+      if (k === 'dep') s.transactions.push({ ...t, type: 'deposit', accountId: rot });
+      else if (k === 'in') s.transactions.push({ ...t, type: 'transfer', accountId: pick(ends.filter((e) => e !== rot && !(e in ROTATING_TARGETS))), toAccountId: rot });
+      else if (k === 'out') s.transactions.push({ ...t, type: 'transfer', accountId: rot, toAccountId: pick(ends.filter((e) => e !== rot && !(e in ROTATING_TARGETS))) });
+      else if (k === 'spend') s.transactions.push({ ...t, type: 'spend', accountId: rot });
+      else s.transactions.push({ ...t, type: 'spend', accountId: acc, card: ROTATING_TARGETS[rot].card });
+    }
+    const date = '2026-12-20';
+    for (const [id, { card }] of Object.entries(ROTATING_TARGETS)) {
+      const mine = s.transactions.filter((t) => t.date <= date);
+      const sum = (f) => mine.filter(f).reduce((a, t) => a + t.amount, 0);
+      const expected = 200000
+        + sum((t) => t.type === 'deposit' && t.accountId === id)
+        + sum((t) => t.type === 'transfer' && t.toAccountId === id) - sum((t) => t.type === 'transfer' && t.accountId === id)
+        - sum((t) => t.type === 'spend' && t.accountId === id)
+        - sum((t) => t.type === 'spend' && t.card === card && periodKey(t.date) === periodKey(date));
+      assert.equal(rotatingBalance(s, card, date), expected, `${round} ${card}`);
+    }
+  }
+});
+
+test('two phones: a transfer to a pool on one and a spend from a rotating account on the other both survive the merge, once', async () => {
+  const { mergeStates } = await import('../src/js/core/merge.js');
+  const s = base();
+  const a = clone(s); const b = clone(s);
+  a.transactions.push(tr('ta', 'acc_car', '@savings', 100));
+  b.transactions.push({ id: 'tb', type: 'spend', date: '2026-12-16', amount: 200, note: 'x', accountId: '@rot_ada' });
+  const merged = mergeStates(clone(s), a, b);
+  const ids = (merged.state ?? merged).transactions.map((t) => t.id).sort();
+  assert.deepEqual(ids, ['ta', 'tb']);
+});
