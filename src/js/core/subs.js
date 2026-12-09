@@ -1,5 +1,6 @@
 import { newId, sortByOrder } from './model.js';
 import { monthStats } from './calc.js';
+import { monthKey } from './dates.js';
 
 // Sub-categories, ordering and "paid" marks of fixed expenses. All functions mutate the given state (call inside update()).
 
@@ -111,6 +112,19 @@ export function paidSummary(state, month, categoryId) {
 
 export function unpaidCount(state, month) {
   return paidItems(state).filter((x) => !isPaid(state, month, x.categoryId, x.subId)).length;
+}
+
+/**
+ * Changes the amount of an item listed in "Do zapłaty". Works when the item is a single entry this month; several entries
+ * must be changed one by one in "Wpisy". The paid mark is not touched. Returns an error message or null.
+ */
+export function setDueAmount(state, month, categoryId, subId, cents) {
+  if (!Number.isSafeInteger(cents) || cents <= 0) return 'Podaj kwotę większą od zera.';
+  const entries = state.transactions.filter((t) => t.type === 'expense' && t.categoryId === categoryId && (t.subId || '') === subId && monthKey(t.date) === month);
+  if (!entries.length) return 'Nie znaleziono wpisu.';
+  if (entries.length > 1) return 'Ta pozycja ma kilka wpisów w tym miesiącu – zmień je w zakładce „Wpisy”.';
+  entries[0].amount = cents;
+  return null;
 }
 
 /** "Do zapłaty": unpaid items of the month that already have an amount (entered by hand or added by a recurring entry). */

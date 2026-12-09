@@ -90,6 +90,18 @@ for (const seed of [11, 12, 13, 14]) {
       assert.equal(rows, accountHistory(state, id).length, `${seed}: historia ${id}`);
       await page.click('#account-back');
     }
+    // spreadsheet: a real table (not flex), no page-wide overflow, totals equal the year totals
+    await go('sheet');
+    await page.selectOption('#sheet-year', '2026');
+    assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById('sheet')).display), 'table', `${seed}: arkusz jest tabelą`);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${seed}: arkusz bez przewijania całej strony`);
+    const yt = yearStats(state, 2026);
+    const foot = async (label) => cents(`#sheet tfoot td[data-label="${label}"]`);
+    assert.equal(await foot('Wspólnie'), yt.totals.income, `${seed}: arkusz: przychody`);
+    assert.equal(await foot('Wydatki'), yt.totals.outflow, `${seed}: arkusz: wydatki`);
+    assert.equal(await foot('Do rozdysponowania'), yt.months.reduce((a, mo) => a + mo.toDistribute, 0), `${seed}: arkusz: do rozdysponowania`);
+    assert.equal(await foot('Rotacyjne Adam'), yt.totals.depositsByAccount.get('@rot_adam') || 0, `${seed}: arkusz: wpłaty na rotacyjne`);
+    assert.equal(await foot('Oszczędności (OKO Adam)'), yt.totals.depositsByAccount.get('@savings') || 0, `${seed}: arkusz: oszczędności`);
     // statistics
     await go('stats');
     await page.selectOption('#stats-year', '2026');

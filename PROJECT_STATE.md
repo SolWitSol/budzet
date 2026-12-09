@@ -95,3 +95,7 @@
 - `tests/audit.test.mjs` (30+ testów): wzory, które muszą zachodzić dla DOWOLNYCH wpisów (losowe budżety), granice kwot i dat, scalanie telefonów, powtarzane wpisy, usuwanie kont, raporty 10.–9., migracja v3. `tests/e2e-audit.mjs`: losowe budżety wczytane do prawdziwej aplikacji, liczby na ekranach porównane z obliczeniami.
 - Poprawki: saldo rotacyjnych liczone zdarzeniami (ustawienie salda nie zmienia historii), brak „-0” i „−0 zł”, „Poza budżetem” i kategorie ze stałymi wpisami nie do usunięcia.
 - Ikona marki: moneta „zł” (nagłówek, favicon, ikony PWA).
+
+## Arkusz i „Do zapłaty”
+- Arkusz był rozjechany, bo tabela miała klasę `.sheet`, która w `mobile.css` oznacza okno wpisu z klawiaturą (`display:flex`). Tabela ma teraz klasy `year-sheet*`. W arkuszu są też kolumny wpłat na rotacyjne (żeby „Do rozdysponowania” się zgadzało), a komórki sum mają `data-cents`. Test `tests/e2e-audit.mjs` sprawdza, że arkusz jest tabelą i że sumy równają się sumom roku.
+- „Do zapłaty”: po rozwinięciu kwotę każdej pozycji można zmienić (`setDueAmount`): działa dla pozycji z jednym wpisem w miesiącu, status „zapłacone” się nie zmienia; powtarzany wpis ma dalej starą kwotę na kolejne miesiące.

@@ -229,6 +229,8 @@ input[type="email"], input[type="number"] { min-height: var(--tap); }
 .due__list { list-style: none; margin: 0; padding: 0 var(--sp-3) var(--sp-2); display: grid; gap: 2px; }
 .due__row { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--tap); font-size: var(--fs-sm); }
 .due__name { flex: 1; min-width: 0; }
+.due__input { width: 7.5rem; min-height: var(--tap); padding: 0 var(--sp-2); text-align: right; font: inherit; font-variant-numeric: tabular-nums; border: 1px solid var(--c-border-strong); border-radius: 8px; background: var(--c-bg); color: var(--c-text); }
+.due__input:focus-visible { outline: 2px solid var(--c-primary); outline-offset: 1px; }
 .due__amount { font-variant-numeric: tabular-nums; color: var(--c-muted); }
 .paidask__opt { min-width: 5.5rem; min-height: 48px; padding: 0 var(--sp-3); border-radius: 999px; border: 2px solid var(--c-border-strong); background: transparent; color: var(--c-text); font: inherit; font-weight: 700; cursor: pointer; }
 .paidask__opt--no[aria-pressed="true"] { background: color-mix(in srgb, #f59e0b 28%, transparent); border-color: #f59e0b; color: #fbbf24; }

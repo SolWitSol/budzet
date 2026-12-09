@@ -493,6 +493,20 @@ await step('„Zapłacone? Tak / Nie” wyskakuje po Zapisz i wymaga odpowiedzi;
   await strip.click();
   assert.equal(await page.locator('.due__row').count(), due0 + 2);
   assert.equal(await page.locator('.due__row[data-item="cat_media/sub_power"]').count(), 0);
+  // the amount of an item can be changed right in the list; sums follow, nothing becomes paid
+  const rentInput = page.locator('.due__row[data-item="cat_media/sub_rent"] .due__input');
+  assert.equal(Number(await rentInput.getAttribute('data-cents')), 120000);
+  await rentInput.fill('1250,50');
+  await rentInput.press('Enter');
+  await page.waitForFunction(() => Number(document.querySelector('#due-toggle .due__sum').dataset.cents) > 0);
+  assert.equal(Number(await page.locator('#due-toggle .due__sum').getAttribute('data-cents')), sum0 + 270000 + 5050);
+  assert.equal(Number(await page.locator('.due__row[data-item="cat_media/sub_rent"] .due__input').getAttribute('data-cents')), 125050);
+  await page.locator('.due__row[data-item="cat_media/sub_rent"] .due__input').fill('abc');
+  await page.locator('.due__row[data-item="cat_media/sub_rent"] .due__input').press('Enter');
+  assert.equal(Number(await page.locator('.due__row[data-item="cat_media/sub_rent"] .due__input').getAttribute('data-cents')), 125050, 'zły zapis nic nie zmienia');
+  await page.locator('.due__row[data-item="cat_media/sub_rent"] .due__input').fill('1200');
+  await page.locator('.due__row[data-item="cat_media/sub_rent"] .due__input').press('Enter');
+  assert.equal(Number(await page.locator('#due-toggle .due__sum').getAttribute('data-cents')), sum0 + 270000);
   // one tap, no confirmation
   await page.locator('.due__row[data-item="cat_media/sub_rent"] .due__pay').click();
   assert.equal(await page.locator('dialog[open]').count(), 0);

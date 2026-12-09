@@ -9,7 +9,7 @@ import { applyRecurring, makeRecurring } from '../src/js/core/recurring.js';
 import { applyCellEdit, cellValue } from '../src/js/core/grid.js';
 import { deleteAccount, restoreAccount, deletionPlan } from '../src/js/core/accounts.js';
 import { mergeStates } from '../src/js/core/merge.js';
-import { setPaid, dueItems, isPaid, removeSub, addSub } from '../src/js/core/subs.js';
+import { setPaid, dueItems, isPaid, removeSub, addSub, setDueAmount } from '../src/js/core/subs.js';
 import { periodKey, periodRange, periodReport, canBeCardPayment, assignCard } from '../src/js/core/report.js';
 import { addDays, addMonths, monthKey, lastDayOfMonth } from '../src/js/core/dates.js';
 import { yearSummary } from '../src/js/core/summary.js';
@@ -561,4 +561,23 @@ test('v3 file with rotating accounts: balances of a used one are kept, nothing i
   assert.equal(s.transactions.find((t) => t.accountId === 'acc_car').card, 'Adam');
   assert.equal(monthStats(s, '2026-12').accountSpend, 5000);
   assert.equal(monthStats(s, '2026-12').deposits, 200000);
+});
+
+test('changing an amount from "Do zapłaty": one entry is edited, sums follow, paid marks stay, bad input and several entries are refused', () => {
+  const s = createDefaultState();
+  s.transactions.push(tx('expense', '2026-12-05', 100000, { categoryId: 'cat_media', subId: 'sub_rent' }), tx('expense', '2026-12-06', 3000, { categoryId: 'cat_media', subId: 'sub_power' }), tx('expense', '2026-12-07', 2000, { categoryId: 'cat_media', subId: 'sub_power' }));
+  setPaid(s, '2026-12', 'cat_media', 'sub_rent', true);
+  const before = monthStats(s, '2026-12');
+  assert.equal(setDueAmount(s, '2026-12', 'cat_media', 'sub_rent', 110050), null);
+  const after = monthStats(s, '2026-12');
+  assert.equal(after.fixed, before.fixed + 10050);
+  assert.equal(after.toDistribute, before.toDistribute - 10050);
+  assert.ok(isPaid(s, '2026-12', 'cat_media', 'sub_rent'), 'paid status is independent');
+  assert.match(setDueAmount(s, '2026-12', 'cat_media', 'sub_power', 100), /kilka wpisów/);
+  assert.match(setDueAmount(s, '2026-12', 'cat_media', 'sub_rent', 0), /większą od zera/);
+  assert.match(setDueAmount(s, '2026-12', 'cat_media', 'sub_rent', -5), /większą od zera/);
+  assert.match(setDueAmount(s, '2026-12', 'cat_media', 'sub_rent', 1.5), /większą od zera/);
+  assert.match(setDueAmount(s, '2027-01', 'cat_media', 'sub_rent', 100), /Nie znaleziono/);
+  assert.equal(dueItems(s, '2026-12').find((x) => x.subId === 'sub_power').amount, 5000);
+  assert.equal(normalizeState(clone(s)).transactions[0].amount, 110050);
 });

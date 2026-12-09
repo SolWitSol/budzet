@@ -3,7 +3,7 @@ import { parseAmount, centsToInput, formatMoney } from '../core/money.js';
 import { monthsOfYear, monthKey, MONTH_NAMES, monthIndex } from '../core/dates.js';
 import { monthStats, availableYears } from '../core/calc.js';
 import { cellValue, cellEntries, applyCellEdit } from '../core/grid.js';
-import { PEOPLE, SPECIAL_TARGETS, targetInfo } from '../core/model.js';
+import { PEOPLE, SPECIAL_TARGETS, ROTATING_TARGETS, targetInfo } from '../core/model.js';
 import { update } from '../store.js';
 
 // Spreadsheet view: months in rows, every income source, category and account in its own column.
@@ -66,7 +66,7 @@ export function renderSheet(ctx) {
       ...categories.filter((c) => c.special).map((c) => ({ label: c.name, calc: (m) => m.byCategory.get(c.id) || 0, cls: 'calc' }))] }, // "Poza budżetem" needs a description, so it is entered only from its tile
     { title: 'Wpłaty na konta wirtualne', cls: 'grp-deposit', cols: [
       ...depAccounts.map((a) => ({ label: targetInfo(state, a.id).name, kind: 'deposit', target: a.id, color: a.color })),
-      ...Object.entries(SPECIAL_TARGETS).map(([id, t]) => ({ label: t.name, kind: 'deposit', target: id, color: t.color })),
+      ...Object.entries({ ...SPECIAL_TARGETS, ...ROTATING_TARGETS }).map(([id, t]) => ({ label: t.name, kind: 'deposit', target: id, color: t.color })),
       { label: 'Do rozdysponowania', calc: (m) => m.toDistribute, cls: 'calc calc--key', id: 'to-distribute' }] },
     { title: 'Wydatki z kont wirtualnych', cls: 'grp-spend', cols: spendAccounts.map((a) => ({ label: targetInfo(state, a.id).name, kind: 'spend', target: a.id, color: a.color })) },
     { title: 'Razem', cls: 'grp-total', cols: [{ label: 'Wydatki', calc: (m) => m.outflow, cls: 'calc' }] },
@@ -75,9 +75,9 @@ export function renderSheet(ctx) {
   const stats = months.map((k) => monthStats(state, k));
 
   const head = h('thead', {},
-    h('tr', {}, h('th', { scope: 'col', rowspan: 2, class: 'sheet__corner' }, 'Miesiąc'),
-      groups.map((g) => h('th', { scope: 'colgroup', colspan: g.cols.length, class: `sheet__group ${g.cls}` }, g.title))),
-    h('tr', {}, cols.map((c) => h('th', { scope: 'col', class: `sheet__col ${c.group}${c.cls ? ` ${c.cls}` : ''}` },
+    h('tr', {}, h('th', { scope: 'col', rowspan: 2, class: 'year-sheet__corner' }, 'Miesiąc'),
+      groups.map((g) => h('th', { scope: 'colgroup', colspan: g.cols.length, class: `year-sheet__group ${g.cls}` }, g.title))),
+    h('tr', {}, cols.map((c) => h('th', { scope: 'col', class: `year-sheet__col ${c.group}${c.cls ? ` ${c.cls}` : ''}` },
       c.color ? h('span', { class: 'acc-card__dot', style: `background:${c.color};color:${c.color}`, 'aria-hidden': 'true' }) : null, c.label))));
 
   const body = h('tbody', {}, months.map((k, i) => h('tr', { class: k === nowKey ? 'is-current' : '' },
@@ -91,7 +91,7 @@ export function renderSheet(ctx) {
     }))));
 
   const sum = (c) => (c.calc ? stats.reduce((s, m) => s + c.calc(m), 0) : months.reduce((s, k) => s + cellValue(state, k, c.kind, c.target), 0));
-  const foot = h('tfoot', {}, h('tr', {}, h('th', { scope: 'row' }, 'Suma'), cols.map((c) => { const v = sum(c); return h('td', { class: `num${v < 0 ? ' is-neg' : ''}` }, formatMoney(v)); })));
+  const foot = h('tfoot', {}, h('tr', {}, h('th', { scope: 'row' }, 'Suma'), cols.map((c) => { const v = sum(c); return h('td', { class: `num${v < 0 ? ' is-neg' : ''}`, 'data-label': c.label, 'data-cents': v }, formatMoney(v)); })));
 
   return h('div', { class: 'stack' },
     h('div', { class: 'filters' }, h('label', { for: 'sheet-year' }, 'Rok'),
@@ -99,5 +99,5 @@ export function renderSheet(ctx) {
     h('section', { class: 'card' },
       h('h2', { class: 'card__title' }, `Arkusz ${year}`),
       h('p', { class: 'muted' }, 'Wpisz kwotę w komórce i naciśnij Enter lub Tab – zapisuje się od razu. Puste pole = 0. „Do rozdysponowania” = przychody wspólne − wydatki stałe − wpłaty na konta. Komórki z kilkoma wpisami (z datami i opisami) zmienia się w zakładce „Wpisy”.'),
-      h('div', { class: 'table-wrap sheet-wrap', id: 'sheet-wrap' }, h('table', { class: 'table sheet', id: 'sheet' }, head, body, foot))));
+      h('div', { class: 'table-wrap sheet-wrap', id: 'sheet-wrap' }, h('table', { class: 'table year-sheet', id: 'sheet' }, head, body, foot))));
 }

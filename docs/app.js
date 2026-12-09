@@ -2253,6 +2253,7 @@ return { positionBreakdown, renderAccountsOverview };
 __modules['core/subs.js'] = (() => {
 const { newId, sortByOrder } = __modules['core/model.js'];
 const { monthStats } = __modules['core/calc.js'];
+const { monthKey } = __modules['core/dates.js'];
 // Sub-categories, ordering and "paid" marks of fixed expenses. All functions mutate the given state (call inside update()).
 
 const listOf = (state, kind) => (kind === 'account' ? state.accounts : state.categories);
@@ -2365,6 +2366,19 @@ function unpaidCount(state, month) {
   return paidItems(state).filter((x) => !isPaid(state, month, x.categoryId, x.subId)).length;
 }
 
+/**
+ * Changes the amount of an item listed in "Do zapłaty". Works when the item is a single entry this month; several entries
+ * must be changed one by one in "Wpisy". The paid mark is not touched. Returns an error message or null.
+ */
+function setDueAmount(state, month, categoryId, subId, cents) {
+  if (!Number.isSafeInteger(cents) || cents <= 0) return 'Podaj kwotę większą od zera.';
+  const entries = state.transactions.filter((t) => t.type === 'expense' && t.categoryId === categoryId && (t.subId || '') === subId && monthKey(t.date) === month);
+  if (!entries.length) return 'Nie znaleziono wpisu.';
+  if (entries.length > 1) return 'Ta pozycja ma kilka wpisów w tym miesiącu – zmień je w zakładce „Wpisy”.';
+  entries[0].amount = cents;
+  return null;
+}
+
 /** "Do zapłaty": unpaid items of the month that already have an amount (entered by hand or added by a recurring entry). */
 function dueItems(state, month) {
   const bySub = monthStats(state, month).bySub;
@@ -2373,7 +2387,7 @@ function dueItems(state, month) {
     .filter((it) => it.amount > 0 && !isPaid(state, month, it.categoryId, it.subId));
 }
 
-return { findParent, addSub, renameSub, removeSub, setDefaultSub, moveInList, moveItem, moveSub, paidKey, paidItems, isPaid, setPaid, paidSummary, unpaidCount, dueItems };
+return { findParent, addSub, renameSub, removeSub, setDefaultSub, moveInList, moveItem, moveSub, paidKey, paidItems, isPaid, setPaid, paidSummary, unpaidCount, setDueAmount, dueItems };
 })();
 
 // ---- core/reminder.js ----
@@ -3261,9 +3275,10 @@ const { monthKey, monthLabel, formatDate, addMonths } = __modules['core/dates.js
 const { REPORT_DAY, periodKey, periodLabel, periodReport } = __modules['core/report.js'];
 const { PEOPLE, SPECIAL_TARGETS, ROTATING_TARGETS, accountUsage } = __modules['core/model.js'];
 const { position, monthStats, accountBalances, accountFill, limitStatus, accountStatus, recentEntries, rotatingBalance } = __modules['core/calc.js'];
-const { paidSummary, dueItems, setPaid } = __modules['core/subs.js'];
+const { paidSummary, dueItems, setPaid, setDueAmount } = __modules['core/subs.js'];
+const { parseAmount, centsToInput } = __modules['core/money.js'];
 const { reminderDue } = __modules['core/reminder.js'];
-const { update, getFileHandle } = __modules['store.js'];
+const { update, getFileHandle, getState } = __modules['store.js'];
 const { supportsFileAccess } = __modules['storage.js'];
 const { getPref, setPref } = __modules['prefs.js'];
 const { cloud, cloudActions, cloudEnabled } = __modules['cloud/cloud.js'];
@@ -3396,6 +3411,24 @@ function notice(ctx) {
 
 const pluralItems = (n) => `${n} ${n === 1 ? 'pozycja' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? 'pozycje' : 'pozycji'}`;
 
+/** Editable amount of one "Do zapłaty" item (only when it is a single entry; otherwise shown read-only). */
+function dueAmountInput(it, month, rerender) {
+  const entries = getState().transactions.filter((t) => t.type === 'expense' && t.categoryId === it.categoryId && (t.subId || '') === it.subId && monthKey(t.date) === month).length;
+  if (entries !== 1) return h('span', { class: 'due__amount', title: 'Kilka wpisów – zmień je w zakładce „Wpisy”' }, formatMoney(it.amount));
+  const input = h('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', class: 'due__input', 'aria-label': `Kwota: ${it.label} (zł)`, value: centsToInput(it.amount), 'data-cents': it.amount });
+  const commit = () => {
+    const parsed = parseAmount(input.value);
+    if (!parsed.ok || !parsed.value || parsed.value <= 0) { toast(parsed.ok ? 'Podaj kwotę większą od zera.' : parsed.error, 'error'); input.value = centsToInput(it.amount); return; }
+    if (parsed.value === it.amount) { input.value = centsToInput(it.amount); return; }
+    let error = null;
+    update((s) => { error = setDueAmount(s, month, it.categoryId, it.subId, parsed.value); });
+    if (error) { toast(error, 'error'); rerender(); } else toast(`Zmieniono kwotę: ${it.label} → ${formatMoney(parsed.value)}`, 'success');
+  };
+  input.addEventListener('change', commit);
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); input.blur(); } });
+  return input;
+}
+
 /** One calm line "Do zapłaty": [dot] label · N pozycji ... amount ▾ "Do zapłaty: N · suma ▾"; tap to expand the list, each item has a one-tap "Zapłacone". */
 function dueStrip(ctx) {
   const { state, ui, today, rerender } = ctx;
@@ -3412,7 +3445,7 @@ function dueStrip(ctx) {
       h('span', { class: 'due__chev', 'aria-hidden': 'true' }, open ? '▴' : '▾')),
     open ? h('ul', { class: 'due__list' }, items.map((it) => h('li', { class: 'due__row', 'data-item': `${it.categoryId}/${it.subId}` },
       h('span', { class: 'due__name' }, it.label),
-      h('span', { class: 'due__amount' }, formatMoney(it.amount)),
+      dueAmountInput(it, month, rerender),
       h('button', { type: 'button', class: 'btn btn--small due__pay', 'aria-label': `Oznacz jako zapłacone: ${it.label}`, onclick: () => update((s) => setPaid(s, month, it.categoryId, it.subId, true)) }, 'Zapłacone')))) : null);
 }
 
@@ -3825,7 +3858,7 @@ const { parseAmount, centsToInput, formatMoney } = __modules['core/money.js'];
 const { monthsOfYear, monthKey, MONTH_NAMES, monthIndex } = __modules['core/dates.js'];
 const { monthStats, availableYears } = __modules['core/calc.js'];
 const { cellValue, cellEntries, applyCellEdit } = __modules['core/grid.js'];
-const { PEOPLE, SPECIAL_TARGETS, targetInfo } = __modules['core/model.js'];
+const { PEOPLE, SPECIAL_TARGETS, ROTATING_TARGETS, targetInfo } = __modules['core/model.js'];
 const { update } = __modules['store.js'];
 // Spreadsheet view: months in rows, every income source, category and account in its own column.
 
@@ -3887,7 +3920,7 @@ function renderSheet(ctx) {
       ...categories.filter((c) => c.special).map((c) => ({ label: c.name, calc: (m) => m.byCategory.get(c.id) || 0, cls: 'calc' }))] }, // "Poza budżetem" needs a description, so it is entered only from its tile
     { title: 'Wpłaty na konta wirtualne', cls: 'grp-deposit', cols: [
       ...depAccounts.map((a) => ({ label: targetInfo(state, a.id).name, kind: 'deposit', target: a.id, color: a.color })),
-      ...Object.entries(SPECIAL_TARGETS).map(([id, t]) => ({ label: t.name, kind: 'deposit', target: id, color: t.color })),
+      ...Object.entries({ ...SPECIAL_TARGETS, ...ROTATING_TARGETS }).map(([id, t]) => ({ label: t.name, kind: 'deposit', target: id, color: t.color })),
       { label: 'Do rozdysponowania', calc: (m) => m.toDistribute, cls: 'calc calc--key', id: 'to-distribute' }] },
     { title: 'Wydatki z kont wirtualnych', cls: 'grp-spend', cols: spendAccounts.map((a) => ({ label: targetInfo(state, a.id).name, kind: 'spend', target: a.id, color: a.color })) },
     { title: 'Razem', cls: 'grp-total', cols: [{ label: 'Wydatki', calc: (m) => m.outflow, cls: 'calc' }] },
@@ -3896,9 +3929,9 @@ function renderSheet(ctx) {
   const stats = months.map((k) => monthStats(state, k));
 
   const head = h('thead', {},
-    h('tr', {}, h('th', { scope: 'col', rowspan: 2, class: 'sheet__corner' }, 'Miesiąc'),
-      groups.map((g) => h('th', { scope: 'colgroup', colspan: g.cols.length, class: `sheet__group ${g.cls}` }, g.title))),
-    h('tr', {}, cols.map((c) => h('th', { scope: 'col', class: `sheet__col ${c.group}${c.cls ? ` ${c.cls}` : ''}` },
+    h('tr', {}, h('th', { scope: 'col', rowspan: 2, class: 'year-sheet__corner' }, 'Miesiąc'),
+      groups.map((g) => h('th', { scope: 'colgroup', colspan: g.cols.length, class: `year-sheet__group ${g.cls}` }, g.title))),
+    h('tr', {}, cols.map((c) => h('th', { scope: 'col', class: `year-sheet__col ${c.group}${c.cls ? ` ${c.cls}` : ''}` },
       c.color ? h('span', { class: 'acc-card__dot', style: `background:${c.color};color:${c.color}`, 'aria-hidden': 'true' }) : null, c.label))));
 
   const body = h('tbody', {}, months.map((k, i) => h('tr', { class: k === nowKey ? 'is-current' : '' },
@@ -3912,7 +3945,7 @@ function renderSheet(ctx) {
     }))));
 
   const sum = (c) => (c.calc ? stats.reduce((s, m) => s + c.calc(m), 0) : months.reduce((s, k) => s + cellValue(state, k, c.kind, c.target), 0));
-  const foot = h('tfoot', {}, h('tr', {}, h('th', { scope: 'row' }, 'Suma'), cols.map((c) => { const v = sum(c); return h('td', { class: `num${v < 0 ? ' is-neg' : ''}` }, formatMoney(v)); })));
+  const foot = h('tfoot', {}, h('tr', {}, h('th', { scope: 'row' }, 'Suma'), cols.map((c) => { const v = sum(c); return h('td', { class: `num${v < 0 ? ' is-neg' : ''}`, 'data-label': c.label, 'data-cents': v }, formatMoney(v)); })));
 
   return h('div', { class: 'stack' },
     h('div', { class: 'filters' }, h('label', { for: 'sheet-year' }, 'Rok'),
@@ -3920,7 +3953,7 @@ function renderSheet(ctx) {
     h('section', { class: 'card' },
       h('h2', { class: 'card__title' }, `Arkusz ${year}`),
       h('p', { class: 'muted' }, 'Wpisz kwotę w komórce i naciśnij Enter lub Tab – zapisuje się od razu. Puste pole = 0. „Do rozdysponowania” = przychody wspólne − wydatki stałe − wpłaty na konta. Komórki z kilkoma wpisami (z datami i opisami) zmienia się w zakładce „Wpisy”.'),
-      h('div', { class: 'table-wrap sheet-wrap', id: 'sheet-wrap' }, h('table', { class: 'table sheet', id: 'sheet' }, head, body, foot))));
+      h('div', { class: 'table-wrap sheet-wrap', id: 'sheet-wrap' }, h('table', { class: 'table year-sheet', id: 'sheet' }, head, body, foot))));
 }
 
 return { renderSheet };

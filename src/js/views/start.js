@@ -4,9 +4,10 @@ import { monthKey, monthLabel, formatDate, addMonths } from '../core/dates.js';
 import { REPORT_DAY, periodKey, periodLabel, periodReport } from '../core/report.js';
 import { PEOPLE, SPECIAL_TARGETS, ROTATING_TARGETS, accountUsage } from '../core/model.js';
 import { position, monthStats, accountBalances, accountFill, limitStatus, accountStatus, recentEntries, rotatingBalance } from '../core/calc.js';
-import { paidSummary, dueItems, setPaid } from '../core/subs.js';
+import { paidSummary, dueItems, setPaid, setDueAmount } from '../core/subs.js';
+import { parseAmount, centsToInput } from '../core/money.js';
 import { reminderDue } from '../core/reminder.js';
-import { update, getFileHandle } from '../store.js';
+import { update, getFileHandle, getState } from '../store.js';
 import { supportsFileAccess } from '../storage.js';
 import { getPref, setPref } from '../prefs.js';
 import { cloud, cloudActions, cloudEnabled } from '../cloud/cloud.js';
@@ -140,6 +141,24 @@ function notice(ctx) {
 
 const pluralItems = (n) => `${n} ${n === 1 ? 'pozycja' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? 'pozycje' : 'pozycji'}`;
 
+/** Editable amount of one "Do zapłaty" item (only when it is a single entry; otherwise shown read-only). */
+function dueAmountInput(it, month, rerender) {
+  const entries = getState().transactions.filter((t) => t.type === 'expense' && t.categoryId === it.categoryId && (t.subId || '') === it.subId && monthKey(t.date) === month).length;
+  if (entries !== 1) return h('span', { class: 'due__amount', title: 'Kilka wpisów – zmień je w zakładce „Wpisy”' }, formatMoney(it.amount));
+  const input = h('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', class: 'due__input', 'aria-label': `Kwota: ${it.label} (zł)`, value: centsToInput(it.amount), 'data-cents': it.amount });
+  const commit = () => {
+    const parsed = parseAmount(input.value);
+    if (!parsed.ok || !parsed.value || parsed.value <= 0) { toast(parsed.ok ? 'Podaj kwotę większą od zera.' : parsed.error, 'error'); input.value = centsToInput(it.amount); return; }
+    if (parsed.value === it.amount) { input.value = centsToInput(it.amount); return; }
+    let error = null;
+    update((s) => { error = setDueAmount(s, month, it.categoryId, it.subId, parsed.value); });
+    if (error) { toast(error, 'error'); rerender(); } else toast(`Zmieniono kwotę: ${it.label} → ${formatMoney(parsed.value)}`, 'success');
+  };
+  input.addEventListener('change', commit);
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); input.blur(); } });
+  return input;
+}
+
 /** One calm line "Do zapłaty": [dot] label · N pozycji ... amount ▾ "Do zapłaty: N · suma ▾"; tap to expand the list, each item has a one-tap "Zapłacone". */
 function dueStrip(ctx) {
   const { state, ui, today, rerender } = ctx;
@@ -156,7 +175,7 @@ function dueStrip(ctx) {
       h('span', { class: 'due__chev', 'aria-hidden': 'true' }, open ? '▴' : '▾')),
     open ? h('ul', { class: 'due__list' }, items.map((it) => h('li', { class: 'due__row', 'data-item': `${it.categoryId}/${it.subId}` },
       h('span', { class: 'due__name' }, it.label),
-      h('span', { class: 'due__amount' }, formatMoney(it.amount)),
+      dueAmountInput(it, month, rerender),
       h('button', { type: 'button', class: 'btn btn--small due__pay', 'aria-label': `Oznacz jako zapłacone: ${it.label}`, onclick: () => update((s) => setPaid(s, month, it.categoryId, it.subId, true)) }, 'Zapłacone')))) : null);
 }
 
