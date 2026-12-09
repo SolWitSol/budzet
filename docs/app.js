@@ -2047,16 +2047,17 @@ return { deletionPlan, deleteAccount, restoreAccount };
 __modules['views/entryForm.js'] = (() => {
 const { h, field, toast } = __modules['ui/dom.js'];
 const { parseAmount, centsToInput, formatMoney } = __modules['core/money.js'];
-const { todayISO, isValidDate, monthKey, monthLabel } = __modules['core/dates.js'];
-const { monthStats } = __modules['core/calc.js'];
-const { TX_TYPES, PEOPLE, entryProblem, cleanTransaction, newId, SPECIAL_TARGETS, ROTATING_TARGETS, targetInfo, CARDS, CARD_NONE, CARD_NONE_LABEL } = __modules['core/model.js'];
+const { todayISO, isValidDate, monthKey, monthLabel, addDays, formatDate } = __modules['core/dates.js'];
+const { monthStats, accountBalances, rotatingBalance } = __modules['core/calc.js'];
+const { TX_TYPES, PEOPLE, entryProblem, cleanTransaction, newId, SPECIAL_TARGETS, ROTATING_TARGETS, targetInfo, CARDS, CARD_NONE, CARD_NONE_LABEL, SET_BALANCE } = __modules['core/model.js'];
 const { update, getState } = __modules['store.js'];
 const { getPref } = __modules['prefs.js'];
 const { activeAccounts, activeCategories, chipGroup, endpointGroups, endpointSelect } = __modules['views/common.js'];
 // Remember the last type/date so adding several entries in a row is quick.
 const lastAdd = { type: null, date: null };
 
-const TYPE_SHORT = { income: 'Przychód', deposit: 'Wpłata na konto', spend: 'Wydatek z konta', expense: 'Wydatek stały', transfer: 'Przeniesienie' };
+const TYPE_SHORT = { income: 'Przychód', deposit: 'Wpłata na konto', spend: 'Wydatek z konta', expense: 'Wydatek stały', transfer: 'Przeniesienie', [SET_BALANCE]: 'Stan konta' };
+const TYPE_TITLE = { [SET_BALANCE]: 'Kwota, która już jest na koncie – nie jest przychodem ani wpłatą i nie trafia do statystyk' };
 
 /**
  * Form for adding or editing a transaction.
@@ -2085,19 +2086,19 @@ function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultType = 'sp
     root.replaceChildren(...[
       h('fieldset', { class: 'segmented' },
         h('legend', { class: 'sr-only' }, 'Rodzaj wpisu'),
-        Object.keys(TX_TYPES).map((type) => h('label', { class: `segmented__opt${values.type === type ? ' is-active' : ''}`, title: TX_TYPES[type] },
+        [...Object.keys(TX_TYPES), SET_BALANCE].map((type) => h('label', { class: `segmented__opt${values.type === type ? ' is-active' : ''}`, title: TX_TYPES[type] || TYPE_TITLE[type] },
           h('input', { type: 'radio', name: `${idPrefix}-type`, value: type, checked: values.type === type, onchange: () => { values.type = type; clearErrors(); render(); root.querySelector(`input[name="${idPrefix}-type"][value="${type}"]`)?.focus(); } }),
           TYPE_SHORT[type]))),
       ...typeFields(),
       ...cardGroup(`${idPrefix}`),
       h('div', { class: 'form-grid' },
-        field({ label: 'Data', id: `${idPrefix}-date`, error: errors.date, input: h('input', { type: 'date', value: values.date, required: true, oninput: (e) => { values.date = e.target.value; updateAvail(); } }) }),
-        field({ label: 'Kwota (zł)', id: `${idPrefix}-amount`, error: errors.amount, input: h('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', placeholder: 'np. 250,00', value: values.amountText, required: true, oninput: (e) => { values.amountText = e.target.value; updateAvail(); } }) }),
+        field({ label: values.type === SET_BALANCE ? 'Stan od dnia' : 'Data', id: `${idPrefix}-date`, error: errors.date, input: h('input', { type: 'date', value: values.date, required: true, oninput: (e) => { values.date = e.target.value; updateAvail(); } }) }),
+        field({ label: values.type === SET_BALANCE ? 'Kwota na koncie teraz (zł)' : 'Kwota (zł)', id: `${idPrefix}-amount`, error: errors.amount, input: h('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', placeholder: 'np. 250,00', value: values.amountText, required: true, oninput: (e) => { values.amountText = e.target.value; updateAvail(); } }) }),
         field({ label: (values.type === 'expense' && state.categories.find((c) => c.id === values.categoryId)?.special === 'outside') || values.card === CARD_NONE || (values.type === 'spend' && isPool(values.accountId)) ? 'Opis (obowiązkowy)' : 'Opis (opcjonalnie)', id: `${idPrefix}-note`, input: h('input', { type: 'text', maxlength: 200, placeholder: values.type === 'spend' ? 'np. paliwo, naprawa' : '', value: values.note, oninput: (e) => { values.note = e.target.value; } }) })),
       availEl,
       errors.form ? h('p', { class: 'form-error', role: 'alert' }, errors.form) : null,
       h('div', { class: 'form-actions' },
-        h('button', { type: 'submit', class: 'btn btn--primary' }, tx ? 'Zapisz zmiany' : 'Dodaj wpis'),
+        h('button', { type: 'submit', class: 'btn btn--primary' }, tx ? 'Zapisz zmiany' : values.type === SET_BALANCE ? 'Zapisz stan konta' : 'Dodaj wpis'),
         tx ? h('button', { type: 'button', class: 'btn', onclick: () => onDone && onDone() }, 'Anuluj') : null),
     ].filter(Boolean));
     updateAvail();
@@ -2137,6 +2138,17 @@ function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultType = 'sp
   const availEl = h('div', { class: 'avail', id: `${idPrefix}-avail`, 'aria-live': 'polite' });
   function updateAvail() {
     const a = available();
+    if (values.type === SET_BALANCE) {
+      const parsed = parseAmount(values.amountText, { allowNegative: true });
+      const rot = Object.hasOwn(ROTATING_TARGETS, values.accountId);
+      if (!values.accountId || !isValidDate(values.date)) { availEl.replaceChildren(); return; }
+      const dayBefore = addDays(values.date, -1);
+      const now = rot ? rotatingBalance(state, ROTATING_TARGETS[values.accountId].card, dayBefore) : accountBalances(state, dayBefore).get(values.accountId) ?? 0;
+      availEl.className = 'avail';
+      availEl.replaceChildren(h('span', {}, `Przed ${formatDate(values.date)}: `), h('strong', { 'data-cents': now }, formatMoney(now)),
+        parsed.ok && parsed.value !== null ? h('span', {}, ' · po wpisie: ', h('strong', { 'data-cents': parsed.value }, formatMoney(parsed.value))) : null);
+      return;
+    }
     if (values.type !== 'deposit' || !a) { availEl.replaceChildren(); return; }
     const amount = parseAmount(values.amountText);
     const after = a.free - (amount.ok && amount.value ? amount.value : 0);
@@ -2179,6 +2191,12 @@ function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultType = 'sp
       case 'expense':
         if (!activeCategories(state).length) return [h('p', { class: 'form-error' }, 'Najpierw dodaj kategorię w zakładce „Konta”.')];
         return [chipGroup({ legend: 'Kategoria', id: `${p}-category`, name: `${p}-category`, options: categoryOpts(), value: values.categoryId, error: errors.category, onchange: pick('categoryId', `${p}-category`) }), ...subGroup(p)];
+      case SET_BALANCE: {
+        const groups = endpointGroups(state, [values.accountId]).filter(([label]) => label !== 'Oszczędności i rezerwy');
+        return [
+          field({ label: 'Konto', id: `${p}-account`, error: errors.account, input: endpointSelect({ id: `${p}-account`, name: `${p}-account`, value: values.accountId, groups, onchange: (x) => { values.accountId = x; render(); } }) }),
+          h('p', { class: 'field__hint' }, 'Wpisz, ile pieniędzy już jest na koncie. To nie jest przychód ani wpłata: nie wchodzi do statystyk ani do „do rozdysponowania”, tylko ustawia saldo od tego dnia. Saldo oszczędności (OKO), ING i ŻR wpiszesz w ', h('a', { href: '#balances' }, 'Salda i waluty'), '.')];
+      }
       case 'transfer':
         return [
           // dropdowns with groups: every account, the savings pools and the rotating accounts, without a wall of chips
@@ -2198,9 +2216,10 @@ function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultType = 'sp
   root.addEventListener('submit', (e) => {
     e.preventDefault();
     clearErrors();
-    const amount = parseAmount(values.amountText);
+    const isBalance = values.type === SET_BALANCE; // a balance may be zero or negative
+    const amount = parseAmount(values.amountText, { allowNegative: isBalance });
     if (!amount.ok) errors.amount = amount.error;
-    else if (amount.value === null || amount.value === 0) errors.amount = 'Podaj kwotę większą od zera.';
+    else if (amount.value === null || (amount.value === 0 && !isBalance)) errors.amount = isBalance ? 'Wpisz kwotę (może być 0).' : 'Podaj kwotę większą od zera.';
     const candidate = cleanTransaction({
       id: tx ? tx.id : newId('tx'), type: values.type, date: values.date, amount: amount.value,
       person: values.person, accountId: values.accountId, toAccountId: values.toAccountId, categoryId: values.categoryId, subId: values.subId, card: cardGroup('x').length ? values.card : '', note: values.note,

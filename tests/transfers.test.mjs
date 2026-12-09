@@ -164,3 +164,21 @@ test('two phones: a transfer to a pool on one and a spend from a rotating accoun
   const ids = (merged.state ?? merged).transactions.map((t) => t.id).sort();
   assert.deepEqual(ids, ['ta', 'tb']);
 });
+
+test('"Stan konta": a balance entry sets what is already on the account (also 0 and negative) and never counts as income, deposit or spending', () => {
+  const s = base();
+  const stats0 = monthStats(s, '2026-12');
+  const set = (id, accountId, amount, date = '2026-12-10') => ({ id, type: 'setbalance', date, amount, note: '', accountId });
+  for (const [acc, amount] of [['acc_car', 123456], ['acc_health', 0], ['acc_dates', -5000], ['acc_free_adam', 77700], ['@rot_ada', 150000]]) {
+    assert.equal(validateTransaction(set('x', acc, amount), s), null, acc);
+    assert.deepEqual(Object.keys(cleanTransaction(set('x', acc, amount))).sort(), ['accountId', 'amount', 'date', 'id', 'note', 'type']);
+  }
+  assert.notEqual(validateTransaction(set('x', '@savings', 100), s), null); // pools: use "Salda i waluty"
+  s.transactions.push(set('a', 'acc_car', 123456), set('b', 'acc_health', 0), set('c', 'acc_dates', -5000), set('d', '@rot_ada', 150000));
+  const bal = accountBalances(s, TODAY);
+  assert.deepEqual([bal.get('acc_car'), bal.get('acc_health'), bal.get('acc_dates')], [123456, 0, -5000]);
+  assert.equal(rotatingBalance(s, 'Ada', TODAY), 150000);
+  const stats1 = monthStats(s, '2026-12');
+  for (const k of ['income', 'deposits', 'fixed', 'accountSpend', 'spending', 'outflow', 'left', 'toDistribute']) assert.equal(stats1[k], stats0[k], k);
+  assert.equal(stats1.entries, stats0.entries); // not even counted as budget activity
+});

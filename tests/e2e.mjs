@@ -675,6 +675,37 @@ await step('Wpisy: wydatek z oszczędności, ŻR i konta rotacyjnego (opis obowi
   assert.ok(await page.locator('#entries-table tbody tr', { hasText: 'Żelazna rezerwa' }).count() >= 1);
 });
 
+await step('Wpisy: „Stan konta” ustawia kwotę, która już jest na koncie, bez przychodu i bez statystyk', async () => {
+  await tab('Pulpit');
+  const before = { inc: await cents('#kpi-month-income .kpi__value'), out: await cents('#kpi-month-outflow .kpi__value') };
+  await tab('Arkusz');
+  before.dist = await cents('#to-distribute-now');
+  await tab('Wpisy');
+  const form = page.locator('form[aria-label="Nowy wpis"]').first();
+  await form.locator('.segmented__opt', { hasText: 'Stan konta' }).click();
+  assert.equal(await form.locator('#add-account optgroup').evaluateAll((g) => g.map((x) => x.label)).then((l) => l.includes('Oszczędności i rezerwy')), false, 'pule mają własne miejsce w „Salda i waluty”');
+  await form.getByRole('button', { name: 'Zapisz stan konta' }).click();
+  assert.match(await page.locator('#add-account-err, #add-amount-err').allTextContents().then((x) => x.join(' ')), /konto|Wpisz kwotę|Wybierz/i);
+  await form.locator('#add-account').selectOption({ label: 'Randki' });
+  await form.locator('#add-amount').fill('1234,56');
+  await form.getByRole('button', { name: 'Zapisz stan konta' }).click();
+  await tab('Pulpit');
+  assert.equal(await cents('.acc-card[data-account="acc_dates"] .acc-card__balance'), 123456);
+  assert.equal(await cents('#kpi-month-income .kpi__value'), before.inc);
+  assert.equal(await cents('#kpi-month-outflow .kpi__value'), before.out);
+  await tab('Arkusz');
+  assert.equal(await cents('#to-distribute-now'), before.dist);
+  // zero and a negative balance are valid balances
+  await tab('Wpisy');
+  const f2 = page.locator('form[aria-label="Nowy wpis"]').first();
+  await f2.locator('.segmented__opt', { hasText: 'Stan konta' }).click();
+  await f2.locator('#add-account').selectOption({ label: 'Randki' });
+  await f2.locator('#add-amount').fill('0');
+  await f2.getByRole('button', { name: 'Zapisz stan konta' }).click();
+  await tab('Pulpit');
+  assert.equal(await cents('.acc-card[data-account="acc_dates"] .acc-card__balance'), 0);
+});
+
 await step('Konsola przeglądarki bez błędów', async () => {
   // The offline test deliberately blocks NBP; Chrome logs that network failure itself.
   assert.deepEqual(consoleErrors.filter((e) => !/ERR_INTERNET_DISCONNECTED/.test(e)), []);
