@@ -42,7 +42,7 @@ await context.route('https://api.nbp.pl/**', async (route) => {
 
 const cents = async (selector) => Number(await page.locator(selector).first().getAttribute('data-cents'));
 const totalNow = async () => (await cents('#total-now')) - (await cents('#kpi-rotating .kpi__value')); // without the rotating accounts' pool
-// Screens by their menu/page names. Bottom menu: Dodaj, Konta, Statystyki, Arkusz, Więcej; the rest open from "Więcej".
+// Screens by their menu/page names. Bottom menu: Dodaj, Konta, Statystyki, Więcej; the rest (also Arkusz)  open from "Więcej".
 const ROUTES = { Pulpit: 'accounts', Konta: 'accounts', Dodaj: 'add', Wpisy: 'entries', 'Salda i waluty': 'balances', 'Konta i kategorie': 'manage', Statystyki: 'stats', 'Podsumowanie roku': 'summary', 'Plik i kopie': 'data', Arkusz: 'sheet', 'Wiele wpisów': 'bulk', Ustawienia: 'settings' };
 const tab = async (name) => { await page.evaluate((h) => { location.hash = h; }, ROUTES[name]); await page.waitForSelector(`#main`); await page.waitForTimeout(30); };
 const kpiByLabel = (label) => page.locator('.kpi', { has: page.locator('.kpi__label', { hasText: new RegExp(`^${label}$`) }) }).locator('.kpi__value');

@@ -3782,6 +3782,7 @@ __modules['views/more.js'] = (() => {
 const { h } = __modules['ui/dom.js'];
 const LINKS = [
   ['entries', 'Wpisy', 'Wszystkie wpisy, filtry, edycja i usuwanie'],
+  ['sheet', 'Arkusz roczny', 'Tylko do odczytu: sumy z wpisów dla każdego miesiąca i konta'],
   ['summary', 'Podsumowanie roku', 'Wnioski z całego roku'],
   ['balances', 'Salda i waluty', 'ING, OKO, żelazna rezerwa, $ i €, kursy'],
   ['fixed', 'Stałe wydatki', 'Zapłacone / niezapłacone w tym miesiącu'],
@@ -5245,11 +5246,11 @@ const NAV = [
   ['add', 'Dodaj', 'add', renderStart],
   ['accounts', 'Konta', 'accounts', renderAccountsOverview],
   ['stats', 'Statystyki', 'stats', renderStats],
-  ['sheet', 'Arkusz', 'sheet', renderSheet],
   ['more', 'Więcej', 'more', renderMore],
 ];
 // Screens opened from "Więcej" (the menu item "Więcej" stays highlighted).
 const PAGES = [
+  ['sheet', 'Arkusz roczny', renderSheet],
   ['entries', 'Wpisy', renderEntries],
   ['summary', 'Podsumowanie roku', renderSummary],
   ['balances', 'Salda i waluty', renderBalances],

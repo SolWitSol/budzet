@@ -63,7 +63,7 @@ await step('Ekran startowy: od razu kafelki do dodania wydatku i dolne menu, bez
   }
   const navBox = await page.locator('nav.tabs').boundingBox();
   assert.ok(Math.abs(navBox.y + navBox.height - vh) < 2, 'menu przyklejone do dołu');
-  assert.equal(await page.locator('nav.tabs a').count(), 5);
+  assert.equal(await page.locator('nav.tabs a').count(), 4);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 360);
   await page.screenshot({ path: `${SHOTS}/m-start.png` });
 });
@@ -258,14 +258,18 @@ await step('Motyw jasny: przełączenie, zapamiętanie po odświeżeniu, czyteln
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark');
 });
 
-await step('Dolne menu: Konta, Statystyki, Arkusz, Więcej → Ustawienia i powrót', async () => {
+await step('Dolne menu: Konta, Statystyki, Więcej → Arkusz (w „Więcej”, nie na pasku) i Ustawienia, powrót', async () => {
   await nav(page, 'Konta');
   await page.waitForSelector('#total-now');
   await nav(page, 'Statystyki');
   await page.waitForSelector('svg');
-  await nav(page, 'Arkusz');
-  await page.waitForSelector('#sheet-wrap');
+  assert.equal(await page.locator('nav.tabs a', { hasText: 'Arkusz' }).count(), 0, 'Arkusz nie jest na pasku');
+  assert.equal(await page.locator('nav.tabs a').count(), 4);
   await nav(page, 'Więcej');
+  await page.locator('.more__link', { hasText: 'Arkusz roczny' }).click();
+  await page.waitForSelector('#sheet-wrap');
+  assert.equal(await page.locator('nav.tabs a.is-active').textContent(), 'Więcej'); // „Więcej” stays highlighted while the sheet is open
+  await page.getByRole('link', { name: '‹ Więcej' }).click();
   await page.locator('.more__link', { hasText: 'Ustawienia i wygląd' }).click();
   await page.waitForSelector('#set-me');
   assert.equal(await page.locator('nav.tabs a.is-active').textContent(), 'Więcej');

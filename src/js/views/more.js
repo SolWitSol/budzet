@@ -2,6 +2,7 @@ import { h } from '../ui/dom.js';
 
 const LINKS = [
   ['entries', 'Wpisy', 'Wszystkie wpisy, filtry, edycja i usuwanie'],
+  ['sheet', 'Arkusz roczny', 'Tylko do odczytu: sumy z wpisów dla każdego miesiąca i konta'],
   ['summary', 'Podsumowanie roku', 'Wnioski z całego roku'],
   ['balances', 'Salda i waluty', 'ING, OKO, żelazna rezerwa, $ i €, kursy'],
   ['fixed', 'Stałe wydatki', 'Zapłacone / niezapłacone w tym miesiącu'],

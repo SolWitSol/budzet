@@ -30,11 +30,11 @@ const NAV = [
   ['add', 'Dodaj', 'add', renderStart],
   ['accounts', 'Konta', 'accounts', renderAccountsOverview],
   ['stats', 'Statystyki', 'stats', renderStats],
-  ['sheet', 'Arkusz', 'sheet', renderSheet],
   ['more', 'Więcej', 'more', renderMore],
 ];
 // Screens opened from "Więcej" (the menu item "Więcej" stays highlighted).
 const PAGES = [
+  ['sheet', 'Arkusz roczny', renderSheet],
   ['entries', 'Wpisy', renderEntries],
   ['summary', 'Podsumowanie roku', renderSummary],
   ['balances', 'Salda i waluty', renderBalances],
