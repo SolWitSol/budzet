@@ -449,8 +449,8 @@ await step('Podkategorie na koncie: domyślna Paliwo jest podpowiedzią, można 
 
 await step('„Zapłacone? Tak / Nie” wyskakuje po Zapisz i wymaga odpowiedzi; rubryka „Do zapłaty” na górze; strona Stałe wydatki', async () => {
   await goAdd(page, 'spend');
-  const due0 = (await page.locator('#due-toggle').count()) ? Number((await page.locator('#due-toggle').textContent()).match(/Do zapłaty: (\d+)/)[1]) : 0; // e.g. the earlier „Internet” entry
-  const sum0 = due0 ? Number(await page.locator('#due-toggle strong').getAttribute('data-cents')) : 0;
+  const due0 = (await page.locator('#due-toggle').count()) ? Number(await page.locator('#due-count').getAttribute('data-count')) : 0; // e.g. the earlier „Internet” entry
+  const sum0 = due0 ? Number(await page.locator('#due-toggle .due__sum').getAttribute('data-cents')) : 0;
   const pressKeys = async (keys) => { for (const k of keys) await page.click(`#entry-sheet .key[data-key="${k}"]`); };
   // Kredyty › Rata Adam: the question is a window after Zapisz; it cannot be skipped
   await page.click('#tile-expense-cat_loans');
@@ -484,8 +484,8 @@ await step('„Zapłacone? Tak / Nie” wyskakuje po Zapisz i wymaga odpowiedzi;
   await enter(page, '#tile-expense-cat_media', '1200', { opts: async () => { await page.click('#sheet-subs .subchip[data-sub="sub_rent"]'); } });
   // the strip: one low line, collapsed, with count and sum
   const strip = page.locator('#due-toggle');
-  assert.match(await strip.textContent(), new RegExp(`Do zapłaty: ${due0 + 2} ·`));
-  assert.equal(Number(await page.locator('#due-toggle strong').getAttribute('data-cents')), sum0 + 270000);
+  assert.equal(Number(await page.locator('#due-count').getAttribute('data-count')), due0 + 2);
+  assert.equal(Number(await page.locator('#due-toggle .due__sum').getAttribute('data-cents')), sum0 + 270000);
   const box = await strip.boundingBox();
   assert.ok(box.height <= 52, `rubryka jest niska (${box.height}px)`);
   assert.equal(await page.locator('.due__row').count(), 0); // collapsed
@@ -496,7 +496,7 @@ await step('„Zapłacone? Tak / Nie” wyskakuje po Zapisz i wymaga odpowiedzi;
   // one tap, no confirmation
   await page.locator('.due__row[data-item="cat_media/sub_rent"] .due__pay').click();
   assert.equal(await page.locator('dialog[open]').count(), 0);
-  assert.match(await page.locator('#due-toggle').textContent(), new RegExp(`Do zapłaty: ${due0 + 1} ·`));
+  assert.equal(Number(await page.locator('#due-count').getAttribute('data-count')), due0 + 1);
   await page.evaluate(() => { location.hash = 'fixed'; });
   await page.waitForSelector('#fixed-summary');
   const row = page.locator('.paid-row[data-item="cat_loans/sub_loan_adam"]');

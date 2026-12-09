@@ -729,10 +729,14 @@ input[type="email"], input[type="number"] { min-height: var(--tap); }
 .due { border: 1px solid var(--c-border); border-radius: var(--radius); background: var(--c-surface); margin-bottom: var(--sp-2); }
 .due__head { display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-height: var(--tap); padding: 0 var(--sp-3); background: none; border: 0; color: var(--c-muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; text-align: left; }
 .due__head strong { color: var(--c-text); }
-.due { border-color: color-mix(in srgb, #f59e0b 45%, var(--c-border)); }
+.due { border: 2px solid var(--c-bad-strong, #ef4444); }
 .due__text { color: var(--c-text); font-weight: 600; }
-.due__text { flex: 1; }
-.due__dot { width: 11px; height: 11px; border-radius: 50%; background: #f59e0b; flex: none; }
+.due__dot { width: 12px; height: 12px; border-radius: 50%; background: var(--c-bad-strong, #ef4444); flex: none; box-shadow: 0 0 8px 2px color-mix(in srgb, var(--c-bad-strong, #ef4444) 70%, transparent); animation: due-glow 2s ease-in-out infinite; }
+@keyframes due-glow { 0%, 100% { box-shadow: 0 0 6px 1px color-mix(in srgb, var(--c-bad-strong, #ef4444) 55%, transparent); } 50% { box-shadow: 0 0 14px 5px color-mix(in srgb, var(--c-bad-strong, #ef4444) 85%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .due__dot { animation: none; } }
+.due__text { display: flex; align-items: center; gap: var(--sp-2); }
+.due__count { padding: 2px 8px; border-radius: 999px; border: 1px solid var(--c-bad-strong, #ef4444); font-size: var(--fs-sm); font-weight: 600; }
+.due__sum { margin-left: auto; font-size: 1.05rem; font-variant-numeric: tabular-nums; }
 .due__list { list-style: none; margin: 0; padding: 0 var(--sp-3) var(--sp-2); display: grid; gap: 2px; }
 .due__row { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--tap); font-size: var(--fs-sm); }
 .due__name { flex: 1; min-width: 0; }
@@ -4196,7 +4200,9 @@ function notice(ctx) {
   return null;
 }
 
-/** One calm line "Do zapłaty: N · suma ▾"; tap to expand the list, each item has a one-tap "Zapłacone". */
+const pluralItems = (n) => `${n} ${n === 1 ? 'pozycja' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? 'pozycje' : 'pozycji'}`;
+
+/** One calm line "Do zapłaty": [dot] label · N pozycji ... amount ▾ "Do zapłaty: N · suma ▾"; tap to expand the list, each item has a one-tap "Zapłacone". */
 function dueStrip(ctx) {
   const { state, ui, today, rerender } = ctx;
   const month = monthKey(today);
@@ -4207,7 +4213,8 @@ function dueStrip(ctx) {
   return h('section', { class: `due${open ? ' is-open' : ''}`, id: 'due-strip', 'aria-label': 'Do zapłaty' },
     h('button', { type: 'button', class: 'due__head', id: 'due-toggle', 'aria-expanded': open ? 'true' : 'false', onclick: () => { ui.dueOpen = !open; rerender(); } },
       h('span', { class: 'due__dot', 'aria-hidden': 'true' }),
-      h('span', { class: 'due__text' }, `Do zapłaty: ${items.length} · `, h('strong', { 'data-cents': sum }, formatMoney(sum))),
+      h('span', { class: 'due__text' }, 'Do zapłaty', h('span', { class: 'due__count', id: 'due-count', 'data-count': items.length }, pluralItems(items.length))),
+      h('strong', { class: 'due__sum', 'data-cents': sum }, formatMoney(sum)),
       h('span', { class: 'due__chev', 'aria-hidden': 'true' }, open ? '▴' : '▾')),
     open ? h('ul', { class: 'due__list' }, items.map((it) => h('li', { class: 'due__row', 'data-item': `${it.categoryId}/${it.subId}` },
       h('span', { class: 'due__name' }, it.label),

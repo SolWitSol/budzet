@@ -3394,7 +3394,9 @@ function notice(ctx) {
   return null;
 }
 
-/** One calm line "Do zapłaty: N · suma ▾"; tap to expand the list, each item has a one-tap "Zapłacone". */
+const pluralItems = (n) => `${n} ${n === 1 ? 'pozycja' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? 'pozycje' : 'pozycji'}`;
+
+/** One calm line "Do zapłaty": [dot] label · N pozycji ... amount ▾ "Do zapłaty: N · suma ▾"; tap to expand the list, each item has a one-tap "Zapłacone". */
 function dueStrip(ctx) {
   const { state, ui, today, rerender } = ctx;
   const month = monthKey(today);
@@ -3405,7 +3407,8 @@ function dueStrip(ctx) {
   return h('section', { class: `due${open ? ' is-open' : ''}`, id: 'due-strip', 'aria-label': 'Do zapłaty' },
     h('button', { type: 'button', class: 'due__head', id: 'due-toggle', 'aria-expanded': open ? 'true' : 'false', onclick: () => { ui.dueOpen = !open; rerender(); } },
       h('span', { class: 'due__dot', 'aria-hidden': 'true' }),
-      h('span', { class: 'due__text' }, `Do zapłaty: ${items.length} · `, h('strong', { 'data-cents': sum }, formatMoney(sum))),
+      h('span', { class: 'due__text' }, 'Do zapłaty', h('span', { class: 'due__count', id: 'due-count', 'data-count': items.length }, pluralItems(items.length))),
+      h('strong', { class: 'due__sum', 'data-cents': sum }, formatMoney(sum)),
       h('span', { class: 'due__chev', 'aria-hidden': 'true' }, open ? '▴' : '▾')),
     open ? h('ul', { class: 'due__list' }, items.map((it) => h('li', { class: 'due__row', 'data-item': `${it.categoryId}/${it.subId}` },
       h('span', { class: 'due__name' }, it.label),
