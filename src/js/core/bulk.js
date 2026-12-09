@@ -1,6 +1,6 @@
 import { parseAmount } from './money.js';
 import { isValidDate } from './dates.js';
-import { newId, cleanTransaction, validateTransaction, SET_BALANCE } from './model.js';
+import { newId, cleanTransaction, validateTransaction, SET_BALANCE, ROTATING_TARGETS } from './model.js';
 
 /**
  * Turns the quick-entry form (one amount field per income source, category and account) into transactions.
@@ -56,7 +56,7 @@ export function applyBalanceSettings(state, { date, rows }) {
     const parsed = parseAmount(row.text, { allowNegative: true });
     if (!parsed.ok) { errors[row.accountId] = parsed.error; continue; }
     if (parsed.value === null) continue;
-    if (!state.accounts.some((a) => a.id === row.accountId)) { errors[row.accountId] = 'Nieznane konto.'; continue; }
+    if (!state.accounts.some((a) => a.id === row.accountId) && !Object.hasOwn(ROTATING_TARGETS, row.accountId)) { errors[row.accountId] = 'Nieznane konto.'; continue; }
     changes.push({ accountId: row.accountId, amount: parsed.value });
   }
   if (Object.keys(errors).length) return { count: 0, errors };

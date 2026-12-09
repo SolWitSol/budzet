@@ -161,7 +161,7 @@ function renderHeader() {
   const pill = statusPill();
   return h('header', { class: 'topbar' },
     h('div', { class: 'topbar__inner' },
-      h('h1', { class: 'brand' }, h('span', { class: 'brand__mark', 'aria-hidden': 'true' }, '◆'), 'Budżet domowy'),
+      h('h1', { class: 'brand' }, h('span', { class: 'brand__mark', 'aria-hidden': 'true' }, 'zł'), 'Budżet domowy'),
       h('button', { type: 'button', class: `save-status ${pill.cls}`, id: 'save-status', title: 'Zobacz ustawienia zapisu', onclick: () => go('data') },
         '● ', pill.text)));
 }

@@ -116,26 +116,25 @@ export function resolveSnapshot(state, key) {
 }
 
 /**
- * Money on a rotating account (Adam / Ada) at the end of `date`: the pool (what it is topped up to every month; set in
- * Ustawienia / Ustaw salda) + everything deposited on it − what its card paid in the current report period (10th – 9th) so far; the missing part is
+ * Money on a rotating account (Adam / Ada) at the end of `date`.
+ * base = opening pool + deposits, where a balance setting ("Ustaw salda") of V on day D makes the base V + what the card
+ * had paid in D's report period before D (so history never changes when a balance is set later).
+ * balance = base − what the card paid in the current report period (10th – 9th) so far; the missing part is
  * transferred on the 10th, so earlier periods are settled.
  */
 export function rotatingBalance(state, card, date) {
-  const targetId = Object.keys(ROTATING_TARGETS).find((id) => ROTATING_TARGETS[id].card === card);
-  const period = periodKey(date);
-  let value = state.settings.rotatingPool?.[card] ?? 0;
-  for (const t of state.transactions) {
-    if (t.date > date) continue;
-    if (t.type === 'deposit' && t.accountId === targetId) value += t.amount;
-    else if (t.card === card && periodKey(t.date) === period && (t.type === 'spend' || t.type === 'expense')) value -= t.amount;
+  const id = Object.keys(ROTATING_TARGETS).find((k) => ROTATING_TARGETS[k].card === card);
+  const cardSpends = state.transactions.filter((t) => t.card === card && (t.type === 'spend' || t.type === 'expense'));
+  const spentInPeriod = (period, untilDate, inclusive) => cardSpends
+    .filter((t) => periodKey(t.date) === period && (inclusive ? t.date <= untilDate : t.date < untilDate))
+    .reduce((s, t) => s + t.amount, 0);
+  let base = state.settings.rotatingPool?.[card] ?? 0;
+  const events = chronological(state.transactions.filter((t) => t.accountId === id && t.date <= date && (t.type === 'deposit' || t.type === SET_BALANCE)));
+  for (const e of events) {
+    if (e.type === 'deposit') base += e.amount;
+    else base = e.amount + spentInPeriod(periodKey(e.date), e.date, false);
   }
-  return value;
-}
-
-/** Changes the pool so that the account holds exactly `value` on `date`. */
-export function setRotatingBalance(state, card, value, date) {
-  const current = rotatingBalance(state, card, date);
-  state.settings.rotatingPool = { ...state.settings.rotatingPool, [card]: (state.settings.rotatingPool?.[card] ?? 0) + (value - current) };
+  return base - spentInPeriod(periodKey(date), date, true);
 }
 
 /**

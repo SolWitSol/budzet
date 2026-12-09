@@ -8,7 +8,6 @@
 #app > .footer { order: 3; }
 
 :root[data-theme="light"] .hero__value { color: var(--c-text); text-shadow: none; }
-:root[data-theme="light"] .brand__mark { text-shadow: none; }
 :root[data-theme="light"] .btn:hover { box-shadow: none; }
 :root[data-theme="light"] .quick__row:nth-child(even) { background: rgb(15 23 42 / 0.035); }
 :root[data-theme="light"] .kpi:hover, :root[data-theme="light"] .acc-card:hover { box-shadow: 0 2px 10px rgb(15 23 42 / 0.1); }

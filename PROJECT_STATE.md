@@ -90,3 +90,8 @@
 - `core/report.js`: okres raportu = od 10. dnia miesiąca do 9. następnego (`periodKey`, `periodRange`). `periodReport`: ile przelać na każdą kartę (podział konto › podkategoria) oraz lista wydatków z kont wirtualnych i „Poza budżetem” bez oznaczonej karty („Wydano, ale nie wiadomo skąd”). `assignCard` przypisuje Adam / Ada albo `none` („Nie z karty”).
 - Statystyki: sekcja „Raport rotacyjnych (od 10. do 9.)” z wyborem okresu i szybkimi przyciskami przy każdym wpisie do wyjaśnienia. Ekran główny: od 10. baner z raportem za zakończony okres (przycisk Zobacz / Później).
 - `rotatingBalance` liczy płatności kartą w bieżącym okresie 10.–9. (przelew uzupełniający zakładany 10.). Pozostałe statystyki (miesięczne, roczne) bez zmian; znaczniki niczego nie dodają do wydatków.
+
+## Audyt poprawności (grudzień 2026)
+- `tests/audit.test.mjs` (30+ testów): wzory, które muszą zachodzić dla DOWOLNYCH wpisów (losowe budżety), granice kwot i dat, scalanie telefonów, powtarzane wpisy, usuwanie kont, raporty 10.–9., migracja v3. `tests/e2e-audit.mjs`: losowe budżety wczytane do prawdziwej aplikacji, liczby na ekranach porównane z obliczeniami.
+- Poprawki: saldo rotacyjnych liczone zdarzeniami (ustawienie salda nie zmienia historii), brak „-0” i „−0 zł”, „Poza budżetem” i kategorie ze stałymi wpisami nie do usunięcia.
+- Ikona marki: moneta „zł” (nagłówek, favicon, ikony PWA).

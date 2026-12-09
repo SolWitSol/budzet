@@ -27,7 +27,7 @@ export function parseAmount(input, { allowNegative = false, maxDecimals = 2 } = 
   }
   const cents = Number(intPart) * 100 + Number((fracPart + '00').slice(0, 2));
   if (!Number.isSafeInteger(cents) || cents > 1e13) return { ok: false, error: 'Kwota jest za duża.' };
-  return { ok: true, value: negative ? -cents : cents };
+  return { ok: true, value: negative && cents ? -cents : cents }; // never -0
 }
 
 /** Parses an exchange rate such as "3,9512" into a positive number with max 4 decimals. */
@@ -69,7 +69,7 @@ export function formatShort(cents) {
   if (cents === null || cents === undefined || !Number.isFinite(cents)) return '—';
   const zl = Math.round(Math.abs(cents) / 100);
   const grouped = String(zl).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
-  return `${cents < 0 ? '−' : ''}${grouped} zł`;
+  return `${cents < 0 && zl > 0 ? '−' : ''}${grouped} zł`;
 }
 
 /** Value for <input> fields: "1234,56" or "" for null. */

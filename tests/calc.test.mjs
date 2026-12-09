@@ -283,9 +283,9 @@ test('adding, renaming, archiving and deleting accounts/categories', () => {
   assert.ok(!canDeleteAccount(s, 'acc_food')); // used as transfer target
   s.accounts.find((a) => a.id === 'acc_health').opening = 100;
   assert.ok(!canDeleteAccount(s, 'acc_health')); // has opening balance
-  assert.ok(canDeleteCategory(s, 'cat_outside'));
-  s.transactions.push(tx('expense', '2026-01-01', 5000, { categoryId: 'cat_outside' }));
-  assert.ok(!canDeleteCategory(s, 'cat_outside'));
+  assert.ok(canDeleteCategory(s, 'cat_overpay'));
+  s.transactions.push(tx('expense', '2026-01-01', 5000, { categoryId: 'cat_overpay' }));
+  assert.ok(!canDeleteCategory(s, 'cat_overpay'));
 
   // archived account still counts in balances and totals
   s.accounts.find((a) => a.id === 'acc_new').archived = true;

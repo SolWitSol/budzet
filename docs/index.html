@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pl" data-build="web" data-version="3bc2b7139bf8">
+<html lang="pl" data-build="web" data-version="f63165f77860">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -217,7 +217,7 @@ main:focus { outline: none; }
 @media (min-width: 768px) { .topbar { position: sticky; top: 0; } }
 .topbar__inner { max-width: var(--container); margin: 0 auto; padding: var(--sp-3) var(--sp-4); display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); flex-wrap: wrap; }
 .brand { font-size: var(--fs-lg); display: flex; align-items: center; gap: var(--sp-2); letter-spacing: 0.01em; }
-.brand__mark { color: var(--c-primary); text-shadow: 0 0 10px rgb(34 211 238 / 0.6); }
+.brand__mark { display: inline-grid; place-items: center; width: 1.9rem; height: 1.9rem; margin-right: 0.1rem; border-radius: 50%; background: #facc15; border: 2px solid #ca8a04; color: #713f12; font-size: 0.8rem; font-weight: 800; line-height: 1; vertical-align: middle; }
 .save-status { background: var(--c-surface-2); border: 1px solid var(--c-border); border-radius: 999px; padding: var(--sp-1) var(--sp-3); min-height: 32px; font-size: var(--fs-xs); color: var(--c-muted); cursor: pointer; transition: border-color var(--transition); }
 .save-status:hover { border-color: var(--c-primary); }
 .save-status--file { color: var(--c-primary); border-color: rgb(34 211 238 / 0.35); }
@@ -525,7 +525,6 @@ input:disabled, select:disabled { background: var(--c-surface-2); cursor: not-al
 #app > .footer { order: 3; }
 
 :root[data-theme="light"] .hero__value { color: var(--c-text); text-shadow: none; }
-:root[data-theme="light"] .brand__mark { text-shadow: none; }
 :root[data-theme="light"] .btn:hover { box-shadow: none; }
 :root[data-theme="light"] .quick__row:nth-child(even) { background: rgb(15 23 42 / 0.035); }
 :root[data-theme="light"] .kpi:hover, :root[data-theme="light"] .acc-card:hover { box-shadow: 0 2px 10px rgb(15 23 42 / 0.1); }

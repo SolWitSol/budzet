@@ -150,7 +150,7 @@ export function validateTransaction(tx, state) {
   if (tx.type === 'deposit') for (const id of [...Object.keys(SPECIAL_TARGETS), ...Object.keys(ROTATING_TARGETS)]) accountIds.add(id);
   if (tx.type === SET_BALANCE) {
     if (!isInt(tx.amount) || Math.abs(tx.amount) > 1e13) return 'Saldo jest nieprawidłowe.';
-    return accountIds.has(tx.accountId) ? null : 'Wybierz konto wirtualne.';
+    return accountIds.has(tx.accountId) || Object.hasOwn(ROTATING_TARGETS, tx.accountId) ? null : 'Wybierz konto wirtualne.';
   }
   if (!isInt(tx.amount) || tx.amount <= 0) return 'Kwota musi być większa od zera.';
   const categoryIds = new Set(state.categories.map((c) => c.id));
@@ -463,7 +463,9 @@ export function canDeleteAccount(state, accountId) {
 }
 
 export function canDeleteCategory(state, categoryId) {
-  return categoryUsage(state, categoryId) === 0;
+  const cat = state.categories.find((c) => c.id === categoryId);
+  if (cat?.special) return false; // "Poza budżetem" is needed by the card reports and its own tile
+  return categoryUsage(state, categoryId) === 0 && !state.recurring.some((r) => r.categoryId === categoryId);
 }
 
 /** First palette color not used by any account or category yet (so every item stands out). */
