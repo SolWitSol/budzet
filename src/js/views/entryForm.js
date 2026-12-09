@@ -2,7 +2,7 @@ import { h, field, toast } from '../ui/dom.js';
 import { parseAmount, centsToInput, formatMoney } from '../core/money.js';
 import { todayISO, isValidDate, monthKey, monthLabel } from '../core/dates.js';
 import { monthStats } from '../core/calc.js';
-import { TX_TYPES, PEOPLE, entryProblem, cleanTransaction, newId, SPECIAL_TARGETS, ROTATING_TARGETS, targetInfo, CARDS } from '../core/model.js';
+import { TX_TYPES, PEOPLE, entryProblem, cleanTransaction, newId, SPECIAL_TARGETS, ROTATING_TARGETS, targetInfo, CARDS, CARD_NONE } from '../core/model.js';
 import { update, getState } from '../store.js';
 import { getPref } from '../prefs.js';
 import { activeAccounts, activeCategories, chipGroup } from './common.js';
@@ -68,7 +68,7 @@ export function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultTyp
     const acc = values.type === 'spend' ? state.accounts.find((a) => a.id === values.accountId) : null;
     const outside = values.type === 'expense' && state.categories.find((c) => c.id === values.categoryId)?.special === 'outside';
     if (!outside && (!acc || acc.location === 'own')) return [];
-    return [chipGroup({ legend: 'Zapłacono z konta rotacyjnego (opcjonalnie)', id: `${p}-card`, name: `${p}-card`, options: [['', 'brak'], ...CARDS.map((c) => [c, c])], value: values.card || '', onchange: (x) => { values.card = x; render(); } })];
+    return [chipGroup({ legend: 'Zapłacono z konta rotacyjnego (bez wyboru = do wyjaśnienia)', id: `${p}-card`, name: `${p}-card`, options: [['', 'brak'], ...CARDS.map((c) => [c, c]), [CARD_NONE, 'Nie z karty']], value: values.card || '', onchange: (x) => { values.card = x; render(); } })];
   };
 
   // Re-render after picking a chip and keep keyboard focus on the chosen option.

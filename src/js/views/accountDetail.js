@@ -31,7 +31,7 @@ function describe(state, { tx, viaCard }) {
   else {
     parts.push(TYPE_LABEL[tx.type]);
     if (tx.type === 'spend') parts.push(sub(state.accounts, tx.accountId, tx.subId).replace(' › ', ''));
-    if (tx.type === 'spend' && tx.card) parts.push(`💳 ${tx.card}`);
+    if (tx.type === 'spend' && tx.card && tx.card !== 'none') parts.push(`💳 ${tx.card}`);
   }
   if (tx.note) parts.push(tx.note);
   return parts.filter(Boolean).join(' · ');

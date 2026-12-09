@@ -62,7 +62,7 @@ export function renderStats(ctx) {
         kpi('Kredyty ogółem', totals.loans, { hint: 'suma rat z kategorii oznaczonych jako kredyt' }),
         kpi('Wpłaty na konta wirtualne', totals.deposits),
         kpi('Wydane z kont wirtualnych', totals.accountSpend))),
-    cardStatsSection({ state, ui, rerender, keys, defaultKey: keys.includes(nowKey) ? nowKey : keys[11], statsOf: (k) => months[keys.indexOf(k)] }),
+    cardStatsSection({ state, ui, rerender, today }),
     section('Oszczędności',
       h('div', { class: 'kpi-grid', id: 'stats-savings' },
         kpi('Odłożone z przychodów', savedTotal, { id: 'stats-saved', kind: 'deposit', hint: 'wpłaty na oszczędności, ING i ŻR – wliczone w „wpłaty na konta”, nie w „faktycznie wydane”' }),

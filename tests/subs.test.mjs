@@ -4,6 +4,7 @@ import { createDefaultState, normalizeState, validateTransaction, entryProblem, 
 import { monthStats, yearStats, position } from '../src/js/core/calc.js';
 import { addSub, renameSub, removeSub, setDefaultSub, moveSub, moveItem, paidItems, isPaid, setPaid, paidSummary, unpaidCount } from '../src/js/core/subs.js';
 import { mergeStates } from '../src/js/core/merge.js';
+import { periodKey, periodRange, periodKeys, periodReport, assignCard, isUnexplained } from '../src/js/core/report.js';
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const tx = (type, date, amount, extra = {}) => ({ id: `t${Math.random().toString(36).slice(2)}`, type, date, amount, note: '', ...extra });
@@ -240,10 +241,10 @@ test('rotating cards: tag on virtual spends and outside expenses, no extra cost,
     tx('expense', '2026-12-08', 7000, { categoryId: 'cat_outside', note: 'prezent', card: 'Adam' }),
     tx('expense', '2026-12-08', 9000, { categoryId: 'cat_media', card: 'Adam' })); // fixed expenses are not tagged
   const m = monthStats(s, '2026-12');
-  assert.equal(m.byCard.get('Adam/acc_car/sub_car_fuel'), 20000);
-  assert.equal(m.byCard.get('Ada/acc_car/'), 3000);
-  assert.equal(m.byCard.get('Adam/cat_outside/'), 7000);
-  assert.ok(![...m.byCard.keys()].some((k) => k.includes('cat_media')));
+  const rep = periodReport(s, '2026-11'); // 10.11 – 9.12
+  assert.deepEqual(rep.cards[0].rows, [{ label: 'Auto › Paliwo', value: 20000 }, { label: 'Poza budżetem', value: 7000 }]); // Adam
+  assert.deepEqual(rep.cards[1].rows, [{ label: 'Auto', value: 3000 }]);
+  assert.equal(rep.cards[0].total, 27000);
   assert.equal(m.accountSpend, 24000); // the tag adds nothing: 200 + 30 + 10
   assert.equal(m.spending, 24000 + 16000);
   assert.equal(m.toDistribute, before.toDistribute - 16000);
@@ -318,4 +319,37 @@ test('account history: every entry that touched the account, with its effect; ro
   assert.deepEqual(accountHistory(s, 'acc_health').map((r) => r.effect), [null, 7000]);
   assert.deepEqual(accountHistory(s, '@rot_adam').map((r) => r.effect), [-3000, 20000, -10000]);
   assert.equal(accountHistory(s, '@rot_ada').length, 0);
+});
+
+test('reports run from the 10th to the 9th; spending without a card is "unexplained" until assigned or marked "not from card"', () => {
+  assert.equal(periodKey('2026-12-09'), '2026-11');
+  assert.equal(periodKey('2026-12-10'), '2026-12');
+  assert.equal(periodKey('2027-01-03'), '2026-12');
+  assert.deepEqual(periodRange('2026-12'), { from: '2026-12-10', to: '2027-01-09' });
+  const s = createDefaultState();
+  s.transactions.push(
+    tx('spend', '2026-12-10', 1000, { accountId: 'acc_car', card: 'Adam' }),
+    tx('spend', '2026-12-09', 7777, { accountId: 'acc_car' }), // the previous period
+    tx('spend', '2027-01-09', 2000, { accountId: 'acc_health' }),
+    tx('spend', '2027-01-10', 5555, { accountId: 'acc_health' }), // the next period
+    tx('spend', '2026-12-20', 3000, { accountId: 'acc_food' }), // physical account: not a card payment
+    tx('expense', '2026-12-21', 4000, { categoryId: 'cat_outside', note: 'x' }),
+    tx('expense', '2026-12-22', 9000, { categoryId: 'cat_media' }));
+  let rep = periodReport(s, '2026-12');
+  assert.deepEqual(rep.unexplained.map((r) => r.tx.amount), [2000, 4000]); // newest first
+  assert.equal(rep.unexplainedTotal, 6000);
+  assert.equal(rep.cards[0].total, 1000);
+  const beforeSpending = monthStats(s, '2026-12').spending;
+  const [first, second] = rep.unexplained.map((r) => r.tx.id);
+  assert.ok(assignCard(s, first, 'Ada'));
+  assert.ok(assignCard(s, second, 'none'));
+  assert.ok(!assignCard(s, second, 'Ktoś') && !assignCard(s, 'nope', 'Ada'));
+  rep = periodReport(s, '2026-12');
+  assert.equal(rep.unexplained.length, 0);
+  assert.equal(rep.cards[1].total, 2000);
+  assert.equal(rep.notFromCard, 1);
+  assert.equal(monthStats(s, '2026-12').spending, beforeSpending); // assigning only labels, spending is unchanged
+  assert.ok(!isUnexplained(s, s.transactions.find((t) => t.id === second)));
+  assert.equal(normalizeState(JSON.parse(JSON.stringify(s))).transactions.find((t) => t.id === second).card, 'none');
+  assert.deepEqual(periodKeys(s, '2027-01-12'), ['2027-01', '2026-12', '2026-11']);
 });

@@ -334,7 +334,7 @@ await step('Rotacyjne Adam/Ada: wpłaty i wybór przy wydatku z konta wirtualneg
   await goAdd(page, 'spend');
   await page.click('#tile-spend-acc_car');
   await page.waitForSelector('#sheet-cards');
-  assert.equal(await page.locator('#sheet-cards [data-card]').count(), 2);
+  assert.equal(await page.locator('#sheet-cards [data-card]').count(), 3); // Adam, Ada, Nie z karty
   await page.click('#sheet-cards [data-card="Adam"]');
   assert.equal(await page.locator('#sheet-cards [data-card="Adam"]').getAttribute('aria-pressed'), 'true');
   for (const k of ['2', '5']) await page.click(`.key[data-key="${k}"]`);
@@ -345,7 +345,7 @@ await step('Rotacyjne Adam/Ada: wpłaty i wybór przy wydatku z konta wirtualneg
   assert.equal(await page.locator('#sheet-cards').count(), 0);
   await page.keyboard.press('Escape');
   await page.click('#tile-expense-outside');
-  assert.equal(await page.locator('#sheet-cards [data-card]').count(), 2);
+  assert.equal(await page.locator('#sheet-cards [data-card]').count(), 3); // Adam, Ada, Nie z karty
   await page.click('#sheet-cards [data-card="Ada"]');
   await page.click('.key[data-key="4"]');
   await page.fill('#sheet-note', 'prezent');
@@ -358,10 +358,22 @@ await step('Rotacyjne Adam/Ada: wpłaty i wybór przy wydatku z konta wirtualneg
   assert.equal(await page.locator('#tile-deposit-rot_adam').count(), 0); // but are not on the main spend screen
   assert.equal(await cents(page, '#glance-rotating'), 400000 + 10000 - 2500 - 400);
   assert.equal(await page.locator('#glance-free').count(), 0); // „do rozdysponowania” only at deposits and bulk entry
-    await go(page, 'stats');
+    await goAdd(page, 'spend');
+  await page.click('#tile-spend-acc_health'); // no card chosen
+  await page.click('.key[data-key="5"]');
+  await page.click('#sheet-save');
+  await page.waitForSelector('#entry-sheet', { state: 'detached' });
+  await go(page, 'stats');
   const txt = await page.locator('#card-stats').textContent();
   assert.match(txt, /Rotacyjne Adam[\s\S]*25,00[\s\S]*Auto/);
   assert.match(txt, /Rotacyjne Ada[\s\S]*4,00[\s\S]*Poza budżetem/);
+  // unexplained spending (no card chosen) can be assigned right here
+  const rows = page.locator('#unexplained .unx__row');
+  const n = await rows.count();
+  assert.ok(n >= 1, 'wpisy bez karty są do wyjaśnienia');
+  await rows.first().locator('[data-assign="none"]').click();
+  assert.equal(await page.locator('#unexplained .unx__row').count(), n - 1);
+  assert.match(await page.locator('#cards-period').inputValue(), /^\d{4}-\d{2}$/);
 });
 
 await step('Konta: wszystkie konta (też rotacyjne i oszczędności), po wejściu w konto lista wszystkich wpisów', async () => {

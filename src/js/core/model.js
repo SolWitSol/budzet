@@ -4,6 +4,7 @@ import { isValidDate, isValidMonth } from './dates.js';
 // Older files still load; older app versions refuse newer data instead of stripping the new fields.
 export const SCHEMA_VERSION = 4;
 export const CARDS = ['Adam', 'Ada'];
+export const CARD_NONE = 'none'; // explicitly "not paid with a rotating card" (so the entry is not listed as unexplained)
 export const DEFAULT_POOL = 200000; // what a rotating account is topped up to every month (grosze)
 
 /** Where the money of a virtual account physically sits. */
@@ -196,7 +197,7 @@ export function cleanTransaction(tx) {
   if (tx.type === 'income') return { ...base, person: tx.person };
   const subId = typeof tx.subId === 'string' && tx.subId ? { subId: tx.subId } : {};
   // `card`: the spend (or an "Poza budżetem" expense) was paid with the rotating card of Adam / Ada (the balance of the virtual account changes as usual).
-  const card = (tx.type === 'spend' || tx.type === 'expense') && CARDS.includes(tx.card) ? { card: tx.card } : {};
+  const card = (tx.type === 'spend' || tx.type === 'expense') && (CARDS.includes(tx.card) || tx.card === CARD_NONE) ? { card: tx.card } : {};
   if (tx.type === 'spend') return { ...base, accountId: tx.accountId, ...subId, ...card };
   if (tx.type === 'deposit' || tx.type === SET_BALANCE) return { ...base, accountId: tx.accountId };
   if (tx.type === 'expense') return { ...base, categoryId: tx.categoryId, ...subId, ...card };

@@ -1,7 +1,7 @@
 import { h, openDialog, toast } from '../ui/dom.js';
 import { formatMoney } from '../core/money.js';
 import { todayISO, isValidDate, formatDate, monthKey } from '../core/dates.js';
-import { cleanTransaction, entryProblem, newId, SPECIAL_TARGETS, ROTATING_TARGETS, isSpecialTarget, isRotatingTarget, CARDS } from '../core/model.js';
+import { cleanTransaction, entryProblem, newId, SPECIAL_TARGETS, ROTATING_TARGETS, isSpecialTarget, isRotatingTarget, CARDS, CARD_NONE } from '../core/model.js';
 import { accountBalances, accountStatus, monthStats, limitStatus } from '../core/calc.js';
 import { makeRecurring } from '../core/recurring.js';
 import { keypadPress, displayAmount, keypadCents } from '../core/keypad.js';
@@ -124,10 +124,10 @@ export function openEntrySheet({ kind, target }) {
 
       // Only for purchases from virtual accounts and "Poza budżetem": which rotating card it was paid with (optional, one tap; tap again to clear).
       const cardRow = (kind === 'spend' && parent && parent.location !== 'own') || (kind === 'expense' && parent?.special === 'outside') ? h('div', { class: 'subchips cardchips', role: 'group', 'aria-label': 'Zapłacono z konta rotacyjnego', id: 'sheet-cards' }) : null;
-      const drawCards = () => cardRow?.replaceChildren(h('span', { class: 'cardchips__label' }, '💳 Rotacyjne:'), ...CARDS.map((c) => h('button', {
+      const drawCards = () => cardRow?.replaceChildren(h('span', { class: 'cardchips__label' }, '💳 Rotacyjne:'), ...[...CARDS, CARD_NONE].map((c) => h('button', {
         type: 'button', class: 'subchip', 'data-card': c, 'aria-pressed': v.card === c ? 'true' : 'false',
         onclick: () => { v.card = v.card === c ? '' : c; drawCards(); },
-      }, c)));
+      }, c === CARD_NONE ? 'Nie z karty' : c)));
       drawCards();
 
       function refresh() {

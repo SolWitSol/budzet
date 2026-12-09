@@ -1,6 +1,7 @@
 import { h, confirmDialog, toast } from '../ui/dom.js';
 import { formatMoney, formatShort } from '../core/money.js';
-import { monthKey, monthLabel, formatDate } from '../core/dates.js';
+import { monthKey, monthLabel, formatDate, addMonths } from '../core/dates.js';
+import { REPORT_DAY, periodKey, periodLabel, periodReport } from '../core/report.js';
 import { PEOPLE, SPECIAL_TARGETS, ROTATING_TARGETS, accountUsage } from '../core/model.js';
 import { position, monthStats, accountBalances, accountFill, limitStatus, accountStatus, recentEntries, rotatingBalance } from '../core/calc.js';
 import { paidSummary, dueItems, setPaid } from '../core/subs.js';
@@ -101,7 +102,7 @@ function recentSection(state, ui, rerender) {
 
 /** At most one slim notice at a time, so the tiles always stay on the first screen. Most important first. */
 function notice(ctx) {
-  const { state, today, go, rerender, actions } = ctx;
+  const { state, ui, today, go, rerender, actions } = ctx;
   const bar = (id, text, tone, ...buttons) => h('div', { class: `banner banner--${tone} banner--compact`, id, role: 'status' }, h('span', {}, text), ...buttons);
   const small = (label, onclick, extra = '', id = null) => h('button', { type: 'button', class: `btn btn--small${extra}`, id, onclick }, label);
   if (cloudEnabled() && cloud.info.ok && !cloud.user && cloud.kind === 'signed-out') {
@@ -116,6 +117,16 @@ function notice(ctx) {
   if (reminderDue(state, today, getPref('remindDismissed'))) {
     return bar('reminder-banner', `Minęło 10. – uzupełnij przychody za ${monthLabel(monthKey(today)).toLowerCase()}.`, 'info',
       small('Później', () => { setPref('remindDismissed', monthKey(today)); rerender(); }));
+  }
+  // From the 10th: the report of the period that has just ended (10th – 9th) is ready.
+  if (Number(today.slice(8, 10)) >= REPORT_DAY) {
+    const key = addMonths(periodKey(today), -1);
+    const rep = periodReport(state, key);
+    const toMove = rep.cards.filter((c) => c.total > 0).map((c) => `${c.card} ${formatMoney(c.total)}`).join(', ');
+    if ((toMove || rep.unexplained.length) && getPref('reportDismissed') !== key) {
+      return bar('report-banner', `Raport ${periodLabel(key)}: ${toMove ? `do przelania ${toMove}` : 'brak wydatków z kart'}${rep.unexplained.length ? ` · do wyjaśnienia: ${rep.unexplained.length} (${formatMoney(rep.unexplainedTotal)})` : ''}.`, 'info',
+        small('Zobacz', () => { ui.stats.cardPeriod = key; go('stats'); }, ' btn--primary', 'report-open'), small('Później', () => { setPref('reportDismissed', key); rerender(); }, '', 'report-later'));
+    }
   }
   if (state.accounts.length && !state.snapshots.length && !state.transactions.length) {
     return bar('balances-banner', 'Na start ustaw aktualne salda kont.', 'info', small('Ustaw salda', () => go('manage')));

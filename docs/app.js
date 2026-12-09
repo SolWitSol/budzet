@@ -339,6 +339,7 @@ const { isValidDate, isValidMonth } = __modules['core/dates.js'];
 // Older files still load; older app versions refuse newer data instead of stripping the new fields.
 const SCHEMA_VERSION = 4;
 const CARDS = ['Adam', 'Ada'];
+const CARD_NONE = 'none'; // explicitly "not paid with a rotating card" (so the entry is not listed as unexplained)
 const DEFAULT_POOL = 200000; // what a rotating account is topped up to every month (grosze)
 
 /** Where the money of a virtual account physically sits. */
@@ -531,7 +532,7 @@ function cleanTransaction(tx) {
   if (tx.type === 'income') return { ...base, person: tx.person };
   const subId = typeof tx.subId === 'string' && tx.subId ? { subId: tx.subId } : {};
   // `card`: the spend (or an "Poza budżetem" expense) was paid with the rotating card of Adam / Ada (the balance of the virtual account changes as usual).
-  const card = (tx.type === 'spend' || tx.type === 'expense') && CARDS.includes(tx.card) ? { card: tx.card } : {};
+  const card = (tx.type === 'spend' || tx.type === 'expense') && (CARDS.includes(tx.card) || tx.card === CARD_NONE) ? { card: tx.card } : {};
   if (tx.type === 'spend') return { ...base, accountId: tx.accountId, ...subId, ...card };
   if (tx.type === 'deposit' || tx.type === SET_BALANCE) return { ...base, accountId: tx.accountId };
   if (tx.type === 'expense') return { ...base, categoryId: tx.categoryId, ...subId, ...card };
@@ -807,7 +808,7 @@ function nextColor(state) {
 }
 const nextAccountColor = nextColor;
 
-return { SCHEMA_VERSION, CARDS, DEFAULT_POOL, LOCATIONS, isPhysical, SPECIAL_TARGETS, isSpecialTarget, ROTATING_TARGETS, isRotatingTarget, targetInfo, TX_TYPES, SET_BALANCE, SET_BALANCE_LABEL, PEOPLE, CURRENCIES, SNAPSHOT_FIELDS, DEFAULT_THRESHOLD, newId, PALETTE, ACCOUNT_COLORS, createDefaultState, validateTransaction, entryProblem, cleanTransaction, normalizeState, sortByOrder, validateAccountInput, validateCategoryInput, accountUsage, categoryUsage, canDeleteAccount, canDeleteCategory, nextColor, nextAccountColor };
+return { SCHEMA_VERSION, CARDS, CARD_NONE, DEFAULT_POOL, LOCATIONS, isPhysical, SPECIAL_TARGETS, isSpecialTarget, ROTATING_TARGETS, isRotatingTarget, targetInfo, TX_TYPES, SET_BALANCE, SET_BALANCE_LABEL, PEOPLE, CURRENCIES, SNAPSHOT_FIELDS, DEFAULT_THRESHOLD, newId, PALETTE, ACCOUNT_COLORS, createDefaultState, validateTransaction, entryProblem, cleanTransaction, normalizeState, sortByOrder, validateAccountInput, validateCategoryInput, accountUsage, categoryUsage, canDeleteAccount, canDeleteCategory, nextColor, nextAccountColor };
 })();
 
 // ---- core/recurring.js ----
@@ -1321,12 +1322,89 @@ function formatPercent(ratio, digits = 0) {
 return { parseAmount, parseRate, convertCents, sumCents, formatMoney, formatShort, centsToInput, formatRate, formatPercent };
 })();
 
+// ---- core/report.js ----
+__modules['core/report.js'] = (() => {
+const { monthKey, addMonths, formatDate, pad2 } = __modules['core/dates.js'];
+const { CARDS, CARD_NONE, targetInfo } = __modules['core/model.js'];
+// Reports are counted from the 10th of a month to the 9th of the next one (the day the rotating cards are settled).
+
+const REPORT_DAY = 10;
+
+/** Key of the report period a date belongs to: the month in which the period starts ('2026-12' = 10.12.2026 – 9.01.2027). */
+function periodKey(date) {
+  return Number(date.slice(8, 10)) >= REPORT_DAY ? monthKey(date) : addMonths(monthKey(date), -1);
+}
+
+function periodRange(key) {
+  return { from: `${key}-${pad2(REPORT_DAY)}`, to: `${addMonths(key, 1)}-${pad2(REPORT_DAY - 1)}` };
+}
+
+function periodLabel(key) {
+  const { from, to } = periodRange(key);
+  return `${formatDate(from)} – ${formatDate(to)}`;
+}
+
+/** Period keys from the first entry up to the one containing `today`, newest first. */
+function periodKeys(state, today) {
+  const current = periodKey(today);
+  const first = state.transactions.reduce((m, t) => (t.date < m ? t.date : m), today);
+  const keys = [];
+  for (let k = current; k >= periodKey(first); k = addMonths(k, -1)) keys.push(k);
+  return keys;
+}
+
+/** Spending from a virtual account or "Poza budżetem" – the only entries a rotating card could have paid. */
+function canBeCardPayment(state, t) {
+  if (t.type === 'spend') return state.accounts.find((a) => a.id === t.accountId)?.location !== 'own';
+  if (t.type === 'expense') return state.categories.find((c) => c.id === t.categoryId)?.special === 'outside';
+  return false;
+}
+
+const isUnexplained = (state, t) => canBeCardPayment(state, t) && !t.card;
+
+function rowLabel(state, t) {
+  const parent = t.type === 'spend' ? state.accounts.find((a) => a.id === t.accountId) : state.categories.find((c) => c.id === t.categoryId);
+  const name = t.type === 'spend' ? targetInfo(state, t.accountId).name : parent?.name ?? '?';
+  const sub = t.subId ? parent?.subs?.find((x) => x.id === t.subId)?.name : null;
+  return sub ? `${name} › ${sub}` : name;
+}
+
+/**
+ * What to transfer to each rotating card for the period, and the spending nobody said anything about.
+ * Pure memo: the amounts are already counted on the virtual accounts / in "Poza budżetem".
+ */
+function periodReport(state, key) {
+  const { from, to } = periodRange(key);
+  const inPeriod = state.transactions.filter((t) => t.date >= from && t.date <= to && canBeCardPayment(state, t));
+  const cards = CARDS.map((card) => {
+    const byLabel = new Map();
+    for (const t of inPeriod.filter((x) => x.card === card)) byLabel.set(rowLabel(state, t), (byLabel.get(rowLabel(state, t)) || 0) + t.amount);
+    const rows = [...byLabel].map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value);
+    return { card, total: rows.reduce((s, r) => s + r.value, 0), rows };
+  });
+  const unexplained = inPeriod.filter((t) => !t.card).sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id))
+    .map((t) => ({ tx: t, label: rowLabel(state, t) }));
+  return { key, from, to, cards, unexplained, unexplainedTotal: unexplained.reduce((s, r) => s + r.tx.amount, 0), notFromCard: inPeriod.filter((t) => t.card === CARD_NONE).length };
+}
+
+/** Sets who paid an entry (a card name or CARD_NONE). Returns false when the entry does not exist. */
+function assignCard(state, txId, card) {
+  const t = state.transactions.find((x) => x.id === txId);
+  if (!t || !(CARDS.includes(card) || card === CARD_NONE)) return false;
+  t.card = card;
+  return true;
+}
+
+return { REPORT_DAY, periodKey, periodRange, periodLabel, periodKeys, canBeCardPayment, isUnexplained, periodReport, assignCard };
+})();
+
 // ---- core/calc.js ----
 __modules['core/calc.js'] = (() => {
 const { convertCents } = __modules['core/money.js'];
 const { lastDayOfMonth, monthKey, monthsOfYear, addDays } = __modules['core/dates.js'];
 const { SNAPSHOT_FIELDS, SET_BALANCE, ROTATING_TARGETS } = __modules['core/model.js'];
 const { effectiveRate } = __modules['core/fx.js'];
+const { periodKey } = __modules['core/report.js'];
 /** Balance of every virtual account after all transactions dated on or before `uptoDate` (null = all). */
 function accountBalances(state, uptoDate = null) {
   const balances = new Map(state.accounts.map((a) => [a.id, a.opening]));
@@ -1376,10 +1454,8 @@ function monthStats(state, key) {
     month: key, income: 0, incomeByPerson: { Adam: 0, Ada: 0 }, deposits: 0, fixed: 0, loans: 0,
     accountSpend: 0, outflow: 0, left: 0, entries: 0,
     byCategory: new Map(), depositsByAccount: new Map(), spendByAccount: new Map(),
-    byCard: new Map(), // 'Adam|Ada/accountId/subId' → spent with that rotating card (a memo for the end-of-month transfer, not an extra cost)
     bySub: new Map(), // 'accountOrCategoryId/subId' (subId empty = no sub-category), spending only
   };
-  const outsideIds = new Set(state.categories.filter((c) => c.special === 'outside').map((c) => c.id));
   const loanIds = new Set(state.categories.filter((c) => c.loan).map((c) => c.id));
   for (const t of state.transactions) {
     if (monthKey(t.date) !== key) continue;
@@ -1396,14 +1472,12 @@ function monthStats(state, key) {
         break;
       case 'spend':
         stats.accountSpend += t.amount;
-        if (t.card) inc(stats.byCard, `${t.card}/${t.accountId}/${t.subId || ''}`, t.amount); // memo only: the money is already counted above
         inc(stats.spendByAccount, t.accountId, t.amount);
         inc(stats.bySub, `${t.accountId}/${t.subId || ''}`, t.amount);
         break;
       case 'expense':
         stats.fixed += t.amount;
         if (loanIds.has(t.categoryId)) stats.loans += t.amount;
-        if (t.card && outsideIds.has(t.categoryId)) inc(stats.byCard, `${t.card}/${t.categoryId}/${t.subId || ''}`, t.amount);
         inc(stats.byCategory, t.categoryId, t.amount);
         inc(stats.bySub, `${t.categoryId}/${t.subId || ''}`, t.amount);
         break;
@@ -1444,17 +1518,17 @@ function resolveSnapshot(state, key) {
 
 /**
  * Money on a rotating account (Adam / Ada) at the end of `date`: the pool (what it is topped up to every month; set in
- * Ustawienia / Ustaw salda) + everything deposited on it − what its card paid in that month so far (the missing part is
- * transferred at month end, so earlier months are settled).
+ * Ustawienia / Ustaw salda) + everything deposited on it − what its card paid in the current report period (10th – 9th) so far; the missing part is
+ * transferred on the 10th, so earlier periods are settled.
  */
 function rotatingBalance(state, card, date) {
   const targetId = Object.keys(ROTATING_TARGETS).find((id) => ROTATING_TARGETS[id].card === card);
-  const month = monthKey(date);
+  const period = periodKey(date);
   let value = state.settings.rotatingPool?.[card] ?? 0;
   for (const t of state.transactions) {
     if (t.date > date) continue;
     if (t.type === 'deposit' && t.accountId === targetId) value += t.amount;
-    else if (t.card === card && monthKey(t.date) === month && (t.type === 'spend' || t.type === 'expense')) value -= t.amount;
+    else if (t.card === card && periodKey(t.date) === period && (t.type === 'spend' || t.type === 'expense')) value -= t.amount;
   }
   return value;
 }
@@ -1514,7 +1588,7 @@ function yearStats(state, year) {
   const months = monthsOfYear(year).map((k) => monthStats(state, k));
   const totals = {
     income: 0, incomeAdam: 0, incomeAda: 0, deposits: 0, fixed: 0, loans: 0, accountSpend: 0, outflow: 0, spending: 0, left: 0,
-    byCategory: new Map(), depositsByAccount: new Map(), spendByAccount: new Map(), bySub: new Map(), byCard: new Map(),
+    byCategory: new Map(), depositsByAccount: new Map(), spendByAccount: new Map(), bySub: new Map(),
   };
   for (const m of months) {
     totals.income += m.income;
@@ -1531,7 +1605,6 @@ function yearStats(state, year) {
     for (const [k, v] of m.depositsByAccount) inc(totals.depositsByAccount, k, v);
     for (const [k, v] of m.bySub) inc(totals.bySub, k, v);
     for (const [k, v] of m.spendByAccount) inc(totals.spendByAccount, k, v);
-    for (const [k, v] of m.byCard) inc(totals.byCard, k, v);
   }
   return { year, months, totals };
 }
@@ -1745,7 +1818,7 @@ const { h, field, toast } = __modules['ui/dom.js'];
 const { parseAmount, centsToInput, formatMoney } = __modules['core/money.js'];
 const { todayISO, isValidDate, monthKey, monthLabel } = __modules['core/dates.js'];
 const { monthStats } = __modules['core/calc.js'];
-const { TX_TYPES, PEOPLE, entryProblem, cleanTransaction, newId, SPECIAL_TARGETS, ROTATING_TARGETS, targetInfo, CARDS } = __modules['core/model.js'];
+const { TX_TYPES, PEOPLE, entryProblem, cleanTransaction, newId, SPECIAL_TARGETS, ROTATING_TARGETS, targetInfo, CARDS, CARD_NONE } = __modules['core/model.js'];
 const { update, getState } = __modules['store.js'];
 const { getPref } = __modules['prefs.js'];
 const { activeAccounts, activeCategories, chipGroup } = __modules['views/common.js'];
@@ -1810,7 +1883,7 @@ function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultType = 'sp
     const acc = values.type === 'spend' ? state.accounts.find((a) => a.id === values.accountId) : null;
     const outside = values.type === 'expense' && state.categories.find((c) => c.id === values.categoryId)?.special === 'outside';
     if (!outside && (!acc || acc.location === 'own')) return [];
-    return [chipGroup({ legend: 'Zapłacono z konta rotacyjnego (opcjonalnie)', id: `${p}-card`, name: `${p}-card`, options: [['', 'brak'], ...CARDS.map((c) => [c, c])], value: values.card || '', onchange: (x) => { values.card = x; render(); } })];
+    return [chipGroup({ legend: 'Zapłacono z konta rotacyjnego (bez wyboru = do wyjaśnienia)', id: `${p}-card`, name: `${p}-card`, options: [['', 'brak'], ...CARDS.map((c) => [c, c]), [CARD_NONE, 'Nie z karty']], value: values.card || '', onchange: (x) => { values.card = x; render(); } })];
   };
 
   // Re-render after picking a chip and keep keyboard focus on the chosen option.
@@ -2050,7 +2123,7 @@ function describe(state, { tx, viaCard }) {
   else {
     parts.push(TYPE_LABEL[tx.type]);
     if (tx.type === 'spend') parts.push(sub(state.accounts, tx.accountId, tx.subId).replace(' › ', ''));
-    if (tx.type === 'spend' && tx.card) parts.push(`💳 ${tx.card}`);
+    if (tx.type === 'spend' && tx.card && tx.card !== 'none') parts.push(`💳 ${tx.card}`);
   }
   if (tx.note) parts.push(tx.note);
   return parts.filter(Boolean).join(' · ');
@@ -2873,7 +2946,7 @@ __modules['views/entrySheet.js'] = (() => {
 const { h, openDialog, toast } = __modules['ui/dom.js'];
 const { formatMoney } = __modules['core/money.js'];
 const { todayISO, isValidDate, formatDate, monthKey } = __modules['core/dates.js'];
-const { cleanTransaction, entryProblem, newId, SPECIAL_TARGETS, ROTATING_TARGETS, isSpecialTarget, isRotatingTarget, CARDS } = __modules['core/model.js'];
+const { cleanTransaction, entryProblem, newId, SPECIAL_TARGETS, ROTATING_TARGETS, isSpecialTarget, isRotatingTarget, CARDS, CARD_NONE } = __modules['core/model.js'];
 const { accountBalances, accountStatus, monthStats, limitStatus } = __modules['core/calc.js'];
 const { makeRecurring } = __modules['core/recurring.js'];
 const { keypadPress, displayAmount, keypadCents } = __modules['core/keypad.js'];
@@ -2995,10 +3068,10 @@ function openEntrySheet({ kind, target }) {
 
       // Only for purchases from virtual accounts and "Poza budżetem": which rotating card it was paid with (optional, one tap; tap again to clear).
       const cardRow = (kind === 'spend' && parent && parent.location !== 'own') || (kind === 'expense' && parent?.special === 'outside') ? h('div', { class: 'subchips cardchips', role: 'group', 'aria-label': 'Zapłacono z konta rotacyjnego', id: 'sheet-cards' }) : null;
-      const drawCards = () => cardRow?.replaceChildren(h('span', { class: 'cardchips__label' }, '💳 Rotacyjne:'), ...CARDS.map((c) => h('button', {
+      const drawCards = () => cardRow?.replaceChildren(h('span', { class: 'cardchips__label' }, '💳 Rotacyjne:'), ...[...CARDS, CARD_NONE].map((c) => h('button', {
         type: 'button', class: 'subchip', 'data-card': c, 'aria-pressed': v.card === c ? 'true' : 'false',
         onclick: () => { v.card = v.card === c ? '' : c; drawCards(); },
-      }, c)));
+      }, c === CARD_NONE ? 'Nie z karty' : c)));
       drawCards();
 
       function refresh() {
@@ -3108,7 +3181,7 @@ function describeTarget(state, t) {
   switch (t.type) {
     case 'income': return t.person;
     case 'deposit': return `→ ${acc(t.accountId)}`;
-    case 'spend': return `${acc(t.accountId)}${subName(state.accounts, t.accountId, t.subId)} →${t.card ? ` 💳 ${t.card}` : ''}`;
+    case 'spend': return `${acc(t.accountId)}${subName(state.accounts, t.accountId, t.subId)} →${t.card === 'none' ? ' · nie z karty' : t.card ? ` 💳 ${t.card}` : ''}`;
     case 'expense': return `${state.categories.find((c) => c.id === t.categoryId)?.name ?? '?'}${subName(state.categories, t.categoryId, t.subId)}`;
     case 'transfer': return `${acc(t.accountId)} → ${acc(t.toAccountId)}`;
     case SET_BALANCE: return `${acc(t.accountId)} = saldo`;
@@ -3183,7 +3256,8 @@ return { describeTarget, renderEntries };
 __modules['views/start.js'] = (() => {
 const { h, confirmDialog, toast } = __modules['ui/dom.js'];
 const { formatMoney, formatShort } = __modules['core/money.js'];
-const { monthKey, monthLabel, formatDate } = __modules['core/dates.js'];
+const { monthKey, monthLabel, formatDate, addMonths } = __modules['core/dates.js'];
+const { REPORT_DAY, periodKey, periodLabel, periodReport } = __modules['core/report.js'];
 const { PEOPLE, SPECIAL_TARGETS, ROTATING_TARGETS, accountUsage } = __modules['core/model.js'];
 const { position, monthStats, accountBalances, accountFill, limitStatus, accountStatus, recentEntries, rotatingBalance } = __modules['core/calc.js'];
 const { paidSummary, dueItems, setPaid } = __modules['core/subs.js'];
@@ -3283,7 +3357,7 @@ function recentSection(state, ui, rerender) {
 
 /** At most one slim notice at a time, so the tiles always stay on the first screen. Most important first. */
 function notice(ctx) {
-  const { state, today, go, rerender, actions } = ctx;
+  const { state, ui, today, go, rerender, actions } = ctx;
   const bar = (id, text, tone, ...buttons) => h('div', { class: `banner banner--${tone} banner--compact`, id, role: 'status' }, h('span', {}, text), ...buttons);
   const small = (label, onclick, extra = '', id = null) => h('button', { type: 'button', class: `btn btn--small${extra}`, id, onclick }, label);
   if (cloudEnabled() && cloud.info.ok && !cloud.user && cloud.kind === 'signed-out') {
@@ -3298,6 +3372,16 @@ function notice(ctx) {
   if (reminderDue(state, today, getPref('remindDismissed'))) {
     return bar('reminder-banner', `Minęło 10. – uzupełnij przychody za ${monthLabel(monthKey(today)).toLowerCase()}.`, 'info',
       small('Później', () => { setPref('remindDismissed', monthKey(today)); rerender(); }));
+  }
+  // From the 10th: the report of the period that has just ended (10th – 9th) is ready.
+  if (Number(today.slice(8, 10)) >= REPORT_DAY) {
+    const key = addMonths(periodKey(today), -1);
+    const rep = periodReport(state, key);
+    const toMove = rep.cards.filter((c) => c.total > 0).map((c) => `${c.card} ${formatMoney(c.total)}`).join(', ');
+    if ((toMove || rep.unexplained.length) && getPref('reportDismissed') !== key) {
+      return bar('report-banner', `Raport ${periodLabel(key)}: ${toMove ? `do przelania ${toMove}` : 'brak wydatków z kart'}${rep.unexplained.length ? ` · do wyjaśnienia: ${rep.unexplained.length} (${formatMoney(rep.unexplainedTotal)})` : ''}.`, 'info',
+        small('Zobacz', () => { ui.stats.cardPeriod = key; go('stats'); }, ' btn--primary', 'report-open'), small('Później', () => { setPref('reportDismissed', key); rerender(); }, '', 'report-later'));
+    }
   }
   if (state.accounts.length && !state.snapshots.length && !state.transactions.length) {
     return bar('balances-banner', 'Na start ustaw aktualne salda kont.', 'info', small('Ustaw salda', () => go('manage')));
@@ -4307,43 +4391,41 @@ return { renderBalances };
 
 // ---- views/cardStats.js ----
 __modules['views/cardStats.js'] = (() => {
-const { targetInfo, CARDS } = __modules['core/model.js'];
-const { h, select } = __modules['ui/dom.js'];
+const { h, select, toast } = __modules['ui/dom.js'];
 const { formatMoney } = __modules['core/money.js'];
-const { monthLabel } = __modules['core/dates.js'];
+const { formatDate } = __modules['core/dates.js'];
+const { CARDS, CARD_NONE } = __modules['core/model.js'];
+const { periodKeys, periodKey, periodLabel, periodReport, assignCard } = __modules['core/report.js'];
+const { update } = __modules['store.js'];
 const { section } = __modules['views/common.js'];
-// "Karty rotacyjne": what was paid with the rotating card of Adam / Ada in a month, split by account and sub-category.
-// It is only a memo for the end-of-month transfer (the purchases are already counted on the virtual accounts).
+// Report counted from the 10th to the 9th: what to transfer to each rotating card, and what is still unexplained.
+// Only a memo: the money is already counted on the virtual accounts / in "Poza budżetem".
 
-/** [{ card, total, rows: [{ label, value }] }] for one month's stats (`byCard` keys: 'Adam/accountId/subId'). */
-function cardBreakdown(state, month) {
-  return CARDS.map((card) => {
-    const rows = [];
-    for (const [key, value] of month.byCard) {
-      const [c, accountId, subId] = key.split('/');
-      if (c !== card) continue;
-      const parent = state.accounts.find((a) => a.id === accountId) || state.categories.find((x) => x.id === accountId);
-      const sub = subId ? parent?.subs?.find((x) => x.id === subId)?.name : null;
-      rows.push({ label: `${parent ? (state.accounts.includes(parent) ? targetInfo(state, accountId).name : parent.name) : '?'}${sub ? ` › ${sub}` : ''}`, value });
-    }
-    rows.sort((a, b) => b.value - a.value);
-    return { card, total: rows.reduce((s, r) => s + r.value, 0), rows };
-  });
+function cardStatsSection({ state, ui, rerender, today }) {
+  const keys = periodKeys(state, today);
+  const key = keys.includes(ui.stats.cardPeriod) ? ui.stats.cardPeriod : periodKey(today);
+  const report = periodReport(state, key);
+  const assign = (id, card) => { update((s) => { assignCard(s, id, card); }); toast(card === CARD_NONE ? 'Oznaczono: nie z karty.' : `Przypisano do karty: ${card}.`, 'success'); };
+  return section('Raport rotacyjnych (od 10. do 9.)',
+    h('div', { class: 'filters' }, h('label', { for: 'cards-period' }, 'Okres'),
+      select(keys.map((k) => [k, periodLabel(k)]), key, { id: 'cards-period', onchange: (e) => { ui.stats.cardPeriod = e.target.value; rerender(); } })),
+    h('p', { class: 'muted' }, 'Tyle wydano kartą rotacyjną z kont wirtualnych i „Poza budżetem”. Przelej tę kwotę z kont wirtualnych na konto rotacyjne.'),
+    h('div', { class: 'cardstats', id: 'card-stats' }, report.cards.map((d) => h('div', { class: 'cardstats__card', 'data-card': d.card },
+      h('div', { class: 'cardstats__head' }, h('strong', {}, `Rotacyjne ${d.card}`), h('strong', { class: 'cardstats__total', 'data-cents': d.total }, formatMoney(d.total))),
+      d.rows.length ? h('ul', { class: 'cardstats__list' }, d.rows.map((r) => h('li', {}, h('span', {}, r.label), h('span', {}, formatMoney(r.value))))) : h('p', { class: 'muted' }, 'Brak wydatków z tej karty.')))),
+    h('div', { class: `cardstats__card cardstats__unexplained${report.unexplained.length ? ' is-open' : ''}`, id: 'unexplained' },
+      h('div', { class: 'cardstats__head' }, h('strong', {}, 'Wydano, ale nie wiadomo skąd'), h('strong', { 'data-cents': report.unexplainedTotal }, formatMoney(report.unexplainedTotal))),
+      report.unexplained.length
+        ? h('div', {}, h('p', { class: 'muted' }, 'Wydatki bez oznaczenia, czy zapłacono kartą rotacyjną. Wybierz kartę albo „Nie z karty”, a wpis zniknie z tej listy.'),
+          h('ul', { class: 'unx' }, report.unexplained.map((r) => h('li', { class: 'unx__row', 'data-tx': r.tx.id },
+            h('div', { class: 'unx__what' }, h('span', {}, `${formatDate(r.tx.date)} · ${r.label}${r.tx.note ? ` · ${r.tx.note}` : ''}`), h('strong', {}, formatMoney(r.tx.amount))),
+            h('div', { class: 'unx__btns', role: 'group', 'aria-label': 'Czym zapłacono' },
+              ...CARDS.map((c) => h('button', { type: 'button', class: 'btn btn--small', 'data-assign': c, onclick: () => assign(r.tx.id, c) }, `💳 ${c}`)),
+              h('button', { type: 'button', class: 'btn btn--small', 'data-assign': CARD_NONE, onclick: () => assign(r.tx.id, CARD_NONE) }, 'Nie z karty'))))))
+        : h('p', { class: 'muted' }, 'Wszystko wyjaśnione.')));
 }
 
-function cardStatsSection({ state, ui, rerender, keys, defaultKey, statsOf }) {
-  const key = keys.includes(ui.stats.cardMonth) ? ui.stats.cardMonth : defaultKey;
-  const data = cardBreakdown(state, statsOf(key));
-  return section('Konta rotacyjne – ile przelać',
-    h('div', { class: 'filters' }, h('label', { for: 'cards-month' }, 'Miesiąc'),
-      select(keys.map((k) => [k, monthLabel(k)]), key, { id: 'cards-month', onchange: (e) => { ui.stats.cardMonth = e.target.value; rerender(); } })),
-    h('p', { class: 'muted' }, 'Tyle wydano kartą rotacyjną z kont wirtualnych. Przelej tę kwotę z kont wirtualnych na konto rotacyjne.'),
-    h('div', { class: 'cardstats', id: 'card-stats' }, data.map((d) => h('div', { class: 'cardstats__card', 'data-card': d.card },
-      h('div', { class: 'cardstats__head' }, h('strong', {}, `Rotacyjne ${d.card}`), h('strong', { class: 'cardstats__total' }, formatMoney(d.total))),
-      d.rows.length ? h('ul', { class: 'cardstats__list' }, d.rows.map((r) => h('li', {}, h('span', {}, r.label), h('span', {}, formatMoney(r.value))))) : h('p', { class: 'muted' }, 'Brak wydatków z tej karty.')))));
-}
-
-return { cardBreakdown, cardStatsSection };
+return { cardStatsSection };
 })();
 
 // ---- views/stats.js ----
@@ -4411,7 +4493,7 @@ function renderStats(ctx) {
         kpi('Kredyty ogółem', totals.loans, { hint: 'suma rat z kategorii oznaczonych jako kredyt' }),
         kpi('Wpłaty na konta wirtualne', totals.deposits),
         kpi('Wydane z kont wirtualnych', totals.accountSpend))),
-    cardStatsSection({ state, ui, rerender, keys, defaultKey: keys.includes(nowKey) ? nowKey : keys[11], statsOf: (k) => months[keys.indexOf(k)] }),
+    cardStatsSection({ state, ui, rerender, today }),
     section('Oszczędności',
       h('div', { class: 'kpi-grid', id: 'stats-savings' },
         kpi('Odłożone z przychodów', savedTotal, { id: 'stats-saved', kind: 'deposit', hint: 'wpłaty na oszczędności, ING i ŻR – wliczone w „wpłaty na konta”, nie w „faktycznie wydane”' }),

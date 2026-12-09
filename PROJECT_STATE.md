@@ -85,3 +85,8 @@
 
 ## Zakładka „Konta”: wszystkie konta i historia
 - Lista: konta wirtualne, fizyczne, „Konta rotacyjne” (Adam, Ada) i „Oszczędności” (OKO, ING, ŻR). Każda karta otwiera widok konta (`views/accountDetail.js`, `ui.accountId`) ze wszystkimi wpisami: wpłaty, wydatki, przelewy (z/na), ustawienia salda; przy rotacyjnych także płatności kartą 💳.
+
+## Raporty od 10. do 9. i „do wyjaśnienia”
+- `core/report.js`: okres raportu = od 10. dnia miesiąca do 9. następnego (`periodKey`, `periodRange`). `periodReport`: ile przelać na każdą kartę (podział konto › podkategoria) oraz lista wydatków z kont wirtualnych i „Poza budżetem” bez oznaczonej karty („Wydano, ale nie wiadomo skąd”). `assignCard` przypisuje Adam / Ada albo `none` („Nie z karty”).
+- Statystyki: sekcja „Raport rotacyjnych (od 10. do 9.)” z wyborem okresu i szybkimi przyciskami przy każdym wpisie do wyjaśnienia. Ekran główny: od 10. baner z raportem za zakończony okres (przycisk Zobacz / Później).
+- `rotatingBalance` liczy płatności kartą w bieżącym okresie 10.–9. (przelew uzupełniający zakładany 10.). Pozostałe statystyki (miesięczne, roczne) bez zmian; znaczniki niczego nie dodają do wydatków.
