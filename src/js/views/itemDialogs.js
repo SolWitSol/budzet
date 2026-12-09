@@ -7,7 +7,7 @@ import { getPref } from '../prefs.js';
 import { deletionPlan, deleteAccount } from '../core/accounts.js';
 import { formatMoney } from '../core/money.js';
 import { isPhysical } from '../core/model.js';
-import { chipGroup, activeAccounts } from './common.js';
+import { endpointGroups, endpointSelect } from './common.js';
 import { entryForm } from './entryForm.js';
 
 // Small windows opened from the start screen and the account list: transfer, edit entry, delete account.
@@ -18,17 +18,17 @@ function field(label, input, id) {
   return h('div', { class: 'field' }, h('label', { for: id }, label), input);
 }
 
-/** Transfer between two virtual accounts, from a small window (no separate screen). */
+/** Transfer between any two accounts (virtual, physical, savings pools, rotating), from a small window. */
 export function transferDialog() {
-  const accounts = activeAccounts(getState());
+  const groups = endpointGroups(getState());
   openDialog({
     title: 'Przelew między kontami',
     build: (close) => {
       const v = { from: '', to: '' };
       const err = errorLine();
       const chips = () => [
-        chipGroup({ legend: 'Z konta', id: 'tr-from', name: 'tr-from', value: v.from, options: accounts.map((a) => [a.id, a.name, a.color]), onchange: (x) => { v.from = x; } }),
-        chipGroup({ legend: 'Na konto', id: 'tr-to', name: 'tr-to', value: v.to, options: accounts.map((a) => [a.id, a.name, a.color]), onchange: (x) => { v.to = x; } })];
+        field('Z konta', endpointSelect({ id: 'tr-from', name: 'tr-from', value: v.from, groups, onchange: (x) => { v.from = x; } }), 'tr-from'),
+        field('Na konto', endpointSelect({ id: 'tr-to', name: 'tr-to', value: v.to, groups, onchange: (x) => { v.to = x; } }), 'tr-to')];
       const amount = h('input', { id: 'tr-amount', type: 'text', inputmode: 'decimal', autocomplete: 'off', placeholder: '0,00' });
       const date = h('input', { id: 'tr-date', type: 'date', value: todayISO() });
       const form = h('form', { class: 'dialog-form', id: 'transfer-form', novalidate: true },

@@ -27,7 +27,7 @@ function randomState(seed) {
   let id = 0;
   const add = (type, extra) => s.transactions.push({ id: `r${seed}_${id += 1}`, type, date: pick(days), amount: 1 + Math.floor(r() * r() * 200000), note: 'x', ...extra });
   for (let i = 0; i < 110; i += 1) {
-    const k = pick(['income', 'deposit', 'deposit', 'spend', 'spend', 'expense', 'transfer', 'special', 'rot', 'set']);
+    const k = pick(['income', 'deposit', 'deposit', 'spend', 'spend', 'expense', 'transfer', 'transfer', 'xfer', 'special', 'rot', 'set']);
     const card = pick(['', 'Adam', 'Ada', 'none']);
     if (k === 'income') add('income', { person: pick(['Adam', 'Ada']) });
     else if (k === 'deposit') add('deposit', { accountId: pick(accounts) });
@@ -35,7 +35,12 @@ function randomState(seed) {
     else if (k === 'rot') add('deposit', { accountId: pick(Object.keys(ROTATING_TARGETS)) });
     else if (k === 'spend') add('spend', { accountId: pick(accounts), ...(card ? { card } : {}) });
     else if (k === 'expense') { const categoryId = pick(cats); add('expense', { categoryId, ...(card && categoryId === 'cat_outside' ? { card } : {}) }); } else if (k === 'set') add('setbalance', { accountId: pick([...accounts, ...Object.keys(ROTATING_TARGETS)]) });
-    else { const a = pick(accounts); add('transfer', { accountId: a, toAccountId: accounts[(accounts.indexOf(a) + 1 + Math.floor(r() * 5)) % accounts.length] }); }
+    else if (k === 'xfer') { // transfers to / from the savings pools and the rotating accounts
+      const ends = [...accounts, ...Object.keys(SPECIAL_TARGETS), ...Object.keys(ROTATING_TARGETS)];
+      const from = pick(ends);
+      const to = pick(ends.filter((e) => e !== from && !(e in SPECIAL_TARGETS && from in SPECIAL_TARGETS)));
+      add('transfer', { accountId: from, toAccountId: to });
+    } else { const a = pick(accounts); add('transfer', { accountId: a, toAccountId: accounts[(accounts.indexOf(a) + 1 + Math.floor(r() * 5)) % accounts.length] }); }
   }
   s.snapshots.push({ month: '2026-11', ing: 100000, oko: 700000, zr: 10000, usd: 0, eur: 0, usdRate: null, eurRate: null });
   return normalizeState(JSON.parse(JSON.stringify(s)));

@@ -2,7 +2,7 @@ import { isValidDate, isValidMonth } from './dates.js';
 
 // 2 = sub-categories, 3 = (withdrawn) rotating accounts, 4 = `card` tag on spend entries (paid from a rotating card of Adam / Ada).
 // Older files still load; older app versions refuse newer data instead of stripping the new fields.
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 export const CARDS = ['Adam', 'Ada'];
 export const CARD_NONE_LABEL = 'Poza budżetem'; // what the user sees for CARD_NONE
 export const CARD_NONE = 'none'; // explicitly "not paid with a rotating card" (so the entry is not listed as unexplained)
@@ -149,7 +149,9 @@ export function validateTransaction(tx, state) {
   if (typeof tx.note !== 'string' || tx.note.length > 200) return 'Opis może mieć maks. 200 znaków.';
   if (tx.by !== undefined && tx.by !== null && !PEOPLE.includes(tx.by)) return 'Nieprawidłowa osoba.';
   const accountIds = new Set(state.accounts.map((a) => a.id));
-  if (tx.type === 'deposit') for (const id of [...Object.keys(SPECIAL_TARGETS), ...Object.keys(ROTATING_TARGETS)]) accountIds.add(id);
+  const withTargets = new Set(accountIds);
+  for (const id of [...Object.keys(SPECIAL_TARGETS), ...Object.keys(ROTATING_TARGETS)]) withTargets.add(id);
+  if (tx.type === 'deposit') for (const id of withTargets) accountIds.add(id);
   if (tx.type === SET_BALANCE) {
     if (!isInt(tx.amount) || Math.abs(tx.amount) > 1e13) return 'Saldo jest nieprawidłowe.';
     return accountIds.has(tx.accountId) || Object.hasOwn(ROTATING_TARGETS, tx.accountId) ? null : 'Wybierz konto wirtualne.';
@@ -172,9 +174,11 @@ export function validateTransaction(tx, state) {
       if (!categoryIds.has(tx.categoryId)) return 'Wybierz kategorię wydatku.';
       break;
     case 'transfer':
-      if (!accountIds.has(tx.accountId)) return 'Wybierz konto, z którego przenosisz.';
-      if (!accountIds.has(tx.toAccountId)) return 'Wybierz konto docelowe.';
+      // A transfer may start or end at any account, the savings / ING / ŻR pools and the rotating accounts.
+      if (!withTargets.has(tx.accountId)) return 'Wybierz konto, z którego przenosisz.';
+      if (!withTargets.has(tx.toAccountId)) return 'Wybierz konto docelowe.';
       if (tx.accountId === tx.toAccountId) return 'Konto źródłowe i docelowe muszą być różne.';
+      if (isSpecialTarget(tx.accountId) && isSpecialTarget(tx.toAccountId)) return 'Przeniesienie między oszczędnościami, ING i ŻR niczego nie zmienia w wpisach – ich salda wpisujesz w „Ustaw salda”.';
       break;
     default:
       return 'Nieznany rodzaj wpisu.';
@@ -212,7 +216,7 @@ export function cleanTransaction(tx) {
  */
 export function normalizeState(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) fail('Plik nie zawiera danych budżetu.');
-  if (![1, 2, 3, 4, SCHEMA_VERSION].includes(input.version)) fail(`Nieobsługiwana wersja danych (${String(input.version)}).`);
+  if (![1, 2, 3, 4, 5, SCHEMA_VERSION].includes(input.version)) fail(`Nieobsługiwana wersja danych (${String(input.version)}).`);
   const s = createDefaultState();
 
   if (!Array.isArray(input.accounts)) fail('Brak listy kont.');

@@ -35,7 +35,7 @@ test('the icon is stored only when it is a safe key, and old data (version 4) st
   assert.equal('icon' in n.accounts[1], false);
   const old = clone(createDefaultState());
   old.version = 4;
-  assert.equal(normalizeState(old).version, 5);
+  assert.equal(normalizeState(old).version, 6);
 });
 
 test('SVG import: colours become currentColor, scripts and images are refused', () => {

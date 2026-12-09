@@ -58,9 +58,9 @@ async function addEntry({ type, amount, date = '2026-12-05', account, to, catego
   await form.locator('#add-amount').fill(amount);
   const chip = (group, name) => form.locator(group).getByRole('radio', { name, exact: true }).check();
   if (person) await chip('#add-person', person);
-  if (account && type === 'transfer') await chip('#add-from', account);
+  if (account && type === 'transfer') await form.locator('#add-from').selectOption({ label: account });
   else if (account) await chip('#add-account', account);
-  if (to) await chip('#add-to', to);
+  if (to) await form.locator('#add-to').selectOption({ label: to });
   if (category) await chip('#add-category', category);
   if (sub) await chip('#add-sub', sub);
   if (note) await form.locator('#add-note').fill(note);
@@ -167,8 +167,8 @@ await step('Walidacja wpisu: pusta kwota, tekst, brak konta, to samo konto w prz
   assert.match(await page.locator('#add-account-err').textContent(), /Wybierz konto/);
   await form.locator('.segmented__opt', { hasText: 'Przeniesienie' }).click();
   await form.locator('#add-amount').fill('10');
-  await form.locator('#add-from').getByRole('radio', { name: 'Auto', exact: true }).check();
-  await form.locator('#add-to').getByRole('radio', { name: 'Auto', exact: true }).check();
+  await form.locator('#add-from').selectOption({ label: 'Auto' });
+  await form.locator('#add-to').selectOption({ label: 'Auto' });
   await form.getByRole('button', { name: 'Dodaj wpis' }).click();
   assert.match(await page.locator('#add-to-err').textContent(), /różne/);
   await form.locator('#add-date').fill('');
@@ -538,7 +538,7 @@ await step('Eksport i import kopii JSON', async () => {
   const path = resolve(SHOTS, 'kopia.json');
   await download.saveAs(path);
   const data = JSON.parse(readFileSync(path, 'utf8'));
-  assert.equal(data.version, 5);
+  assert.equal(data.version, 6);
   const count = data.transactions.length;
   await page.getByRole('button', { name: 'Wyczyść wszystkie dane' }).click();
   await page.locator('dialog').getByRole('button', { name: 'Usuń wszystko' }).click();
@@ -623,6 +623,33 @@ await step('Komputer: pasek sekcji jest przyklejony do góry przy przewijaniu, l
   assert.equal(await page.locator('.tabs__link.is-active').textContent(), 'Dodaj');
   await page.evaluate(() => { document.getElementById('app').style.minHeight = ''; });
   await page.setViewportSize({ width: 1280, height: 900 });
+});
+
+await step('Wpisy: przeniesienia z i do oszczędności, ŻR i kont rotacyjnych (wszystkie konta na liście)', async () => {
+  await tab('Pulpit');
+  const rot0 = await cents('#kpi-rotating .kpi__value');
+  const tot0 = await cents('#total-now');
+  await tab('Wpisy');
+  const form = page.locator('form[aria-label="Nowy wpis"]').first();
+  await form.locator('.segmented__opt', { hasText: 'Przeniesienie' }).click();
+  const labels = await form.locator('#add-from optgroup').evaluateAll((g) => g.map((x) => x.label));
+  assert.deepEqual(labels, ['Konta wirtualne', 'Konta fizyczne', 'Oszczędności i rezerwy', 'Konta rotacyjne']);
+  assert.ok((await form.locator('#add-to option').allTextContents()).some((t) => /Rotacyjne Ada/.test(t)));
+  // pool → pool has nothing to record
+  await form.locator('#add-amount').fill('10');
+  await form.locator('#add-from').selectOption({ label: 'Żelazna rezerwa (ŻR)' });
+  await form.locator('#add-to').selectOption({ label: 'Adam ING' });
+  await form.getByRole('button', { name: 'Dodaj wpis' }).click();
+  assert.match(await page.locator('#add-to-err, #add-form-error, .form-error').allTextContents().then((x) => x.join(' ')), /niczego nie zmienia/);
+  // account → rotating account: the rotating balance rises, the account falls
+  await addEntry({ type: 'transfer', amount: '50', account: 'Auto', to: 'Rotacyjne Adam' });
+  await tab('Pulpit');
+  assert.equal(await cents('#kpi-rotating .kpi__value'), rot0 + 5000);
+  assert.equal(await cents('#total-now'), tot0 + 5000); // same rule as OKO → own account: update the bank balance when the money really left it
+  await addEntry({ type: 'transfer', amount: '50', account: 'Rotacyjne Adam', to: 'Auto' });
+  await tab('Pulpit');
+  assert.equal(await cents('#kpi-rotating .kpi__value'), rot0);
+  assert.equal(await cents('#total-now'), tot0);
 });
 
 await step('Konsola przeglądarki bez błędów', async () => {

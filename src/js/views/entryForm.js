@@ -5,7 +5,7 @@ import { monthStats } from '../core/calc.js';
 import { TX_TYPES, PEOPLE, entryProblem, cleanTransaction, newId, SPECIAL_TARGETS, ROTATING_TARGETS, targetInfo, CARDS, CARD_NONE, CARD_NONE_LABEL } from '../core/model.js';
 import { update, getState } from '../store.js';
 import { getPref } from '../prefs.js';
-import { activeAccounts, activeCategories, chipGroup } from './common.js';
+import { activeAccounts, activeCategories, chipGroup, endpointGroups, endpointSelect } from './common.js';
 
 // Remember the last type/date so adding several entries in a row is quick.
 const lastAdd = { type: null, date: null };
@@ -101,6 +101,17 @@ export function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultTyp
       after < 0 ? h('span', { class: 'avail__warn' }, ' ⚠ Wpłacasz więcej niż zostało z przychodów wspólnych.') : null].filter(Boolean));
   }
 
+  /** Plain-words effect of the chosen transfer (what it changes and what stays a memo). */
+  function transferHint(v) {
+    if (!v.accountId || !v.toAccountId) return 'Przeniesienie zmienia salda wybranych kont. Oszczędności, ING i ŻR to pule: ich saldo wpisujesz w „Ustaw salda”.';
+    const rot = (id) => Object.hasOwn(ROTATING_TARGETS, id);
+    const pool = (id) => Object.hasOwn(SPECIAL_TARGETS, id);
+    if (pool(v.accountId) && pool(v.toAccountId)) return 'Między oszczędnościami, ING i ŻR nie ma czego zapisać: zmień ich salda w „Ustaw salda”.';
+    if (rot(v.accountId) || rot(v.toAccountId)) return 'Zmienia saldo konta rotacyjnego (i drugiego konta, jeśli ma saldo). Jeśli pieniądze naprawdę wyszły z banku, zaktualizuj jego saldo w „Ustaw salda”.';
+    if (pool(v.accountId) || pool(v.toAccountId)) return 'Zmienia saldo konta wirtualnego; pula (oszczędności / ING / ŻR) liczy się z salda banku w „Ustaw salda”.';
+    return 'Zmienia salda obu kont.';
+  }
+
   function typeFields() {
     const p = idPrefix;
     switch (values.type) {
@@ -115,8 +126,10 @@ export function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultTyp
         return [chipGroup({ legend: 'Kategoria', id: `${p}-category`, name: `${p}-category`, options: categoryOpts(), value: values.categoryId, error: errors.category, onchange: pick('categoryId', `${p}-category`) }), ...subGroup(p)];
       case 'transfer':
         return [
-          chipGroup({ legend: 'Z konta', id: `${p}-from`, name: `${p}-from`, options: accountOpts(), value: values.accountId, error: errors.account, onchange: pick('accountId', `${p}-from`) }),
-          chipGroup({ legend: 'Na konto', id: `${p}-to`, name: `${p}-to`, options: accountOpts(), value: values.toAccountId, error: errors.toAccount, onchange: pick('toAccountId', `${p}-to`) }),
+          // dropdowns with groups: every account, the savings pools and the rotating accounts, without a wall of chips
+          field({ label: 'Z konta', id: `${p}-from`, error: errors.account, input: endpointSelect({ id: `${p}-from`, name: `${p}-from`, value: values.accountId, groups: endpointGroups(state, [values.accountId, values.toAccountId]), onchange: (x) => { values.accountId = x; render(); } }) }),
+          field({ label: 'Na konto', id: `${p}-to`, error: errors.toAccount, input: endpointSelect({ id: `${p}-to`, name: `${p}-to`, value: values.toAccountId, groups: endpointGroups(state, [values.accountId, values.toAccountId]), onchange: (x) => { values.toAccountId = x; render(); } }) }),
+          h('p', { class: 'field__hint' }, transferHint(values)),
         ];
       default:
         return [];

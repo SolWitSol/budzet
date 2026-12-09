@@ -1204,7 +1204,7 @@ __modules['core/model.js'] = (() => {
 const { isValidDate, isValidMonth } = __modules['core/dates.js'];
 // 2 = sub-categories, 3 = (withdrawn) rotating accounts, 4 = `card` tag on spend entries (paid from a rotating card of Adam / Ada).
 // Older files still load; older app versions refuse newer data instead of stripping the new fields.
-const SCHEMA_VERSION = 5;
+const SCHEMA_VERSION = 6;
 const CARDS = ['Adam', 'Ada'];
 const CARD_NONE_LABEL = 'Poza budżetem'; // what the user sees for CARD_NONE
 const CARD_NONE = 'none'; // explicitly "not paid with a rotating card" (so the entry is not listed as unexplained)
@@ -1351,7 +1351,9 @@ function validateTransaction(tx, state) {
   if (typeof tx.note !== 'string' || tx.note.length > 200) return 'Opis może mieć maks. 200 znaków.';
   if (tx.by !== undefined && tx.by !== null && !PEOPLE.includes(tx.by)) return 'Nieprawidłowa osoba.';
   const accountIds = new Set(state.accounts.map((a) => a.id));
-  if (tx.type === 'deposit') for (const id of [...Object.keys(SPECIAL_TARGETS), ...Object.keys(ROTATING_TARGETS)]) accountIds.add(id);
+  const withTargets = new Set(accountIds);
+  for (const id of [...Object.keys(SPECIAL_TARGETS), ...Object.keys(ROTATING_TARGETS)]) withTargets.add(id);
+  if (tx.type === 'deposit') for (const id of withTargets) accountIds.add(id);
   if (tx.type === SET_BALANCE) {
     if (!isInt(tx.amount) || Math.abs(tx.amount) > 1e13) return 'Saldo jest nieprawidłowe.';
     return accountIds.has(tx.accountId) || Object.hasOwn(ROTATING_TARGETS, tx.accountId) ? null : 'Wybierz konto wirtualne.';
@@ -1374,9 +1376,11 @@ function validateTransaction(tx, state) {
       if (!categoryIds.has(tx.categoryId)) return 'Wybierz kategorię wydatku.';
       break;
     case 'transfer':
-      if (!accountIds.has(tx.accountId)) return 'Wybierz konto, z którego przenosisz.';
-      if (!accountIds.has(tx.toAccountId)) return 'Wybierz konto docelowe.';
+      // A transfer may start or end at any account, the savings / ING / ŻR pools and the rotating accounts.
+      if (!withTargets.has(tx.accountId)) return 'Wybierz konto, z którego przenosisz.';
+      if (!withTargets.has(tx.toAccountId)) return 'Wybierz konto docelowe.';
       if (tx.accountId === tx.toAccountId) return 'Konto źródłowe i docelowe muszą być różne.';
+      if (isSpecialTarget(tx.accountId) && isSpecialTarget(tx.toAccountId)) return 'Przeniesienie między oszczędnościami, ING i ŻR niczego nie zmienia w wpisach – ich salda wpisujesz w „Ustaw salda”.';
       break;
     default:
       return 'Nieznany rodzaj wpisu.';
@@ -1414,7 +1418,7 @@ function cleanTransaction(tx) {
  */
 function normalizeState(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) fail('Plik nie zawiera danych budżetu.');
-  if (![1, 2, 3, 4, SCHEMA_VERSION].includes(input.version)) fail(`Nieobsługiwana wersja danych (${String(input.version)}).`);
+  if (![1, 2, 3, 4, 5, SCHEMA_VERSION].includes(input.version)) fail(`Nieobsługiwana wersja danych (${String(input.version)}).`);
   const s = createDefaultState();
 
   if (!Array.isArray(input.accounts)) fail('Brak listy kont.');
@@ -2576,9 +2580,12 @@ function rotatingBalance(state, card, date) {
     .filter((t) => periodKey(t.date) === period && (inclusive ? t.date <= untilDate : t.date < untilDate))
     .reduce((s, t) => s + t.amount, 0);
   let base = state.settings.rotatingPool?.[card] ?? 0;
-  const events = chronological(state.transactions.filter((t) => t.accountId === id && t.date <= date && (t.type === 'deposit' || t.type === SET_BALANCE)));
+  // A transfer into the rotating account adds to its base, a transfer out of it takes from it (like a deposit / a withdrawal).
+  const touches = (t) => t.date <= date && ((t.accountId === id && (t.type === 'deposit' || t.type === SET_BALANCE || t.type === 'transfer')) || (t.type === 'transfer' && t.toAccountId === id));
+  const events = chronological(state.transactions.filter(touches));
   for (const e of events) {
     if (e.type === 'deposit') base += e.amount;
+    else if (e.type === 'transfer') base += e.toAccountId === id ? e.amount : -e.amount;
     else base = e.amount + spentInPeriod(periodKey(e.date), e.date, false);
   }
   return base - spentInPeriod(periodKey(date), date, true);
@@ -2707,7 +2714,7 @@ const { h } = __modules['ui/dom.js'];
 const { accountIcon } = __modules['ui/icons.js'];
 const { formatMoney } = __modules['core/money.js'];
 const { accountStatus } = __modules['core/calc.js'];
-const { LOCATIONS, PALETTE, isPhysical } = __modules['core/model.js'];
+const { LOCATIONS, PALETTE, isPhysical, SPECIAL_TARGETS, ROTATING_TARGETS, targetInfo } = __modules['core/model.js'];
 const STATUS_LABEL = { negative: 'Na minusie', low: 'Kończą się środki', ok: 'OK' };
 const STATUS_ICON = { negative: '⛔', low: '⚠', ok: '✓' };
 
@@ -2802,6 +2809,29 @@ function emptyState(text, action) {
   return h('div', { class: 'empty' }, h('p', {}, text), action || null);
 }
 
+/**
+ * Every place money can be moved from or to, grouped: virtual accounts, physical accounts, savings pools (OKO / ING / ŻR)
+ * and the rotating accounts. `keep` = ids that stay selectable even when archived (an old entry being edited).
+ */
+function endpointGroups(state, keep = []) {
+  const live = state.accounts.filter((a) => !a.deleted && (!a.archived || keep.includes(a.id)));
+  const pick = (list) => list.map((a) => [a.id, targetInfo(state, a.id).name]);
+  const pool = (obj) => Object.entries(obj).map(([id, t]) => [id, t.name]);
+  return [
+    ['Konta wirtualne', pick(live.filter((a) => !isPhysical(a)))],
+    ['Konta fizyczne', pick(live.filter(isPhysical))],
+    ['Oszczędności i rezerwy', pool(SPECIAL_TARGETS)],
+    ['Konta rotacyjne', pool(ROTATING_TARGETS)],
+  ].filter(([, opts]) => opts.length);
+}
+
+/** Compact dropdown with groups (used where a row of chips would be too long for a phone). */
+function endpointSelect({ id, name, value, groups, onchange, placeholder = 'Wybierz…' }) {
+  return h('select', { id, name, onchange: (e) => onchange(e.target.value) },
+    h('option', { value: '', selected: !value }, placeholder),
+    groups.map(([label, opts]) => h('optgroup', { label }, opts.map(([v, text]) => h('option', { value: v, selected: v === value }, text)))));
+}
+
 /** Radio buttons shown as clickable chips – every option visible at once, no dropdown. options: [[value, label, color?]] */
 function chipGroup({ legend, id, name, options, value, onchange, error }) {
   return h('fieldset', { class: 'chips', id, 'aria-describedby': `${id}-err`, 'aria-invalid': error ? 'true' : null },
@@ -2813,7 +2843,7 @@ function chipGroup({ legend, id, name, options, value, onchange, error }) {
     h('p', { class: 'field__error', id: `${id}-err`, role: error ? 'alert' : null }, error || ''));
 }
 
-return { STATUS_LABEL, STATUS_ICON, section, kpi, colorPicker, iconPicker, paidDot, miniBar, accountCard, activeAccounts, virtualAccounts, physicalAccounts, activeCategories, emptyState, chipGroup };
+return { STATUS_LABEL, STATUS_ICON, section, kpi, colorPicker, iconPicker, paidDot, miniBar, accountCard, activeAccounts, virtualAccounts, physicalAccounts, activeCategories, emptyState, endpointGroups, endpointSelect, chipGroup };
 })();
 
 // ---- core/accounts.js ----
@@ -2885,7 +2915,7 @@ const { monthStats } = __modules['core/calc.js'];
 const { TX_TYPES, PEOPLE, entryProblem, cleanTransaction, newId, SPECIAL_TARGETS, ROTATING_TARGETS, targetInfo, CARDS, CARD_NONE, CARD_NONE_LABEL } = __modules['core/model.js'];
 const { update, getState } = __modules['store.js'];
 const { getPref } = __modules['prefs.js'];
-const { activeAccounts, activeCategories, chipGroup } = __modules['views/common.js'];
+const { activeAccounts, activeCategories, chipGroup, endpointGroups, endpointSelect } = __modules['views/common.js'];
 // Remember the last type/date so adding several entries in a row is quick.
 const lastAdd = { type: null, date: null };
 
@@ -2980,6 +3010,17 @@ function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultType = 'sp
       after < 0 ? h('span', { class: 'avail__warn' }, ' ⚠ Wpłacasz więcej niż zostało z przychodów wspólnych.') : null].filter(Boolean));
   }
 
+  /** Plain-words effect of the chosen transfer (what it changes and what stays a memo). */
+  function transferHint(v) {
+    if (!v.accountId || !v.toAccountId) return 'Przeniesienie zmienia salda wybranych kont. Oszczędności, ING i ŻR to pule: ich saldo wpisujesz w „Ustaw salda”.';
+    const rot = (id) => Object.hasOwn(ROTATING_TARGETS, id);
+    const pool = (id) => Object.hasOwn(SPECIAL_TARGETS, id);
+    if (pool(v.accountId) && pool(v.toAccountId)) return 'Między oszczędnościami, ING i ŻR nie ma czego zapisać: zmień ich salda w „Ustaw salda”.';
+    if (rot(v.accountId) || rot(v.toAccountId)) return 'Zmienia saldo konta rotacyjnego (i drugiego konta, jeśli ma saldo). Jeśli pieniądze naprawdę wyszły z banku, zaktualizuj jego saldo w „Ustaw salda”.';
+    if (pool(v.accountId) || pool(v.toAccountId)) return 'Zmienia saldo konta wirtualnego; pula (oszczędności / ING / ŻR) liczy się z salda banku w „Ustaw salda”.';
+    return 'Zmienia salda obu kont.';
+  }
+
   function typeFields() {
     const p = idPrefix;
     switch (values.type) {
@@ -2994,8 +3035,10 @@ function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultType = 'sp
         return [chipGroup({ legend: 'Kategoria', id: `${p}-category`, name: `${p}-category`, options: categoryOpts(), value: values.categoryId, error: errors.category, onchange: pick('categoryId', `${p}-category`) }), ...subGroup(p)];
       case 'transfer':
         return [
-          chipGroup({ legend: 'Z konta', id: `${p}-from`, name: `${p}-from`, options: accountOpts(), value: values.accountId, error: errors.account, onchange: pick('accountId', `${p}-from`) }),
-          chipGroup({ legend: 'Na konto', id: `${p}-to`, name: `${p}-to`, options: accountOpts(), value: values.toAccountId, error: errors.toAccount, onchange: pick('toAccountId', `${p}-to`) }),
+          // dropdowns with groups: every account, the savings pools and the rotating accounts, without a wall of chips
+          field({ label: 'Z konta', id: `${p}-from`, error: errors.account, input: endpointSelect({ id: `${p}-from`, name: `${p}-from`, value: values.accountId, groups: endpointGroups(state, [values.accountId, values.toAccountId]), onchange: (x) => { values.accountId = x; render(); } }) }),
+          field({ label: 'Na konto', id: `${p}-to`, error: errors.toAccount, input: endpointSelect({ id: `${p}-to`, name: `${p}-to`, value: values.toAccountId, groups: endpointGroups(state, [values.accountId, values.toAccountId]), onchange: (x) => { values.toAccountId = x; render(); } }) }),
+          h('p', { class: 'field__hint' }, transferHint(values)),
         ];
       default:
         return [];
@@ -3061,7 +3104,7 @@ const { getPref } = __modules['prefs.js'];
 const { deletionPlan, deleteAccount } = __modules['core/accounts.js'];
 const { formatMoney } = __modules['core/money.js'];
 const { isPhysical } = __modules['core/model.js'];
-const { chipGroup, activeAccounts } = __modules['views/common.js'];
+const { endpointGroups, endpointSelect } = __modules['views/common.js'];
 const { entryForm } = __modules['views/entryForm.js'];
 // Small windows opened from the start screen and the account list: transfer, edit entry, delete account.
 
@@ -3071,17 +3114,17 @@ function field(label, input, id) {
   return h('div', { class: 'field' }, h('label', { for: id }, label), input);
 }
 
-/** Transfer between two virtual accounts, from a small window (no separate screen). */
+/** Transfer between any two accounts (virtual, physical, savings pools, rotating), from a small window. */
 function transferDialog() {
-  const accounts = activeAccounts(getState());
+  const groups = endpointGroups(getState());
   openDialog({
     title: 'Przelew między kontami',
     build: (close) => {
       const v = { from: '', to: '' };
       const err = errorLine();
       const chips = () => [
-        chipGroup({ legend: 'Z konta', id: 'tr-from', name: 'tr-from', value: v.from, options: accounts.map((a) => [a.id, a.name, a.color]), onchange: (x) => { v.from = x; } }),
-        chipGroup({ legend: 'Na konto', id: 'tr-to', name: 'tr-to', value: v.to, options: accounts.map((a) => [a.id, a.name, a.color]), onchange: (x) => { v.to = x; } })];
+        field('Z konta', endpointSelect({ id: 'tr-from', name: 'tr-from', value: v.from, groups, onchange: (x) => { v.from = x; } }), 'tr-from'),
+        field('Na konto', endpointSelect({ id: 'tr-to', name: 'tr-to', value: v.to, groups, onchange: (x) => { v.to = x; } }), 'tr-to')];
       const amount = h('input', { id: 'tr-amount', type: 'text', inputmode: 'decimal', autocomplete: 'off', placeholder: '0,00' });
       const date = h('input', { id: 'tr-date', type: 'date', value: todayISO() });
       const form = h('form', { class: 'dialog-form', id: 'transfer-form', novalidate: true },

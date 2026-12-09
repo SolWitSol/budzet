@@ -129,9 +129,12 @@ export function rotatingBalance(state, card, date) {
     .filter((t) => periodKey(t.date) === period && (inclusive ? t.date <= untilDate : t.date < untilDate))
     .reduce((s, t) => s + t.amount, 0);
   let base = state.settings.rotatingPool?.[card] ?? 0;
-  const events = chronological(state.transactions.filter((t) => t.accountId === id && t.date <= date && (t.type === 'deposit' || t.type === SET_BALANCE)));
+  // A transfer into the rotating account adds to its base, a transfer out of it takes from it (like a deposit / a withdrawal).
+  const touches = (t) => t.date <= date && ((t.accountId === id && (t.type === 'deposit' || t.type === SET_BALANCE || t.type === 'transfer')) || (t.type === 'transfer' && t.toAccountId === id));
+  const events = chronological(state.transactions.filter(touches));
   for (const e of events) {
     if (e.type === 'deposit') base += e.amount;
+    else if (e.type === 'transfer') base += e.toAccountId === id ? e.amount : -e.amount;
     else base = e.amount + spentInPeriod(periodKey(e.date), e.date, false);
   }
   return base - spentInPeriod(periodKey(date), date, true);

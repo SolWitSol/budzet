@@ -173,8 +173,8 @@ await step('Przelew między kontami z okna na liście kont (bez osobnego ekranu)
   await go(page, 'accounts');
   const before = { food: await bal(page, 'acc_food'), car: await bal(page, 'acc_car') };
   await page.click('#transfer-btn');
-  await page.locator('#tr-from .chip', { hasText: 'Jedzenie' }).click();
-  await page.locator('#tr-to .chip', { hasText: 'Auto' }).click();
+  await page.locator('#tr-from').selectOption({ label: 'Jedzenie' });
+  await page.locator('#tr-to').selectOption({ label: 'Auto' });
   await page.fill('#tr-amount', '50');
   await page.click('#tr-save');
   await page.waitForSelector('#transfer-form', { state: 'detached' });

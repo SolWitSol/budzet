@@ -3,7 +3,7 @@ import { h } from '../ui/dom.js';
 import { accountIcon } from '../ui/icons.js';
 import { formatMoney } from '../core/money.js';
 import { accountStatus } from '../core/calc.js';
-import { LOCATIONS, PALETTE, isPhysical } from '../core/model.js';
+import { LOCATIONS, PALETTE, isPhysical, SPECIAL_TARGETS, ROTATING_TARGETS, targetInfo } from '../core/model.js';
 
 export const STATUS_LABEL = { negative: 'Na minusie', low: 'Kończą się środki', ok: 'OK' };
 export const STATUS_ICON = { negative: '⛔', low: '⚠', ok: '✓' };
@@ -97,6 +97,29 @@ export const activeCategories = (state) => state.categories.filter((c) => !c.arc
 
 export function emptyState(text, action) {
   return h('div', { class: 'empty' }, h('p', {}, text), action || null);
+}
+
+/**
+ * Every place money can be moved from or to, grouped: virtual accounts, physical accounts, savings pools (OKO / ING / ŻR)
+ * and the rotating accounts. `keep` = ids that stay selectable even when archived (an old entry being edited).
+ */
+export function endpointGroups(state, keep = []) {
+  const live = state.accounts.filter((a) => !a.deleted && (!a.archived || keep.includes(a.id)));
+  const pick = (list) => list.map((a) => [a.id, targetInfo(state, a.id).name]);
+  const pool = (obj) => Object.entries(obj).map(([id, t]) => [id, t.name]);
+  return [
+    ['Konta wirtualne', pick(live.filter((a) => !isPhysical(a)))],
+    ['Konta fizyczne', pick(live.filter(isPhysical))],
+    ['Oszczędności i rezerwy', pool(SPECIAL_TARGETS)],
+    ['Konta rotacyjne', pool(ROTATING_TARGETS)],
+  ].filter(([, opts]) => opts.length);
+}
+
+/** Compact dropdown with groups (used where a row of chips would be too long for a phone). */
+export function endpointSelect({ id, name, value, groups, onchange, placeholder = 'Wybierz…' }) {
+  return h('select', { id, name, onchange: (e) => onchange(e.target.value) },
+    h('option', { value: '', selected: !value }, placeholder),
+    groups.map(([label, opts]) => h('optgroup', { label }, opts.map(([v, text]) => h('option', { value: v, selected: v === value }, text)))));
 }
 
 /** Radio buttons shown as clickable chips – every option visible at once, no dropdown. options: [[value, label, color?]] */
