@@ -508,7 +508,7 @@ await step('Ustawienie salda kont: zmienia saldo i sumy, nie zmienia przychodów
   await tab('Wpisy');
   const row = page.locator('#entries-table tbody tr', { hasText: 'Ustawienie salda' });
   assert.equal(await row.count(), 1);
-  assert.equal(await row.getByRole('button', { name: /Edytuj/ }).count(), 0);
+  assert.equal(await row.getByRole('button', { name: /Edytuj/ }).count(), 1); // a balance setting can be edited too
   await row.getByRole('button', { name: /Usuń/ }).click();
   await page.locator('dialog').getByRole('button', { name: 'Usuń' }).click();
   await tab('Pulpit');
@@ -704,6 +704,24 @@ await step('Wpisy: „Stan konta” ustawia kwotę, która już jest na koncie, 
   await f2.getByRole('button', { name: 'Zapisz stan konta' }).click();
   await tab('Pulpit');
   assert.equal(await cents('.acc-card[data-account="acc_dates"] .acc-card__balance'), 0);
+});
+
+await step('Wpisy w „Więcej”: cała historia, edycja także stanu konta, „Pokaż kolejne” przy długiej liście', async () => {
+  await tab('Wpisy');
+  await page.selectOption('#flt-month', 'all'); // the whole history
+  assert.equal(await page.locator('#flt-all-months').count(), 0);
+  const row = page.locator('#entries-table tbody tr', { hasText: 'Randki = saldo' }).first();
+  assert.ok(await row.count(), 'wpis stanu konta jest na liście');
+  await row.getByRole('button', { name: /Edytuj/ }).click();
+  const edit = page.locator('#edit-form form');
+  await edit.locator('#edit-amount').fill('999');
+  await edit.getByRole('button', { name: 'Zapisz zmiany' }).click();
+  await tab('Pulpit');
+  assert.equal(await cents('.acc-card[data-account="acc_dates"] .acc-card__balance'), 99900);
+  // a long history is paged
+  await page.evaluate(() => { location.hash = 'data'; });
+  await tab('Wpisy');
+  assert.equal(await page.locator('#entries-more').count(), 0, 'krótka lista bez „Pokaż kolejne”');
 });
 
 await step('Konsola przeglądarki bez błędów', async () => {

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pl" data-build="web" data-version="5aa1cd7657bd">
+<html lang="pl" data-build="web" data-version="9da87d9e4a1e">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -861,6 +861,25 @@ input[type="email"], input[type="number"] { min-height: var(--tap); }
   .due__text { white-space: nowrap; gap: var(--sp-1); font-size: var(--fs-sm); }
   .due__count { padding: 1px 6px; font-size: var(--fs-xs); white-space: nowrap; }
   .due__sum { white-space: nowrap; font-size: 0.95rem; }
+}
+
+/* entries list on phones: one card per entry instead of a table that scrolls sideways */
+@media (max-width: 700px) {
+  #entries-table, #entries-table tbody { display: block; }
+  #entries-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  #entries-table tr { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--sp-2); padding: var(--sp-2) var(--sp-1); border-bottom: 1px solid var(--c-border); }
+  #entries-table td { display: block; padding: 0; border: 0; min-width: 0; background: none; }
+  #entries-table td.c-target { order: 1; flex: 1 1 55%; font-weight: var(--fw-bold); overflow-wrap: anywhere; }
+  #entries-table td.amount { order: 2; margin-left: auto; font-weight: var(--fw-bold); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  #entries-table td.c-date { order: 3; color: var(--c-muted); font-size: var(--fs-sm); }
+  #entries-table td.c-type { order: 4; color: var(--c-muted); font-size: var(--fs-sm); }
+  #entries-table td.c-type::before { content: '· '; }
+  #entries-table td.c-by { order: 5; color: var(--c-muted); font-size: var(--fs-sm); }
+  #entries-table td.c-by:not(:empty)::before { content: '· '; }
+  #entries-table td.c-note { order: 6; flex: 1 1 100%; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+  #entries-table td.c-note:empty { display: none; }
+  #entries-table td.actions { order: 7; flex: 1 1 100%; display: flex; gap: var(--sp-2); justify-content: flex-end; }
+  #entries-table td.actions .btn { min-height: var(--tap); }
 }
 
 </style>
