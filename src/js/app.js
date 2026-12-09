@@ -55,6 +55,7 @@ const ui = {
   onlyMine: false,
   entries: { month: null, type: 'all', target: 'all', editingId: null },
   balances: { month: null, year: null, base: null },
+  accountId: null, // account opened in the "Konta" tab
   stats: { year: null },
   sheet: { year: null },
   setBalances: { date: null },
@@ -130,6 +131,7 @@ function go(tab) {
   tab = ALIASES[tab] || tab;
   if (!isRoute(tab)) tab = 'add';
   ui.tab = tab;
+  ui.accountId = null;
   if (location.hash !== `#${tab}`) history.replaceState(null, '', `#${tab}`);
   render();
   document.getElementById('main')?.focus({ preventScroll: true });

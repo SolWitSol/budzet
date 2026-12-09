@@ -307,3 +307,15 @@ test('rotating accounts as deposit targets: a deposit raises the balance and tot
   assert.equal(rotatingBalance(s, 'Adam', '2027-01-15'), 100000 + 20000); // next month: the card spending of December is settled
   assert.deepEqual(normalizeState(JSON.parse(JSON.stringify(s))).transactions.filter((t) => t.accountId === '@rot_adam').length, 1);
 });
+
+test('account history: every entry that touched the account, with its effect; rotating accounts also list card payments', async () => {
+  const { accountHistory } = await import('../src/js/views/accountDetail.js');
+  const s = createDefaultState();
+  s.transactions.push(tx('deposit', '2026-12-02', 50000, { accountId: 'acc_car' }), tx('spend', '2026-12-03', 10000, { accountId: 'acc_car', card: 'Adam' }),
+    tx('transfer', '2026-12-04', 7000, { accountId: 'acc_car', toAccountId: 'acc_health' }), tx('setbalance', '2026-12-05', 1000, { accountId: 'acc_health' }),
+    tx('deposit', '2026-12-06', 20000, { accountId: '@rot_adam' }), tx('expense', '2026-12-07', 3000, { categoryId: 'cat_outside', note: 'x', card: 'Adam' }), tx('expense', '2026-12-07', 900, { categoryId: 'cat_media' }));
+  assert.deepEqual(accountHistory(s, 'acc_car').map((r) => r.effect), [-7000, -10000, 50000]);
+  assert.deepEqual(accountHistory(s, 'acc_health').map((r) => r.effect), [null, 7000]);
+  assert.deepEqual(accountHistory(s, '@rot_adam').map((r) => r.effect), [-3000, 20000, -10000]);
+  assert.equal(accountHistory(s, '@rot_ada').length, 0);
+});

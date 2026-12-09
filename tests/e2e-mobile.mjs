@@ -303,7 +303,7 @@ await step('Wpłata z przychodów na oszczędności, ING i ŻR: zmniejsza „do 
   assert.equal(await cents(page, '#glance-total'), total); // balances come only from "Salda i waluty"
   await go(page, 'accounts');
   assert.equal(await cents(page, '#total-now'), total);
-  const list = await page.locator('#deposited-list').textContent();
+  const list = await page.locator('#savings-list').textContent();
   assert.match(list, /Oszczędności \(OKO Adam\)/);
   assert.match(list, /Adam ING/);
   assert.match(list, /Żelazna rezerwa/);
@@ -362,6 +362,23 @@ await step('Rotacyjne Adam/Ada: wpłaty i wybór przy wydatku z konta wirtualneg
   const txt = await page.locator('#card-stats').textContent();
   assert.match(txt, /Rotacyjne Adam[\s\S]*25,00[\s\S]*Auto/);
   assert.match(txt, /Rotacyjne Ada[\s\S]*4,00[\s\S]*Poza budżetem/);
+});
+
+await step('Konta: wszystkie konta (też rotacyjne i oszczędności), po wejściu w konto lista wszystkich wpisów', async () => {
+  await go(page, 'accounts');
+  assert.equal(await page.locator('#rotating-list .acc-card').count(), 2);
+  assert.equal(await page.locator('#savings-list .acc-card').count(), 3);
+  await page.locator('#rotating-list .acc-card[data-account="@rot_adam"]').click();
+  await page.waitForSelector('#account-history');
+  const text = await page.locator('#account-history').textContent();
+  assert.match(text, /Wpłata/);
+  assert.match(text, /Zapłacono kartą/);
+  assert.match(text, /prezent|Apteka|Auto/);
+  await page.click('#account-back');
+  await page.locator('#account-list .acc-card[data-account="acc_car"]').click();
+  assert.ok(await page.locator('#account-history li').count() >= 1);
+  assert.match(await page.locator('#account-history').textContent(), /Auto|Paliwo|Wpłata|Wydatek/);
+  await page.click('#account-back');
 });
 
 await step('Usuwanie konta: wybór co z saldem, saldo przenosi się, historia zostaje, przywracanie', async () => {

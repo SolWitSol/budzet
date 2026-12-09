@@ -82,3 +82,6 @@
 - `ROTATING_TARGETS` (`@rot_adam`, `@rot_ada`): cele wpłat (tylko wpłaty z przychodów; widoczne w „Wpłata na konto”, w „Wiele wpisów na raz” i filtrach, nie na ekranie wydatków).
 - Saldo: `rotatingBalance` = pula + wpłaty − zapłacone kartą w danym miesiącu. Wpłata podnosi saldo, „Na rotacyjnych” i „Razem do dyspozycji”, a zmniejsza „do rozdysponowania”.
 - Kwotę ustawisz w „Ustaw salda kont" (sekcja Konta rotacyjne) albo w Ustawieniach (pula); `setRotatingBalance` przelicza pulę tak, by saldo na wybrany dzień było dokładnie takie, jak wpisano.
+
+## Zakładka „Konta”: wszystkie konta i historia
+- Lista: konta wirtualne, fizyczne, „Konta rotacyjne” (Adam, Ada) i „Oszczędności” (OKO, ING, ŻR). Każda karta otwiera widok konta (`views/accountDetail.js`, `ui.accountId`) ze wszystkimi wpisami: wpłaty, wydatki, przelewy (z/na), ustawienia salda; przy rotacyjnych także płatności kartą 💳.

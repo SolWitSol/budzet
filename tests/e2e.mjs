@@ -70,10 +70,10 @@ async function addEntry({ type, amount, date = '2026-12-05', account, to, catego
 await page.goto(`${FILE}#accounts`);
 await page.waitForSelector('#total-now');
 
-await step('Pusty start: 0 zł, 8 kont, brak AGD/Rotacyjne, baner o saldach', async () => {
+await step('Pusty start: 0 zł, 8 kont + rotacyjne i oszczędności, brak AGD, baner o saldach', async () => {
   assert.equal(await totalNow(), 0);
   const names = await page.locator('.acc-card__name').allTextContents();
-  assert.deepEqual(names, ['Zdrowie', 'Randki', 'Auto', 'JDG', 'Jedzenie', 'Subskrypcje', 'Wolne środki Adam', 'Wolne środki Ada']);
+  assert.deepEqual(names, ['Zdrowie', 'Randki', 'Auto', 'JDG', 'Jedzenie', 'Subskrypcje', 'Wolne środki Adam', 'Wolne środki Ada', 'Rotacyjne Adam', 'Rotacyjne Ada', 'Oszczędności (OKO Adam)', 'Adam ING', 'Żelazna rezerwa (ŻR)']);
   assert.ok(await page.getByText('Nie wpisano jeszcze sald').isVisible());
   assert.equal(await page.locator('.badge--negative').count(), 0);
 });
@@ -557,7 +557,7 @@ await step('Zacznij od zera: wpisy i salda znikają, konta i kategorie zostają'
   await page.locator('dialog').getByRole('button', { name: 'Zacznij od zera' }).click();
   await tab('Pulpit');
   assert.equal(await totalNow(), 0);
-  assert.equal(await page.locator('.acc-card').count(), 8);
+  assert.equal(await page.locator('.acc-card').count(), 13);
   await tab('Wpisy');
   await page.selectOption('#flt-month', 'all');
   assert.ok(await page.getByText('Brak wpisów dla wybranych filtrów').isVisible());

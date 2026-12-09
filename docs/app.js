@@ -2016,6 +2016,72 @@ function deleteAccountDialog(accountId) {
 return { transferDialog, editEntryDialog, deleteAccountDialog };
 })();
 
+// ---- views/accountDetail.js ----
+__modules['views/accountDetail.js'] = (() => {
+const { h } = __modules['ui/dom.js'];
+const { formatMoney } = __modules['core/money.js'];
+const { formatDate, todayISO } = __modules['core/dates.js'];
+const { SET_BALANCE, ROTATING_TARGETS, targetInfo } = __modules['core/model.js'];
+const { accountBalances, rotatingBalance } = __modules['core/calc.js'];
+const { section, emptyState } = __modules['views/common.js'];
+// "Konta" → tap an account → every entry that touched it.
+
+const TYPE_LABEL = { deposit: 'Wpłata', spend: 'Wydatek', transfer: 'Przelew', expense: 'Wydatek (poza budżetem)', [SET_BALANCE]: 'Ustawienie salda' };
+
+/** Entries of one account (or special / rotating target), newest first, each with its effect on that account. */
+function accountHistory(state, id) {
+  const card = ROTATING_TARGETS[id]?.card;
+  const rows = [];
+  for (const t of state.transactions) {
+    let effect = null; // signed grosze for the account; null = not a movement (balance setting)
+    let included = false;
+    if (t.accountId === id && t.type === 'deposit') { effect = t.amount; included = true; } else if (t.accountId === id && t.type === 'spend') { effect = -t.amount; included = true; } else if (t.accountId === id && t.type === SET_BALANCE) { included = true; } else if (t.type === 'transfer' && t.accountId === id) { effect = -t.amount; included = true; } else if (t.type === 'transfer' && t.toAccountId === id) { effect = t.amount; included = true; } else if (card && t.card === card && (t.type === 'spend' || t.type === 'expense')) { effect = -t.amount; included = true; }
+    if (included) rows.push({ tx: t, effect, viaCard: Boolean(card && t.card === card && t.accountId !== id) });
+  }
+  return rows.sort((a, b) => b.tx.date.localeCompare(a.tx.date) || b.tx.id.localeCompare(a.tx.id));
+}
+
+function describe(state, { tx, viaCard }) {
+  const sub = (list, pid, sid) => (sid ? ` › ${list.find((x) => x.id === pid)?.subs?.find((x) => x.id === sid)?.name ?? ''}` : '');
+  const parts = [];
+  if (viaCard) {
+    parts.push(tx.type === 'spend' ? `Zapłacono kartą 💳 · z konta ${targetInfo(state, tx.accountId).name}${sub(state.accounts, tx.accountId, tx.subId)}` : `Zapłacono kartą 💳 · ${state.categories.find((c) => c.id === tx.categoryId)?.name ?? '?'}`);
+  } else if (tx.type === 'transfer') parts.push(`${targetInfo(state, tx.accountId).name} → ${targetInfo(state, tx.toAccountId).name}`);
+  else {
+    parts.push(TYPE_LABEL[tx.type]);
+    if (tx.type === 'spend') parts.push(sub(state.accounts, tx.accountId, tx.subId).replace(' › ', ''));
+    if (tx.type === 'spend' && tx.card) parts.push(`💳 ${tx.card}`);
+  }
+  if (tx.note) parts.push(tx.note);
+  return parts.filter(Boolean).join(' · ');
+}
+
+function accountDetail(ctx, id) {
+  const { state, ui, rerender } = ctx;
+  const info = targetInfo(state, id);
+  const real = state.accounts.find((a) => a.id === id);
+  const rot = ROTATING_TARGETS[id];
+  const rows = accountHistory(state, id);
+  const balance = real ? accountBalances(state, todayISO()).get(id) : rot ? rotatingBalance(state, rot.card, todayISO()) : rows.reduce((s, r) => s + (r.effect || 0), 0);
+  const balanceLabel = real || rot ? 'Saldo teraz' : 'Odłożono łącznie';
+  return h('div', { class: 'stack' },
+    h('button', { type: 'button', class: 'btn btn--small', id: 'account-back', onclick: () => { ui.accountId = null; rerender(); } }, '‹ Wszystkie konta'),
+    h('section', { class: 'card card--hero', style: `--ac:${info.color}` },
+      h('div', { class: 'hero' }, h('span', { class: 'hero__label' }, `${info.name} · ${balanceLabel}`),
+        h('span', { class: `hero__value${balance < 0 ? ' is-neg' : ''}`, id: 'account-balance', 'data-cents': balance }, formatMoney(balance))),
+      real && real.opening ? h('p', { class: 'muted' }, `Saldo początkowe: ${formatMoney(real.opening)}`) : null,
+      rot ? h('p', { class: 'muted' }, 'Pula + wpłaty − zapłacone kartą w tym miesiącu. Pulę ustawisz w „Ustaw salda kont”.') : null),
+    section(`Historia (${rows.length})`,
+      rows.length ? h('ul', { class: 'plain-list account-history', id: 'account-history' }, rows.map((r) => h('li', { class: 'account-history__row', 'data-tx': r.tx.id },
+        h('span', { class: 'account-history__date' }, formatDate(r.tx.date)),
+        h('span', { class: 'account-history__what' }, describe(state, r)),
+        h('strong', { class: `account-history__amount${r.effect > 0 ? ' is-pos' : r.effect < 0 ? ' is-neg' : ''}`, 'data-cents': r.effect ?? r.tx.amount }, r.effect === null ? `= ${formatMoney(r.tx.amount)}` : `${r.effect > 0 ? '+' : '−'}${formatMoney(Math.abs(r.effect))}`))))
+        : emptyState('Na tym koncie nie było jeszcze żadnych wpisów.')));
+}
+
+return { accountHistory, accountDetail };
+})();
+
 // ---- views/dashboard.js ----
 __modules['views/dashboard.js'] = (() => {
 const { h } = __modules['ui/dom.js'];
@@ -2024,7 +2090,9 @@ const { monthKey, monthLabel, formatDate } = __modules['core/dates.js'];
 const { position, monthStats, accountStatus, accountFill } = __modules['core/calc.js'];
 const { section, kpi, accountCard } = __modules['views/common.js'];
 const { transferDialog } = __modules['views/itemDialogs.js'];
-const { SPECIAL_TARGETS, isPhysical } = __modules['core/model.js'];
+const { SPECIAL_TARGETS, ROTATING_TARGETS, isPhysical } = __modules['core/model.js'];
+const { accountDetail } = __modules['views/accountDetail.js'];
+const { rotatingBalance } = __modules['core/calc.js'];
 /** Breakdown of the current money position, shared by the dashboard and the balances view. */
 function positionBreakdown(p) {
   const fxLine = (cur, amount) => {
@@ -2046,11 +2114,12 @@ function positionBreakdown(p) {
 
 /** "Konta": total, compact account list with bars, transfer and new account buttons. */
 function renderAccountsOverview(ctx) {
-  const { state, today, go } = ctx;
+  const { state, today, go, ui, rerender } = ctx;
+  if (ui.accountId) return accountDetail(ctx, ui.accountId);
   const month = monthKey(today);
   const p = position(state, { month, uptoDate: today });
   const m = monthStats(state, month);
-  const shown = state.accounts.filter((a) => !a.deleted && (!a.archived || p.balances.get(a.id) !== 0));
+  const shown = state.accounts.filter((a) => !a.deleted);
   const virtual = shown.filter((a) => !isPhysical(a));
   const physical = shown.filter(isPhysical);
   const visible = shown;
@@ -2058,7 +2127,17 @@ function renderAccountsOverview(ctx) {
   const used = (a) => a.opening !== 0 || state.transactions.some((t) => t.accountId === a.id || t.toAccountId === a.id);
   const alerts = visible.filter((a) => used(a) && accountStatus(p.balances.get(a.id), a.threshold) !== 'ok');
 
-  const card = (a) => accountCard(a, p.balances.get(a.id), used(a), accountFill(state, a, today));
+  // Every card opens the list of entries of that account.
+  const open = (el, id) => {
+    el.setAttribute('role', 'button');
+    el.setAttribute('tabindex', '0');
+    el.classList.add('is-openable');
+    el.addEventListener('click', () => { ui.accountId = id; rerender(); });
+    el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); ui.accountId = id; rerender(); } });
+    return el;
+  };
+  const card = (a) => open(accountCard(a, p.balances.get(a.id), used(a), accountFill(state, a, today)), a.id);
+  const targetCard = (id, t, amount) => open(accountCard({ id, name: t.name, color: t.color, threshold: 0, location: 'own' }, amount, true), id);
 
   return h('div', { class: 'stack' },
     h('section', { class: 'card card--hero' },
@@ -2077,8 +2156,10 @@ function renderAccountsOverview(ctx) {
     physical.length ? section('Konta fizyczne (osobne)',
       h('p', { class: 'muted' }, 'Prawdziwe, osobne konta – liczą się do „Razem do dyspozycji” osobno, nie są częścią OKO ani ING.'),
       h('div', { class: 'acc-grid', id: 'physical-list' }, physical.map(card))) : null,
-    deposited.some((x) => x.value) ? section('Odłożone z przychodów',
-      h('ul', { class: 'plain-list', id: 'deposited-list' }, deposited.filter((x) => x.value).map((x) => h('li', {}, `${x.name}: `, h('strong', {}, formatMoney(x.value)))))) : null,
+    section('Konta rotacyjne',
+      h('div', { class: 'acc-grid', id: 'rotating-list' }, Object.entries(ROTATING_TARGETS).map(([id, t]) => targetCard(id, t, rotatingBalance(state, t.card, today))))),
+    section('Oszczędności (odłożone z przychodów)',
+      h('div', { class: 'acc-grid', id: 'savings-list' }, deposited.map((x) => targetCard(x.id, x, state.transactions.filter((t) => t.type === 'deposit' && t.accountId === x.id).reduce((s, t) => s + t.amount, 0))))),
     h('section', { class: 'card' },
       h('details', { class: 'details', id: 'month-details', open: true },
         h('summary', {}, `Ten miesiąc – ${monthLabel(month)}`),
@@ -4853,6 +4934,7 @@ const ui = {
   onlyMine: false,
   entries: { month: null, type: 'all', target: 'all', editingId: null },
   balances: { month: null, year: null, base: null },
+  accountId: null, // account opened in the "Konta" tab
   stats: { year: null },
   sheet: { year: null },
   setBalances: { date: null },
@@ -4928,6 +5010,7 @@ function go(tab) {
   tab = ALIASES[tab] || tab;
   if (!isRoute(tab)) tab = 'add';
   ui.tab = tab;
+  ui.accountId = null;
   if (location.hash !== `#${tab}`) history.replaceState(null, '', `#${tab}`);
   render();
   document.getElementById('main')?.focus({ preventScroll: true });

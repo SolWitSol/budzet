@@ -4,7 +4,9 @@ import { monthKey, monthLabel, formatDate } from '../core/dates.js';
 import { position, monthStats, accountStatus, accountFill } from '../core/calc.js';
 import { section, kpi, accountCard } from './common.js';
 import { transferDialog } from './itemDialogs.js';
-import { SPECIAL_TARGETS, isPhysical } from '../core/model.js';
+import { SPECIAL_TARGETS, ROTATING_TARGETS, isPhysical } from '../core/model.js';
+import { accountDetail } from './accountDetail.js';
+import { rotatingBalance } from '../core/calc.js';
 
 /** Breakdown of the current money position, shared by the dashboard and the balances view. */
 export function positionBreakdown(p) {
@@ -27,11 +29,12 @@ export function positionBreakdown(p) {
 
 /** "Konta": total, compact account list with bars, transfer and new account buttons. */
 export function renderAccountsOverview(ctx) {
-  const { state, today, go } = ctx;
+  const { state, today, go, ui, rerender } = ctx;
+  if (ui.accountId) return accountDetail(ctx, ui.accountId);
   const month = monthKey(today);
   const p = position(state, { month, uptoDate: today });
   const m = monthStats(state, month);
-  const shown = state.accounts.filter((a) => !a.deleted && (!a.archived || p.balances.get(a.id) !== 0));
+  const shown = state.accounts.filter((a) => !a.deleted);
   const virtual = shown.filter((a) => !isPhysical(a));
   const physical = shown.filter(isPhysical);
   const visible = shown;
@@ -39,7 +42,17 @@ export function renderAccountsOverview(ctx) {
   const used = (a) => a.opening !== 0 || state.transactions.some((t) => t.accountId === a.id || t.toAccountId === a.id);
   const alerts = visible.filter((a) => used(a) && accountStatus(p.balances.get(a.id), a.threshold) !== 'ok');
 
-  const card = (a) => accountCard(a, p.balances.get(a.id), used(a), accountFill(state, a, today));
+  // Every card opens the list of entries of that account.
+  const open = (el, id) => {
+    el.setAttribute('role', 'button');
+    el.setAttribute('tabindex', '0');
+    el.classList.add('is-openable');
+    el.addEventListener('click', () => { ui.accountId = id; rerender(); });
+    el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); ui.accountId = id; rerender(); } });
+    return el;
+  };
+  const card = (a) => open(accountCard(a, p.balances.get(a.id), used(a), accountFill(state, a, today)), a.id);
+  const targetCard = (id, t, amount) => open(accountCard({ id, name: t.name, color: t.color, threshold: 0, location: 'own' }, amount, true), id);
 
   return h('div', { class: 'stack' },
     h('section', { class: 'card card--hero' },
@@ -58,8 +71,10 @@ export function renderAccountsOverview(ctx) {
     physical.length ? section('Konta fizyczne (osobne)',
       h('p', { class: 'muted' }, 'Prawdziwe, osobne konta – liczą się do „Razem do dyspozycji” osobno, nie są częścią OKO ani ING.'),
       h('div', { class: 'acc-grid', id: 'physical-list' }, physical.map(card))) : null,
-    deposited.some((x) => x.value) ? section('Odłożone z przychodów',
-      h('ul', { class: 'plain-list', id: 'deposited-list' }, deposited.filter((x) => x.value).map((x) => h('li', {}, `${x.name}: `, h('strong', {}, formatMoney(x.value)))))) : null,
+    section('Konta rotacyjne',
+      h('div', { class: 'acc-grid', id: 'rotating-list' }, Object.entries(ROTATING_TARGETS).map(([id, t]) => targetCard(id, t, rotatingBalance(state, t.card, today))))),
+    section('Oszczędności (odłożone z przychodów)',
+      h('div', { class: 'acc-grid', id: 'savings-list' }, deposited.map((x) => targetCard(x.id, x, state.transactions.filter((t) => t.type === 'deposit' && t.accountId === x.id).reduce((s, t) => s + t.amount, 0))))),
     h('section', { class: 'card' },
       h('details', { class: 'details', id: 'month-details', open: true },
         h('summary', {}, `Ten miesiąc – ${monthLabel(month)}`),
