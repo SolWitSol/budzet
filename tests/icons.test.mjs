@@ -73,3 +73,10 @@ test('own icons: pairs for rotating and free-funds accounts, Adam ING gets only 
   const s = createDefaultState();
   for (const a of s.accounts) for (const k of keys(a)) assert.ok(isIconKey(k), `${a.name}: ${k}`);
 });
+
+test('SVG Repo exports (xml header, DOCTYPE, <style> classes, #000, big viewBox) become clean currentColor icons', () => {
+  const svg = cleanSvg('<?xml version="1.0"?>\n<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "x.dtd">\n<!-- Uploaded to: SVG Repo -->\n<svg fill="#000000" width="800px" height="800px" viewBox="0 0 122 122" xml:space="preserve"><style type="text/css">.st0{fill:#000000;}</style><g><polygon class="st0" points="0,0 1,1 2,0"/></g></svg>');
+  assert.doesNotMatch(svg, /#000|st0|DOCTYPE|xml|800px|style/);
+  assert.match(svg, /viewBox="0 0 122 122"/);
+  assert.match(svg, /fill="currentColor"/);
+});
