@@ -302,15 +302,17 @@ input:disabled, select:disabled { background: var(--c-surface-2); cursor: not-al
 
 /* ---------- account icons (single colour: follow the account colour through currentColor) ---------- */
 .acc-icon { display: inline-flex; align-items: center; justify-content: center; flex: none; align-self: center; }
-.acc-icon svg { width: 100%; height: 100%; display: block; }
-.acc-icon--md { width: 1.5rem; height: 1.5rem; }
-.acc-icon--sm { width: 1.1rem; height: 1.1rem; margin-right: 4px; vertical-align: middle; }
+.acc-icon svg { height: 100%; width: auto; aspect-ratio: 1; display: block; }
+.acc-icon--md { height: 1.5rem; }
+.acc-icon--sm { height: 1.1rem; margin-right: 4px; vertical-align: middle; gap: 2px; }
+.acc-icon--xl { height: clamp(2rem, 10vw, 4.2rem); gap: 2px; filter: drop-shadow(0 0 8px color-mix(in srgb, currentColor 35%, transparent)); }
+.acc-icon--xl.is-pair svg { height: 82%; }
 .iconpick { border: 0; padding: 0; margin: 0; grid-column: 1 / -1; min-width: 0; }
 .iconpick legend { font-size: var(--fs-sm); color: var(--c-muted); padding: 0 0 var(--sp-1); }
 .iconpick__list { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 .iconpick__opt { position: relative; cursor: pointer; }
 .iconpick__opt input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
-.iconpick__face { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 8px; border-radius: var(--radius-md); border: 1px solid var(--c-border); background: var(--c-surface); }
-.iconpick__face svg { width: 100%; height: 100%; }
+.iconpick__face { display: flex; align-items: center; justify-content: center; gap: 2px; min-width: 44px; height: 44px; padding: 8px; border-radius: var(--radius-md); border: 1px solid var(--c-border); background: var(--c-surface); }
+.iconpick__face svg { height: 100%; width: auto; aspect-ratio: 1; }
 .iconpick__opt input:checked + .iconpick__face { border-color: currentColor; box-shadow: 0 0 0 2px currentColor; }
 .iconpick__opt input:focus-visible + .iconpick__face { outline: 2px solid var(--c-primary); outline-offset: 2px; }

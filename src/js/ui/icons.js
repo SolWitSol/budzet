@@ -1,5 +1,5 @@
 import { h } from './dom.js';
-import { iconSvg, iconKeyFor } from './iconset.js';
+import { iconSvg, iconKeysFor } from './iconset.js';
 
 // Small line icons for the bottom menu (our own static markup, no user text inside).
 const PATHS = {
@@ -14,7 +14,8 @@ export function icon(name) {
   return h('span', { class: 'icon', 'aria-hidden': 'true', html: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${PATHS[name] || ''}</svg>` });
 }
 
-/** Account icon in the account's colour: it follows `color` automatically (the svg uses currentColor). */
+/** Account/category icon in its colour: follows `color` automatically (svg uses currentColor). Two keys = a pair side by side. */
 export function accountIcon(item, size = 'md') {
-  return h('span', { class: `acc-icon acc-icon--${size}`, style: `color:${item.color}`, 'aria-hidden': 'true', html: iconSvg(iconKeyFor(item)) });
+  const keys = iconKeysFor(item);
+  return h('span', { class: `acc-icon acc-icon--${size}${keys.length > 1 ? ' is-pair' : ''}`, style: `color:${item.color}`, 'aria-hidden': 'true', html: keys.map(iconSvg).join('') });
 }

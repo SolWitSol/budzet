@@ -1,4 +1,4 @@
-import { iconSvg, iconKeyFor, iconChoices, isIconKey } from '../ui/iconset.js';
+import { iconSvg, iconKeysFor, iconChoices, isIconKey } from '../ui/iconset.js';
 import { h } from '../ui/dom.js';
 import { accountIcon } from '../ui/icons.js';
 import { formatMoney } from '../core/money.js';
@@ -58,10 +58,10 @@ export function colorPicker({ name = 'color', value, id = 'color' }) {
  */
 export function iconPicker({ account, id = 'icon', name = 'icon' }) {
   const current = isIconKey(account.icon) ? account.icon : '';
-  const auto = iconKeyFor({ ...account, icon: null });
-  const option = (value, label, key) => h('label', { class: 'iconpick__opt', title: label },
+  const auto = iconKeysFor({ ...account, icon: null });
+  const option = (value, label, keys) => h('label', { class: 'iconpick__opt', title: label },
     h('input', { type: 'radio', name, value, checked: value === current }),
-    h('span', { class: 'iconpick__face', style: `color:${account.color}`, html: iconSvg(key) }),
+    h('span', { class: 'iconpick__face', style: `color:${account.color}`, html: [].concat(keys).map(iconSvg).join('') }),
     h('span', { class: 'sr-only' }, label));
   return h('fieldset', { class: 'iconpick field--wide', id },
     h('legend', {}, 'Ikona konta'),

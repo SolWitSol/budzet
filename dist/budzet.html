@@ -512,16 +512,18 @@ input:disabled, select:disabled { background: var(--c-surface-2); cursor: not-al
 
 /* ---------- account icons (single colour: follow the account colour through currentColor) ---------- */
 .acc-icon { display: inline-flex; align-items: center; justify-content: center; flex: none; align-self: center; }
-.acc-icon svg { width: 100%; height: 100%; display: block; }
-.acc-icon--md { width: 1.5rem; height: 1.5rem; }
-.acc-icon--sm { width: 1.1rem; height: 1.1rem; margin-right: 4px; vertical-align: middle; }
+.acc-icon svg { height: 100%; width: auto; aspect-ratio: 1; display: block; }
+.acc-icon--md { height: 1.5rem; }
+.acc-icon--sm { height: 1.1rem; margin-right: 4px; vertical-align: middle; gap: 2px; }
+.acc-icon--xl { height: clamp(2rem, 10vw, 4.2rem); gap: 2px; filter: drop-shadow(0 0 8px color-mix(in srgb, currentColor 35%, transparent)); }
+.acc-icon--xl.is-pair svg { height: 82%; }
 .iconpick { border: 0; padding: 0; margin: 0; grid-column: 1 / -1; min-width: 0; }
 .iconpick legend { font-size: var(--fs-sm); color: var(--c-muted); padding: 0 0 var(--sp-1); }
 .iconpick__list { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 .iconpick__opt { position: relative; cursor: pointer; }
 .iconpick__opt input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
-.iconpick__face { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 8px; border-radius: var(--radius-md); border: 1px solid var(--c-border); background: var(--c-surface); }
-.iconpick__face svg { width: 100%; height: 100%; }
+.iconpick__face { display: flex; align-items: center; justify-content: center; gap: 2px; min-width: 44px; height: 44px; padding: 8px; border-radius: var(--radius-md); border: 1px solid var(--c-border); background: var(--c-surface); }
+.iconpick__face svg { height: 100%; width: auto; aspect-ratio: 1; }
 .iconpick__opt input:checked + .iconpick__face { border-color: currentColor; box-shadow: 0 0 0 2px currentColor; }
 .iconpick__opt input:focus-visible + .iconpick__face { outline: 2px solid var(--c-primary); outline-offset: 2px; }
 
@@ -587,13 +589,14 @@ input:disabled, select:disabled { background: var(--c-surface-2); cursor: not-al
 
 .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-2); }
 @media (min-width: 560px) { .tiles { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); } }
-.tile { position: relative; display: flex; flex-direction: column; justify-content: space-between; gap: 2px; min-height: 68px; padding: 8px 6px 8px 9px; text-align: left; cursor: pointer; overflow: hidden; color: var(--c-text);
-  background: linear-gradient(135deg, color-mix(in srgb, var(--tc) 16%, var(--c-surface)), var(--c-surface) 70%);
-  border: 1px solid var(--c-border); border-left: 5px solid var(--tc); border-radius: var(--radius-md); transition: transform 90ms ease, box-shadow var(--transition); }
+.tile { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; aspect-ratio: 1 / 1; min-width: 0; padding: 6px 4px; text-align: center; cursor: pointer; overflow: hidden; color: var(--c-text);
+  background: linear-gradient(160deg, color-mix(in srgb, var(--tc) 18%, var(--c-surface)), var(--c-surface) 75%);
+  border: 1px solid color-mix(in srgb, var(--tc) 45%, var(--c-border)); border-radius: var(--radius-lg, 18px); transition: transform 90ms ease, box-shadow var(--transition); }
 .tile:hover { box-shadow: 0 0 0 1px var(--tc); }
 .tile:active { transform: scale(0.96); }
-.tile__name { font-size: 0.8125rem; font-weight: var(--fw-bold); line-height: 1.2; overflow-wrap: break-word; hyphens: auto; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.tile__sub { font-size: 0.8125rem; color: var(--c-muted); font-variant-numeric: tabular-nums; }
+.tile__name { font-size: 0.75rem; font-weight: var(--fw-medium); line-height: 1.15; max-width: 100%; overflow-wrap: break-word; hyphens: auto; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.tile__sub { font-size: 0.75rem; line-height: 1.15; color: var(--c-muted); font-variant-numeric: tabular-nums; max-width: 100%; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.tile .minibar { width: 80%; flex: none; }
 .tile--warn .tile__sub { color: var(--c-warn); font-weight: var(--fw-bold); }
 .tile--bad .tile__sub { color: var(--c-bad); font-weight: var(--fw-bold); }
 .tile--add { --tc: var(--c-border-strong); background: transparent; border-style: dashed; border-left-style: dashed; align-items: center; justify-content: center; color: var(--c-muted); text-align: center; }
@@ -755,9 +758,9 @@ input[type="email"], input[type="number"] { min-height: var(--tap); }
 .due__sum { margin-left: auto; font-size: 1.05rem; font-variant-numeric: tabular-nums; }
 .due__list { list-style: none; margin: 0; padding: 0 var(--sp-3) var(--sp-2); display: grid; gap: 2px; }
 .due__row { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--tap); font-size: var(--fs-sm); }
-.due__name { flex: 1; min-width: 0; }
-.due__input { width: 7.5rem; min-height: var(--tap); padding: 0 var(--sp-2); text-align: right; font: inherit; font-variant-numeric: tabular-nums; border: 1px solid var(--c-border-strong); border-radius: 8px; background: var(--c-bg); color: var(--c-text); }
-.due__input:focus-visible { outline: 2px solid var(--c-primary); outline-offset: 1px; }
+.due__name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.due .due__input { width: 7.5rem; flex: none; min-height: var(--tap); padding: 0 var(--sp-2); text-align: right; font: inherit; font-variant-numeric: tabular-nums; border: 1px solid var(--c-border-strong); border-radius: 8px; background: var(--c-bg); color: var(--c-text); }
+.due .due__input:focus-visible { outline: 2px solid var(--c-primary); outline-offset: 1px; }
 .due__amount { font-variant-numeric: tabular-nums; color: var(--c-muted); }
 .paidask__opt { min-width: 5.5rem; min-height: 48px; padding: 0 var(--sp-3); border-radius: 999px; border: 2px solid var(--c-border-strong); background: transparent; color: var(--c-text); font: inherit; font-weight: 700; cursor: pointer; }
 .paidask__opt--no[aria-pressed="true"] { background: color-mix(in srgb, #f59e0b 28%, transparent); border-color: #f59e0b; color: #fbbf24; }
@@ -813,6 +816,7 @@ input[type="email"], input[type="number"] { min-height: var(--tap); }
 .account-history__what { overflow-wrap: anywhere; }
 .account-history__amount.is-pos { color: var(--c-good, #4ade80); }
 .account-history__amount.is-neg { color: var(--c-bad, #f87171); }
+.tile__name, .tile__sub { flex: none; }
 
 </style>
 </head>
@@ -1709,7 +1713,72 @@ return { recurringTxId, makeRecurring, dueRecurring, applyRecurring, describeRec
 // ---- ui/icons-custom.js ----
 __modules['ui/icons-custom.js'] = (() => {
 // Generated by `node tools/import-icons.mjs` from the SVG files in src/icons/. Do not edit by hand.
-const CUSTOM_ICONS = {};
+const CUSTOM_ICONS = {
+  "ada": {
+    "label": "Ada",
+    "svg": "<svg viewBox=\"0 0 24 24\" fill=\"currentColor\" stroke=\"none\" aria-hidden=\"true\" focusable=\"false\"><path fill=\"currentColor\" d=\"M14.232 15.027c.629.15.955.879.648 1.448c-.09.167-.366.45-.471.548c-1.396 1.296-3.422 1.296-4.818 0c-.229-.213-.488-.473-.564-.791a1.01 1.01 0 0 1 .286-.959a1.01 1.01 0 0 1 1.211-.125c.2.124.255.244.431.406c.342.318.797.501 1.266.425c.312-.051.595-.212.824-.425c.37-.343.617-.662 1.187-.527m1.743-4.963l.418.216c.985.72.742 2.274-.418 2.656l-.475.077l-.475-.077l-.418-.216c-.985-.72-.742-2.274.418-2.656l.475-.077Zm-7 0l.418.216c.985.72.742 2.274-.418 2.656l-.475.077l-.475-.077l-.418-.216c-.985-.72-.742-2.274.418-2.656l.475-.077Zm3.805-8.035c1.747.135 3.445.737 4.888 1.731c5.51 3.795 5.807 11.855.587 16.043a10 10 0 0 1-3.237 1.734a10.02 10.02 0 0 1-8.686-1.296C.822 16.445.525 8.385 5.745 4.197a10 10 0 0 1 3.237-1.734a10.1 10.1 0 0 1 3.798-.434m2.189 2.541c.032.404.063.498-.005.915a3.03 3.03 0 0 1-2.016 2.365a3.03 3.03 0 0 1-2.598-.341c-.238-.157-.483-.353-.596-.625c-.291-.697.302-1.473 1.052-1.376c.322.042.495.266.77.395a1.01 1.01 0 0 0 1.31-.445a1 1 0 0 0 0-.916c-.305-.589-.935-.562-1.512-.517a8 8 0 0 0-4.377 1.733C2.235 9.58 3.356 17.155 9.024 19.428a8.06 8.06 0 0 0 4.215.476c6.049-.938 8.836-8.131 5.003-12.907c-.879-1.096-1.997-1.865-3.273-2.427\"/></svg>"
+  },
+  "jdg": {
+    "label": "JDG",
+    "svg": "<svg viewBox=\"0 0 24 24\" fill=\"currentColor\" stroke=\"none\" aria-hidden=\"true\" focusable=\"false\"><g fill=\"none\" stroke=\"currentColor\" stroke-linecap=\"square\" stroke-miterlimit=\"2\" stroke-width=\"1.5\"><path d=\"M2.75 7.25h18.5v13.5H2.75zm6 0v-3.5h6.5v3.5m-12.5 5.5h7.5m3.5 0h7.5\"/><path d=\"M10.25 11.25h3.5v3h-3.5z\"/></g></svg>"
+  },
+  "jedzenie-agd": {
+    "label": "Jedzenie AGD",
+    "svg": "<svg viewBox=\"0 0 24 24\" fill=\"currentColor\" stroke=\"none\" aria-hidden=\"true\" focusable=\"false\"><path fill=\"currentColor\" d=\"M20.614 7.2c-.002-.003-.072-.071-.087-.2a37 37 0 0 0-.568-4.08a.66.66 0 0 0-.575-.516l-1.96-.236s-.022-.003-.052 0a.413.413 0 0 0-.413.412v.68c.007.033-.035.015-.041.018A27.5 27.5 0 0 0 12.972.293A1.74 1.74 0 0 0 12.003 0c-.592-.002-.953.293-.97.293C4.278 4.47.56 11.243.417 11.615c-.18.38.032.83.44.934l1.946.374a.67.67 0 0 1 .486.57c.016.343.384 8.015.846 10.005c.007.061.174.499.648.499h.014a250 250 0 0 1 3.396-.063a.22.22 0 0 0 .218-.219c0-.18-.028-.06-.231-3.956a.41.41 0 0 0-.203-.323a2.1 2.1 0 0 1-1.02-1.695c-.227-5.894.011-8.233-.008-8.233c.012-.528.81-.512.783.046c-.11 1.809-.09 3.621-.07 5.432c.01.62.94.603.929-.017c-.035-1.904-.025-3.834.073-5.461c.006-.509.794-.53.782.046c-.106 1.799-.093 3.601-.07 5.402c.01.62.939.605.93-.015c.01.011-.085-2.834.072-5.434c.012-.528.783-.52.783.046c-.152 2.69-.08 5.386 0 8.077a2.1 2.1 0 0 1-.91 1.731a.4.4 0 0 0-.174.305s-.047.403.13 2.357c.054.572.116 1.142.177 1.713a.206.206 0 0 0 .206.18a469 469 0 0 1 4.056.009a.206.206 0 0 0 .206-.182c.256-2.342.316-3.658.316-3.658a.23.23 0 0 0-.207-.225l-1.341-.185a.47.47 0 0 1-.401-.535c.536-7.81 3.109-10.44 3.109-10.44a1 1 0 0 1 .125-.103a.413.413 0 0 1 .627.184a.8.8 0 0 1 .033.188c.222 2.454.113 6.63-.024 9.888c-.117 2.765-.258 4.936-.258 4.936a.16.16 0 0 0 .16.16q1.115.02 2.228.047a.67.67 0 0 0 .649-.498c.46-1.99.825-9.663.845-10.007a.665.665 0 0 1 .486-.568l1.946-.375a.67.67 0 0 0 .44-.934c-.035-.096-.917-1.852-2.97-4.418\"/></svg>"
+  },
+  "kredyty": {
+    "label": "Kredyty",
+    "svg": "<svg viewBox=\"0 0 24 24\" fill=\"currentColor\" stroke=\"none\" aria-hidden=\"true\" focusable=\"false\"><path fill=\"currentColor\" d=\"M2 20h20v2H2zm2-8h2v7H4zm5 0h2v7H9zm4 0h2v7h-2zm5 0h2v7h-2zM2 7l10-5l10 5v4H2zm2 1.236V9h16v-.764l-8-4zM12 8a1 1 0 1 1 0-2a1 1 0 0 1 0 2\"/></svg>"
+  },
+  "media": {
+    "label": "Media",
+    "svg": "<svg viewBox=\"0 0 24 24\" fill=\"currentColor\" stroke=\"none\" aria-hidden=\"true\" focusable=\"false\"><path fill=\"currentColor\" d=\"M5 20v-9.15L2.2 13L1 11.4L12 3l4 3.05V4h3v4.35l4 3.05l-1.2 1.6l-2.8-2.15V20h-6v-6h-2v6zm2-2h2v-6h6v6h2V9.325l-5-3.8l-5 3.8zm3-7.975h4q0-.8-.6-1.313T12 8.2t-1.4.513t-.6 1.312M9 18v-6h6v6v-6H9z\"/></svg>"
+  },
+  "poza-budzetem": {
+    "label": "Poza budżetem",
+    "svg": "<svg viewBox=\"0 0 24 24\" fill=\"currentColor\" stroke=\"none\" aria-hidden=\"true\" focusable=\"false\"><g fill=\"none\" stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"1.5\"><path d=\"M19.512 12.157q.028-.218.045-.437q.016-.218.021-.438q.006-.219-.001-.438q-.006-.22-.023-.438q-.017-.219-.046-.437q-.029-.217-.069-.433t-.091-.429t-.112-.424q-.062-.211-.135-.418t-.156-.41t-.177-.401q-.094-.199-.197-.392t-.218-.381q-.113-.188-.236-.369q-.123-.182-.256-.357q-.132-.175-.273-.343t-.291-.329t-.307-.313q-.158-.152-.324-.296q-.165-.144-.338-.28q-.172-.135-.352-.262q-.179-.126-.365-.243q-.185-.117-.377-.224q-.191-.107-.388-.205q-.196-.097-.398-.184q-.201-.087-.407-.163t-.415-.142t-.422-.121t-.427-.098t-.432-.077q-.217-.032-.436-.054q-.218-.021-.437-.031q-.221-.01-.442-.009t-.441.014t-.44.037t-.438.06t-.434.082q-.216.047-.429.105t-.423.127t-.416.149t-.407.17t-.398.191t-.388.212t-.376.231q-.185.121-.364.251q-.178.13-.35.269t-.335.287t-.321.304q-.156.157-.304.321t-.287.335t-.269.35t-.251.364t-.231.376t-.212.388q-.1.196-.191.398q-.09.201-.17.407t-.149.416t-.127.423t-.105.429t-.082.434t-.06.438t-.037.44t-.014.441q-.001.221.009.442q.01.22.032.44t.054.438q.033.219.077.435q.045.217.1.43q.056.214.122.425q.067.21.144.417t.165.41q.088.202.187.4q.098.198.207.39q.108.193.227.379q.118.187.246.367t.265.353t.283.339t.3.324t.317.308t.332.291t.347.273q.177.132.36.255q.184.123.374.236q.189.113.385.216q.195.103.396.196q.2.093.405.175q.205.083.414.154q.209.072.422.132q.212.061.427.11q.216.05.433.088q.218.038.437.065t.439.042t.442.019t.441-.003q.221-.008.441-.027t.439-.049q-.033-.137-.06-.276q-.027-.138-.048-.278q-.02-.139-.034-.28q-.014-.14-.021-.281t-.008-.282t.006-.282t.019-.281t.032-.28t.045-.279t.058-.276t.071-.273t.084-.269t.096-.265t.109-.26t.121-.255t.132-.249t.144-.243q.075-.119.156-.235q.08-.116.166-.228t.177-.219t.187-.212q.096-.103.197-.202q.1-.098.206-.192t.214-.183q.11-.089.224-.173q.113-.083.231-.162q.117-.078.238-.15q.121-.073.245-.14t.252-.127q.127-.061.257-.116t.262-.104t.267-.091\"/><path d=\"M12.75 8.75C12.5 8 11.9 7.5 11 7.5c-1.05 0-1.75.6-1.75 1.5c0 1.6 3.5.9 3.5 3c0 .9-.75 1.5-1.75 1.5c-.9 0-1.55-.4-1.75-1M11 6.25V7.5m0 6v1.25m7-.25v7m-3-3l3 3l3-3\"/></g></svg>"
+  },
+  "randki": {
+    "label": "Randki",
+    "svg": "<svg viewBox=\"0 0 24 24\" fill=\"currentColor\" stroke=\"none\" aria-hidden=\"true\" focusable=\"false\"><path fill=\"currentColor\" d=\"M14.123 19.968c-.232.159-.445.309-.724.383c-.736.196-1.582-.105-2.285-.31a27 27 0 0 1-2.098-.679c-3.07-1.142-6.228-3.049-6.928-6.503c-.548-2.703.578-5.818 3.168-7.046a4.95 4.95 0 0 1 2.665-.447c.556.062 1.063.225 1.578.431c.368-.46.745-.875 1.23-1.218c2.888-2.042 6.634-.405 8.21 2.462c.426.775.715 1.636.82 2.515l.046.769c2.427 1.255 2.883 4.54 1.338 6.663c-.743 1.02-1.826 1.75-2.936 2.317c-.611.313-2.464 1.212-3.263 1.071c-.311-.054-.571-.232-.821-.408m1.178-1.617c1.47-.461 3.671-1.46 4.438-2.885c.552-1.026.365-2.501-.609-3.216a1.57 1.57 0 0 0-.793-.308a1.65 1.65 0 0 0-.909.206l-.406.251l-.406.144l-.577-.107l-.321-.27l-.296-.374c-.367-.405-.877-.62-1.423-.531c-1.442.237-2.165 1.937-1.8 3.238c.407 1.446 1.928 2.954 3.102 3.852m-3.021-.064c-1.478-1.52-2.614-3.567-2.03-5.736c.763-2.837 4.14-4.535 6.476-2.28a3.8 3.8 0 0 1 1.054-.302c-.117-1.966-1.649-3.912-3.632-4.247a3.1 3.1 0 0 0-1.656.162c-.588.235-1.074.663-1.44 1.174l-.336.526l-.33.327l-.596.16l-.451-.119l-.537-.279l-.381-.153c-.652-.221-1.358-.247-2.011-.019a3.3 3.3 0 0 0-1.352.919c-1.309 1.448-1.444 3.753-.497 5.425c.631 1.114 1.685 1.93 2.779 2.555c1.532.876 3.238 1.446 4.94 1.887\"/></svg>"
+  },
+  "subskrypcje": {
+    "label": "Subskrypcje",
+    "svg": "<svg viewBox=\"0 0 24 24\" fill=\"currentColor\" stroke=\"none\" aria-hidden=\"true\" focusable=\"false\"><path fill=\"currentColor\" d=\"m17.5 16.82l2.44 1.41l-.75 1.3L16 17.69V14h1.5zM24 17c0 3.87-3.13 7-7 7s-7-3.13-7-7c0-.34.03-.67.08-1H2V4h18v6.68c2.36 1.13 4 3.53 4 6.32m-13.32-3c.18-.36.37-.7.6-1.03c-.09.03-.18.03-.28.03c-1.66 0-3-1.34-3-3s1.34-3 3-3s3 1.34 3 3c0 .25-.04.5-.1.73c.94-.46 1.99-.73 3.1-.73c.34 0 .67.03 1 .08V8a2 2 0 0 1-2-2H6c0 1.11-.89 2-2 2v4a2 2 0 0 1 2 2zM22 17c0-2.76-2.24-5-5-5s-5 2.24-5 5s2.24 5 5 5s5-2.24 5-5\"/></svg>"
+  },
+  "zdrowie": {
+    "label": "Zdrowie",
+    "svg": "<svg viewBox=\"0 0 24 24\" fill=\"currentColor\" stroke=\"none\" aria-hidden=\"true\" focusable=\"false\"><path fill=\"none\" stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"2\" d=\"M16 3a1 1 0 0 0-1-1H9a1 1 0 0 0-1 1v5H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h5v5a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1v-5h5a1 1 0 0 0 1-1V9a1 1 0 0 0-1-1h-5z\"/></svg>"
+  },
+  "adam-ing": {
+    "label": "adam ing",
+    "svg": "<svg viewBox=\"0 0 48 48\" fill=\"currentColor\" stroke=\"none\" aria-hidden=\"true\" focusable=\"false\"><path fill=\"none\" stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M7.94 12.85a9.8 9.8 0 0 0 .38 3.79L6 18.35m.3 3.47a16.2 16.2 0 0 1 3.15-1.32M5 27.07a25 25 0 0 1 3.85-2.56m-2.93 5.75a10.3 10.3 0 0 0 .34 3.79M6.61 37a9.3 9.3 0 0 1 1.52-1.24m14.4-4.95a12.1 12.1 0 0 0-4.9 1.79l.79 1.64l1.33-.82S19.53 36 20.7 36s1.1-1.36 1.1-1.36s.83 1.29 1.68 1.29s.79-1.83.79-1.83l1.67 1.33a11.6 11.6 0 0 0 .82-3.19s-1.13-1.43-4.23-1.43m-.32-16.63a9.1 9.1 0 0 0-3.85-.88S15.65 8.43 12 11.15c-3.19 2.4.07 6 1.24 6.44a10.1 10.1 0 0 0 .19 4.58l-1.14-.06a4 4 0 0 0 .82 2.12c.66.56 2.15 1.64 2.08 2.52a4.92 4.92 0 0 0 .67 3.19c.72 1.08 1.73 2.66 1.73 2.66m4.94-1.79v-2.67\"/><path fill=\"none\" stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M9.49 29.15a22.1 22.1 0 0 1 10.17-1.67m-9.48 5.3c1.42-1.35 6-3.94 9.48-5.3m-1.3-14.18c-1.33.72-4.74 2.52-5.08 4.29m6.03-.45a6.5 6.5 0 0 1 1.54-1.8m-3.72 10.24a4.7 4.7 0 0 1 .61-1.07c.24-.19 1.43-1 1.43-1l.14-4.43c-.66-.67-3.34-.5-4-.31c0 0 1.63 2 2.15 2.06s1.84 0 1.84 0m3.23 4.44a9.3 9.3 0 0 0-2.58.52\"/><path fill=\"none\" stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M21 25.49c-.14 1.58.88 2.65 1.54 2.65m-.33-13.96a9.2 9.2 0 0 1 3.86-.88s2.71-4.87 6.32-2.15c3.19 2.4-.07 6-1.24 6.44a10.1 10.1 0 0 1-.15 4.58l1.14-.06a4 4 0 0 1-.82 2.12c-.66.56-2.15 1.64-2.09 2.52a4.85 4.85 0 0 1-.66 3.19a26 26 0 0 1-1.77 2.28\"/><path fill=\"none\" stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M34.94 29.15a22.1 22.1 0 0 0-10.17-1.67m9.48 5.3c-1.42-1.35-6-3.94-9.48-5.3m1.3-14.18c1.32.72 4.74 2.52 5.08 4.29m-6.03-.45a6.5 6.5 0 0 0-1.54-1.8m3.72 10.24a4.4 4.4 0 0 0-.62-1.07c-.23-.19-1.42-1-1.42-1l-.14-4.43c.66-.67 3.34-.5 4.05-.31c0 0-1.63 2-2.15 2.06s-1.84 0-1.84 0m-3.28 4.44a9.3 9.3 0 0 1 2.58.52\"/><path fill=\"none\" stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M23.44 25.49c.14 1.58-.88 2.65-1.54 2.65M8.66 10.58l.92-1.42l3.63-2.37l1.55-.35l3.7 2.66l.85-1.72l3.19.2l.28 2.24l2.25-.91l3.78-2.57l3.55 1.97m-6.44-2.75l-.52 3.08m9.21.66s.85 2.94 1 3.55a6.6 6.6 0 0 1 .24 1.24m.66 2.46a28.6 28.6 0 0 1 3.08 2.94c.71.8.71 1 .71 1m-3.41.97a34 34 0 0 1 3.92 1.63c.25.28 1.19 1.75 1.19 1.75m0 2.64c.19 1.39 1 4.75 1 5.91m-5.12-5.71A14 14 0 0 0 39.21 31M34 22.9c.19.66.95 2.38 1 2.59m3.02 8.09l.88 1.57l.9.4m-5.35.24a12.3 12.3 0 0 0 2.7 1.84m-5.55-.92a8.6 8.6 0 0 0 1 2m-3.6-.98a8.4 8.4 0 0 0 .51 3.27m-3.85-2a12.5 12.5 0 0 0 .34 2.54m-3.32-2.01c.25.57.18 2.68-.15 2.91M19 39.72a7.8 7.8 0 0 0 .66 2.39m-4.4-4.93c.31.48.92 1.45.71 2.18M12 35.55a6.6 6.6 0 0 0 .1 2.72m-4.89 2.64c.54-.45 2-1.38 2-1.38\"/></svg>"
+  },
+  "adam": {
+    "label": "adam",
+    "svg": "<svg viewBox=\"0 0 24 24\" fill=\"currentColor\" stroke=\"none\" aria-hidden=\"true\" focusable=\"false\"><path fill=\"currentColor\" d=\"M11.98 13.594c-.388.465-.776.887-1.271 1.244c-2.836 2.05-6.715 1.321-8.625-1.6a7.6 7.6 0 0 1-.86-1.826c-.042-.13-.223-.669-.224-.938c-.001-.302.14-.595.376-.783c.547-.437.986-.109 1.541.08l.475.129c.456.093.924.096 1.383.023c.769-.124 1.488-.461 2.145-.868c.539-.334 1.008-.763 1.541-1.102c1.23-.781 2.438-.692 3.519.258c1.082-.95 2.29-1.039 3.52-.258c.533.339 1.002.768 1.541 1.102c.657.407 1.376.744 2.145.868c.459.073.927.07 1.383-.023c.732-.15 1.552-.837 2.177-.048c.139.176.216.398.215.622c-.001.269-.181.808-.223.938a7.6 7.6 0 0 1-.861 1.826c-1.91 2.921-5.789 3.65-8.625 1.6c-.495-.357-.882-.779-1.272-1.244\"/></svg>"
+  },
+  "auto": {
+    "label": "auto",
+    "svg": "<svg viewBox=\"0 0 24 24\" fill=\"currentColor\" stroke=\"none\" aria-hidden=\"true\" focusable=\"false\"><path fill=\"currentColor\" d=\"M18.9 6c-.2-.6-.8-1-1.4-1h-11c-.7 0-1.2.4-1.4 1L3 12v8c0 .5.5 1 1 1h1c.6 0 1-.5 1-1v-1h12v1c0 .5.5 1 1 1h1c.5 0 1-.5 1-1v-8zM6.8 7h10.3l1.1 3H5.8zM19 17H5v-5h14zM7.5 13c.8 0 1.5.7 1.5 1.5S8.3 16 7.5 16S6 15.3 6 14.5S6.7 13 7.5 13m9 0c.8 0 1.5.7 1.5 1.5s-.7 1.5-1.5 1.5s-1.5-.7-1.5-1.5s.7-1.5 1.5-1.5\"/></svg>"
+  },
+  "oszczednosci-adam-oko": {
+    "label": "oszczędności adam oko",
+    "svg": "<svg viewBox=\"0 0 24 24\" fill=\"currentColor\" stroke=\"none\" aria-hidden=\"true\" focusable=\"false\"><g fill=\"none\" stroke=\"currentColor\" stroke-linejoin=\"round\" stroke-miterlimit=\"10\"><path stroke-linecap=\"round\" d=\"m5.5 11l-.5-.5L7 7L4.5 8L2 7l2 3.5l-3.5 5v3l2.5 2h.5m-1-10H6m11.5.5l.5-.5L16 7l2.5 1L21 7l-2 3.5l3.5 5v3l-2.5 2h-.5m1-10H17m-4.5 4h-2l-.5 1l.5 1h2l.5 1l-.5 1h-2m1-4v-1m0 6v-1\"/><path d=\"m11.5 4l2 1.5L16 4l-2.5 5.5l4 5v5l-4 2h-4l-4-2v-5l4-5L7 4l2.5 1.5z\"/><path stroke-linecap=\"round\" d=\"M15.5 9.5h-8\"/></g></svg>"
+  },
+  "rotacyjne": {
+    "label": "rotacyjne",
+    "svg": "<svg viewBox=\"0 0 24 24\" fill=\"currentColor\" stroke=\"none\" aria-hidden=\"true\" focusable=\"false\"><g fill=\"none\"><path stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"1.5\" d=\"M18.23 9.24V7.72c0-1.38 0-2.08-.33-2.57a2 2 0 0 0-.57-.58c-.5-.33-1.2-.33-2.58-.33M5.68 14.7v1.56c0 1.34 0 2 .3 2.5a2 2 0 0 0 .63.62c.5.31 1.16.31 2.5.31\"/><path stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"1.5\" d=\"M20.85 7.96c-1.07 1.07-1.61 1.6-2.26 1.7a2 2 0 0 1-.6 0c-.65-.1-1.19-.63-2.26-1.7M3.06 15.98c1.07-1.08 1.6-1.62 2.26-1.71a2 2 0 0 1 .6 0c.65.1 1.19.63 2.26 1.7\"/><path fill=\"currentColor\" d=\"M2.71 7.2c0-1.75 1.93-.8 4.31-.8s4.3-.9 4.3.8c0 1.22-1.92 2.22-4.3 2.22s-4.3-1-4.3-2.23m9.98 11.38c0-1.74 1.92-.79 4.3-.79s4.3-.9 4.3.8c0 1.22-1.92 2.22-4.3 2.22s-4.3-1-4.3-2.23\" opacity=\".2\"/><ellipse cx=\"7.02\" cy=\"4.85\" stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"1.5\" rx=\"4.31\" ry=\"1.97\"/><ellipse cx=\"17\" cy=\"16.23\" stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"1.5\" rx=\"4.31\" ry=\"1.97\"/><path stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"1.5\" d=\"M11.33 7.5c0 1.24-1.93 2.24-4.31 2.24s-4.3-1-4.3-2.24M21.3 18.89c0 1.23-1.92 2.23-4.3 2.23s-4.3-1-4.3-2.23M11.33 4.96V7.5m9.97 8.84v2.55M2.71 4.96v2.6m9.99 8.78v2.6\"/></g></svg>"
+  },
+  "wolne-srodki": {
+    "label": "wolne środki",
+    "svg": "<svg viewBox=\"0 0 24 24\" fill=\"currentColor\" stroke=\"none\" aria-hidden=\"true\" focusable=\"false\"><g fill=\"none\" stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"2\"><path d=\"M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1\"/><path d=\"M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4\"/></g></svg>"
+  },
+  "zelazna-rezerwa": {
+    "label": "żelazna rezerwa",
+    "svg": "<svg viewBox=\"0 0 24 24\" fill=\"currentColor\" stroke=\"none\" aria-hidden=\"true\" focusable=\"false\"><path fill=\"currentColor\" d=\"M4 4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2v1h2v-1h11v1h2v-1a2 2 0 0 0 2-2v-1h1v-2h-1V9h1V7h-1V6a2 2 0 0 0-2-2zm0 2h15v11H4zm9.5 1.5a4 4 0 0 0-4 4a4 4 0 0 0 4 4a4 4 0 0 0 4-4a4 4 0 0 0-4-4M5 9v5h2V9zm8.5.5a2 2 0 0 1 2 2a2 2 0 0 1-2 2a2 2 0 0 1-2-2a2 2 0 0 1 2-2\"/></svg>"
+  }
+};
 
 return { CUSTOM_ICONS };
 })();
@@ -1751,10 +1820,18 @@ const BUILT_IN = {
   bolt: ['Prąd', '<path d="M13 3L5 14h6l-1 7 8-11h-6z"/>'],
 };
 
+// Preferred own icons per account/category id; two keys = two icons shown side by side (what + who).
+const OWN_BY_ID = {
+  acc_food: ['jedzenie-agd'], acc_free_adam: ['wolne-srodki', 'adam'], acc_free_ada: ['wolne-srodki', 'ada'],
+  '@rot_adam': ['rotacyjne', 'adam'], '@rot_ada': ['rotacyjne', 'ada'],
+  '@savings': ['oszczednosci-adam-oko'], '@ing': ['adam-ing'], '@zr': ['zelazna-rezerwa'],
+  cat_loans: ['kredyty'], cat_media: ['media'], cat_outside: ['poza-budzetem'],
+};
+// Fallbacks (built-in icons) when no own icon exists.
 const DEFAULT_BY_ID = {
   acc_food: 'food', acc_health: 'health', acc_dates: 'heart', acc_car: 'car', acc_jdg: 'briefcase', acc_subs: 'repeat',
   acc_free_adam: 'wallet', acc_free_ada: 'wallet', '@rot_adam': 'card', '@rot_ada': 'card',
-  '@savings': 'piggy', '@ing': 'bank', '@zr': 'shield',
+  '@savings': 'piggy', '@ing': 'bank', '@zr': 'shield', cat_loans: 'bank', cat_media: 'home', cat_outside: 'coins',
 };
 
 const KEY_RE = /^[a-z0-9_-]{1,40}$/;
@@ -1768,24 +1845,30 @@ const ALL = new Map([
 const isIconKey = (key) => typeof key === 'string' && ALL.has(key);
 const iconChoices = () => [...ALL].map(([key, v]) => [key, v.label]);
 
-/** Which icon an account (or special target) shows: its own choice, an own icon named like the account, a default, else a wallet. */
-function iconKeyFor(item) {
-  if (item && isIconKey(item.icon)) return item.icon;
+/**
+ * Icons an account, category or person tile shows (1–2 keys): its own choice, then the own icons made for its id,
+ * then an own icon named like it (Auto.svg -> "Auto"), then a built-in default, else a wallet.
+ */
+function iconKeysFor(item) {
+  if (item && isIconKey(item.icon)) return [item.icon];
+  const own = OWN_BY_ID[item?.id];
+  if (own?.every((k) => ALL.has(k))) return own;
   const byName = slug(item?.name);
-  if (byName && ALL.has(byName) && !(byName in BUILT_IN)) return byName;
-  return DEFAULT_BY_ID[item?.id] || 'wallet';
+  if (byName && ALL.has(byName) && !(byName in BUILT_IN)) return [byName];
+  return [DEFAULT_BY_ID[item?.id] || 'wallet'];
 }
+const iconKeyFor = (item) => iconKeysFor(item)[0];
 
 /** Trusted markup (our own constants or output of the import tool) – never built from user text. */
 const iconSvg = (key) => (ALL.get(key) || ALL.get('wallet')).svg;
 
-return { slug, isIconKey, iconChoices, iconKeyFor, iconSvg };
+return { slug, isIconKey, iconChoices, iconKeysFor, iconKeyFor, iconSvg };
 })();
 
 // ---- ui/icons.js ----
 __modules['ui/icons.js'] = (() => {
 const { h } = __modules['ui/dom.js'];
-const { iconSvg, iconKeyFor } = __modules['ui/iconset.js'];
+const { iconSvg, iconKeysFor } = __modules['ui/iconset.js'];
 // Small line icons for the bottom menu (our own static markup, no user text inside).
 const PATHS = {
   add: '<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',
@@ -1799,9 +1882,10 @@ function icon(name) {
   return h('span', { class: 'icon', 'aria-hidden': 'true', html: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${PATHS[name] || ''}</svg>` });
 }
 
-/** Account icon in the account's colour: it follows `color` automatically (the svg uses currentColor). */
+/** Account/category icon in its colour: follows `color` automatically (svg uses currentColor). Two keys = a pair side by side. */
 function accountIcon(item, size = 'md') {
-  return h('span', { class: `acc-icon acc-icon--${size}`, style: `color:${item.color}`, 'aria-hidden': 'true', html: iconSvg(iconKeyFor(item)) });
+  const keys = iconKeysFor(item);
+  return h('span', { class: `acc-icon acc-icon--${size}${keys.length > 1 ? ' is-pair' : ''}`, style: `color:${item.color}`, 'aria-hidden': 'true', html: keys.map(iconSvg).join('') });
 }
 
 return { icon, accountIcon };
@@ -2566,7 +2650,7 @@ return { accountBalances, balanceSettingOn, accountStatus, monthStats, resolveSn
 
 // ---- views/common.js ----
 __modules['views/common.js'] = (() => {
-const { iconSvg, iconKeyFor, iconChoices, isIconKey } = __modules['ui/iconset.js'];
+const { iconSvg, iconKeysFor, iconChoices, isIconKey } = __modules['ui/iconset.js'];
 const { h } = __modules['ui/dom.js'];
 const { accountIcon } = __modules['ui/icons.js'];
 const { formatMoney } = __modules['core/money.js'];
@@ -2625,10 +2709,10 @@ function colorPicker({ name = 'color', value, id = 'color' }) {
  */
 function iconPicker({ account, id = 'icon', name = 'icon' }) {
   const current = isIconKey(account.icon) ? account.icon : '';
-  const auto = iconKeyFor({ ...account, icon: null });
-  const option = (value, label, key) => h('label', { class: 'iconpick__opt', title: label },
+  const auto = iconKeysFor({ ...account, icon: null });
+  const option = (value, label, keys) => h('label', { class: 'iconpick__opt', title: label },
     h('input', { type: 'radio', name, value, checked: value === current }),
-    h('span', { class: 'iconpick__face', style: `color:${account.color}`, html: iconSvg(key) }),
+    h('span', { class: 'iconpick__face', style: `color:${account.color}`, html: [].concat(keys).map(iconSvg).join('') }),
     h('span', { class: 'sr-only' }, label));
   return h('fieldset', { class: 'iconpick field--wide', id },
     h('legend', {}, 'Ikona konta'),
@@ -4210,6 +4294,7 @@ const { supportsFileAccess } = __modules['storage.js'];
 const { getPref, setPref } = __modules['prefs.js'];
 const { cloud, cloudActions, cloudEnabled } = __modules['cloud/cloud.js'];
 const { virtualAccounts, physicalAccounts, activeCategories, miniBar, paidDot } = __modules['views/common.js'];
+const { accountIcon } = __modules['ui/icons.js'];
 const { openEntrySheet } = __modules['views/entrySheet.js'];
 const { editEntryDialog } = __modules['views/itemDialogs.js'];
 const { describeTarget } = __modules['views/entries.js'];
@@ -4218,9 +4303,10 @@ const { describeTarget } = __modules['views/entries.js'];
 const TYPES = [['spend', 'Wydatek'], ['deposit', 'Wpłata'], ['income', 'Przychód']];
 const PERSON_COLOR = { Adam: '#38bdf8', Ada: '#f472b6' };
 
-function tile({ kind, target, name, color, sub, subTone = '', bar = null, id, paid = null, onPick = null }) {
+function tile({ kind, target, name, color, sub, subTone = '', bar = null, id, paid = null, onPick = null, item = null }) {
   return h('button', { type: 'button', class: `tile${subTone ? ` tile--${subTone}` : ''}`, id, 'data-kind': kind, 'data-target': target, style: `--tc:${color}`, onclick: onPick || (() => openEntrySheet({ kind, target })) },
     paid === null ? null : h('span', { class: 'tile__paid', title: paid ? 'Zapłacone' : 'Niezapłacone' }, paidDot(paid)),
+    accountIcon(item || { id: target, name, color }, 'xl'),
     h('span', { class: 'tile__name' }, name),
     h('span', { class: 'tile__sub' }, sub),
     bar);
@@ -4229,14 +4315,14 @@ function tile({ kind, target, name, color, sub, subTone = '', bar = null, id, pa
 function specialTiles(state, month) {
   const dep = monthStats(state, month).depositsByAccount;
   return Object.entries(SPECIAL_TARGETS).map(([id, t]) => tile({
-    kind: 'deposit', target: id, name: t.name, color: t.color, id: `tile-deposit-${id.slice(1)}`, sub: `w tym mies.: ${formatShort(dep.get(id) || 0)}`,
+    kind: 'deposit', target: id, name: t.name, color: t.color, item: { id, name: t.name, color: t.color }, id: `tile-deposit-${id.slice(1)}`, sub: `w tym mies.: ${formatShort(dep.get(id) || 0)}`,
   }));
 }
 
 function rotatingTiles(state, today, month) {
   const dep = monthStats(state, month).depositsByAccount;
   return Object.entries(ROTATING_TARGETS).map(([id, t]) => tile({
-    kind: 'deposit', target: id, name: t.name, color: t.color, id: `tile-deposit-${id.slice(1)}`,
+    kind: 'deposit', target: id, name: t.name, color: t.color, item: { id, name: t.name, color: t.color }, id: `tile-deposit-${id.slice(1)}`,
     sub: `${formatShort(rotatingBalance(state, t.card, today))} · wpłacono ${formatShort(dep.get(id) || 0)}`,
   }));
 }
@@ -4250,7 +4336,7 @@ function accountTiles(state, today, kind, list) {
     const status = untouched ? 'ok' : accountStatus(bal, a.threshold);
     const fill = accountFill(state, a, today);
     return tile({
-      kind, target: a.id, name: a.name, color: a.color, id: `tile-${kind}-${a.id}`,
+      kind, target: a.id, name: a.name, color: a.color, item: a, id: `tile-${kind}-${a.id}`,
       sub: formatShort(bal), subTone: status === 'negative' ? 'bad' : status === 'low' ? 'warn' : '',
       bar: miniBar(fill.fraction, a.color, status === 'negative' ? 'bad' : status === 'low' ? 'warn' : 'ok'),
     });
@@ -4264,7 +4350,7 @@ function categoryTiles(state, month) {
     const ps = c.track === false ? null : paidSummary(state, month, c.id);
     const l = limitStatus(s, c.limit);
     return tile({
-      kind: 'expense', target: c.id, name: c.name, color: c.color, id: `tile-expense-${c.id}`, paid: ps && ps.total ? ps.unpaid === 0 : null,
+      kind: 'expense', target: c.id, name: c.name, color: c.color, item: c, id: `tile-expense-${c.id}`, paid: ps && ps.total ? ps.unpaid === 0 : null,
       sub: c.limit ? `zostało ${formatShort(l.left)}` : s ? formatShort(s) : '–',
       subTone: l.level === 'over' ? 'bad' : l.level === 'warn' ? 'warn' : '',
       bar: c.limit ? miniBar(l.fraction, c.color, l.level === 'over' ? 'bad' : l.level === 'warn' ? 'warn' : 'ok') : null,
@@ -4400,7 +4486,7 @@ function renderStart(ctx) {
     if (outside) {
       groups.push(h('section', { class: 'tiles-group', 'aria-label': 'Poza budżetem' },
         h('h2', { class: 'section-title' }, 'Dodatkowo'),
-        h('div', { class: 'tiles' }, tile({ kind: 'expense', target: outside.id, name: outside.name, color: outside.color, id: 'tile-expense-outside', sub: (monthStats(state, month).byCategory.get(outside.id) || 0) ? formatShort(monthStats(state, month).byCategory.get(outside.id)) : 'opis wymagany' }))));
+        h('div', { class: 'tiles' }, tile({ kind: 'expense', target: outside.id, name: outside.name, color: outside.color, item: outside, id: 'tile-expense-outside', sub: (monthStats(state, month).byCategory.get(outside.id) || 0) ? formatShort(monthStats(state, month).byCategory.get(outside.id)) : 'opis wymagany' }))));
     }
   } else if (type === 'deposit') {
     groups.push(h('section', { class: 'tiles-group', 'aria-label': 'Wpłata na konto' },
@@ -4421,7 +4507,7 @@ function renderStart(ctx) {
   } else {
     groups.push(h('section', { class: 'tiles-group', 'aria-label': 'Przychód' },
       h('h2', { class: 'section-title' }, 'Czyj przychód?'),
-      h('div', { class: 'tiles' }, PEOPLE.map((person) => tile({ kind: 'income', target: person, name: person, color: PERSON_COLOR[person], sub: `w tym mies.: ${formatShort(m.incomeByPerson[person] || 0)}`, id: `tile-income-${person}` })))));
+      h('div', { class: 'tiles' }, PEOPLE.map((person) => tile({ kind: 'income', target: person, name: person, color: PERSON_COLOR[person], item: { id: `person_${person}`, name: person, color: PERSON_COLOR[person] }, sub: `w tym mies.: ${formatShort(m.incomeByPerson[person] || 0)}`, id: `tile-income-${person}` })))));
   }
 
   return h('div', { class: 'start' },

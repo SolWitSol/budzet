@@ -58,3 +58,18 @@ test('import takes the file name as the icon name and an account with that name 
   assert.equal(icons.zolw.label, 'Żółw');
   assert.equal(problems.length, 1);
 });
+
+test('own icons: pairs for rotating and free-funds accounts, Adam ING gets only its own icon, names match files', async () => {
+  const { iconKeysFor: keys } = await import('../src/js/ui/iconset.js');
+  assert.deepEqual(keys({ id: '@rot_adam', name: 'Rotacyjne Adam' }), ['rotacyjne', 'adam']);
+  assert.deepEqual(keys({ id: 'acc_free_ada', name: 'Wolne środki Ada' }), ['wolne-srodki', 'ada']);
+  assert.deepEqual(keys({ id: '@ing', name: 'Adam ING' }), ['adam-ing']);
+  assert.deepEqual(keys({ id: '@savings', name: 'Oszczędności (OKO Adam)' }), ['oszczednosci-adam-oko']);
+  assert.deepEqual(keys({ id: 'acc_food', name: 'Jedzenie' }), ['jedzenie-agd']);
+  assert.deepEqual(keys({ id: 'cat_outside', name: 'Poza budżetem' }), ['poza-budzetem']);
+  assert.deepEqual(keys({ id: 'x1', name: 'Zdrowie' }), ['zdrowie']);
+  assert.deepEqual(keys({ id: 'person_Ada', name: 'Ada' }), ['ada']);
+  assert.deepEqual(keys({ id: 'acc_car', name: 'Auto', icon: 'heart' }), ['heart']);
+  const s = createDefaultState();
+  for (const a of s.accounts) for (const k of keys(a)) assert.ok(isIconKey(k), `${a.name}: ${k}`);
+});

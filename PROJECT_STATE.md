@@ -104,3 +104,5 @@
 - Zakładka „Arkusz” jest tylko do odczytu (bez pól `input`); liczby są sumami z wpisów (`core/grid.js`: `cellValue`), „—” = brak wpisów.
 - Ikony kont: pole opcjonalne `icon` na koncie (schemat v5). `ui/iconset.js` – ikony wbudowane (currentColor, kolor ustawia konto), `ui/icons-custom.js` – generowane z `src/icons/*.svg` przez `tools/import-icons.mjs` (nazwa pliku = nazwa konta ⇒ ikona automatyczna). Wybór ikony: edycja konta (`iconPicker` w `views/common.js`). Instrukcja dla użytkownika: ICONY.md.
 - Naprawiono osierocony `@media (pointer: coarse) {` w components.css, który zawężał późniejsze style do urządzeń dotykowych.
+- Własne ikony użytkownika (16 SVG) leżą w `src/icons/`, import: `node tools/import-icons.mjs`. Konta złożone mają dwie ikony obok siebie (`OWN_BY_ID` w `ui/iconset.js`: rotacyjne+Adam/Ada, wolne środki+Adam/Ada); Adam ING tylko własna ikona. Kafelki startowe są kwadratowe (ikona na środku, nazwa pod spodem).
+- Pola `input[type=text]` mają globalnie `width:100%` (components.css) – własne wąskie pola (np. `.due .due__input`) muszą mieć selektor co najmniej tak samo szczegółowy.

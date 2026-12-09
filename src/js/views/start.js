@@ -12,6 +12,7 @@ import { supportsFileAccess } from '../storage.js';
 import { getPref, setPref } from '../prefs.js';
 import { cloud, cloudActions, cloudEnabled } from '../cloud/cloud.js';
 import { virtualAccounts, physicalAccounts, activeCategories, miniBar, paidDot } from './common.js';
+import { accountIcon } from '../ui/icons.js';
 import { openEntrySheet } from './entrySheet.js';
 import { editEntryDialog } from './itemDialogs.js';
 import { describeTarget } from './entries.js';
@@ -21,9 +22,10 @@ import { describeTarget } from './entries.js';
 const TYPES = [['spend', 'Wydatek'], ['deposit', 'Wpłata'], ['income', 'Przychód']];
 const PERSON_COLOR = { Adam: '#38bdf8', Ada: '#f472b6' };
 
-function tile({ kind, target, name, color, sub, subTone = '', bar = null, id, paid = null, onPick = null }) {
+function tile({ kind, target, name, color, sub, subTone = '', bar = null, id, paid = null, onPick = null, item = null }) {
   return h('button', { type: 'button', class: `tile${subTone ? ` tile--${subTone}` : ''}`, id, 'data-kind': kind, 'data-target': target, style: `--tc:${color}`, onclick: onPick || (() => openEntrySheet({ kind, target })) },
     paid === null ? null : h('span', { class: 'tile__paid', title: paid ? 'Zapłacone' : 'Niezapłacone' }, paidDot(paid)),
+    accountIcon(item || { id: target, name, color }, 'xl'),
     h('span', { class: 'tile__name' }, name),
     h('span', { class: 'tile__sub' }, sub),
     bar);
@@ -32,14 +34,14 @@ function tile({ kind, target, name, color, sub, subTone = '', bar = null, id, pa
 function specialTiles(state, month) {
   const dep = monthStats(state, month).depositsByAccount;
   return Object.entries(SPECIAL_TARGETS).map(([id, t]) => tile({
-    kind: 'deposit', target: id, name: t.name, color: t.color, id: `tile-deposit-${id.slice(1)}`, sub: `w tym mies.: ${formatShort(dep.get(id) || 0)}`,
+    kind: 'deposit', target: id, name: t.name, color: t.color, item: { id, name: t.name, color: t.color }, id: `tile-deposit-${id.slice(1)}`, sub: `w tym mies.: ${formatShort(dep.get(id) || 0)}`,
   }));
 }
 
 function rotatingTiles(state, today, month) {
   const dep = monthStats(state, month).depositsByAccount;
   return Object.entries(ROTATING_TARGETS).map(([id, t]) => tile({
-    kind: 'deposit', target: id, name: t.name, color: t.color, id: `tile-deposit-${id.slice(1)}`,
+    kind: 'deposit', target: id, name: t.name, color: t.color, item: { id, name: t.name, color: t.color }, id: `tile-deposit-${id.slice(1)}`,
     sub: `${formatShort(rotatingBalance(state, t.card, today))} · wpłacono ${formatShort(dep.get(id) || 0)}`,
   }));
 }
@@ -53,7 +55,7 @@ function accountTiles(state, today, kind, list) {
     const status = untouched ? 'ok' : accountStatus(bal, a.threshold);
     const fill = accountFill(state, a, today);
     return tile({
-      kind, target: a.id, name: a.name, color: a.color, id: `tile-${kind}-${a.id}`,
+      kind, target: a.id, name: a.name, color: a.color, item: a, id: `tile-${kind}-${a.id}`,
       sub: formatShort(bal), subTone: status === 'negative' ? 'bad' : status === 'low' ? 'warn' : '',
       bar: miniBar(fill.fraction, a.color, status === 'negative' ? 'bad' : status === 'low' ? 'warn' : 'ok'),
     });
@@ -67,7 +69,7 @@ function categoryTiles(state, month) {
     const ps = c.track === false ? null : paidSummary(state, month, c.id);
     const l = limitStatus(s, c.limit);
     return tile({
-      kind: 'expense', target: c.id, name: c.name, color: c.color, id: `tile-expense-${c.id}`, paid: ps && ps.total ? ps.unpaid === 0 : null,
+      kind: 'expense', target: c.id, name: c.name, color: c.color, item: c, id: `tile-expense-${c.id}`, paid: ps && ps.total ? ps.unpaid === 0 : null,
       sub: c.limit ? `zostało ${formatShort(l.left)}` : s ? formatShort(s) : '–',
       subTone: l.level === 'over' ? 'bad' : l.level === 'warn' ? 'warn' : '',
       bar: c.limit ? miniBar(l.fraction, c.color, l.level === 'over' ? 'bad' : l.level === 'warn' ? 'warn' : 'ok') : null,
@@ -203,7 +205,7 @@ export function renderStart(ctx) {
     if (outside) {
       groups.push(h('section', { class: 'tiles-group', 'aria-label': 'Poza budżetem' },
         h('h2', { class: 'section-title' }, 'Dodatkowo'),
-        h('div', { class: 'tiles' }, tile({ kind: 'expense', target: outside.id, name: outside.name, color: outside.color, id: 'tile-expense-outside', sub: (monthStats(state, month).byCategory.get(outside.id) || 0) ? formatShort(monthStats(state, month).byCategory.get(outside.id)) : 'opis wymagany' }))));
+        h('div', { class: 'tiles' }, tile({ kind: 'expense', target: outside.id, name: outside.name, color: outside.color, item: outside, id: 'tile-expense-outside', sub: (monthStats(state, month).byCategory.get(outside.id) || 0) ? formatShort(monthStats(state, month).byCategory.get(outside.id)) : 'opis wymagany' }))));
     }
   } else if (type === 'deposit') {
     groups.push(h('section', { class: 'tiles-group', 'aria-label': 'Wpłata na konto' },
@@ -224,7 +226,7 @@ export function renderStart(ctx) {
   } else {
     groups.push(h('section', { class: 'tiles-group', 'aria-label': 'Przychód' },
       h('h2', { class: 'section-title' }, 'Czyj przychód?'),
-      h('div', { class: 'tiles' }, PEOPLE.map((person) => tile({ kind: 'income', target: person, name: person, color: PERSON_COLOR[person], sub: `w tym mies.: ${formatShort(m.incomeByPerson[person] || 0)}`, id: `tile-income-${person}` })))));
+      h('div', { class: 'tiles' }, PEOPLE.map((person) => tile({ kind: 'income', target: person, name: person, color: PERSON_COLOR[person], item: { id: `person_${person}`, name: person, color: PERSON_COLOR[person] }, sub: `w tym mies.: ${formatShort(m.incomeByPerson[person] || 0)}`, id: `tile-income-${person}` })))));
   }
 
   return h('div', { class: 'start' },

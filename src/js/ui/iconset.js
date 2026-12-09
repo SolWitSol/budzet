@@ -34,10 +34,18 @@ const BUILT_IN = {
   bolt: ['Prąd', '<path d="M13 3L5 14h6l-1 7 8-11h-6z"/>'],
 };
 
+// Preferred own icons per account/category id; two keys = two icons shown side by side (what + who).
+const OWN_BY_ID = {
+  acc_food: ['jedzenie-agd'], acc_free_adam: ['wolne-srodki', 'adam'], acc_free_ada: ['wolne-srodki', 'ada'],
+  '@rot_adam': ['rotacyjne', 'adam'], '@rot_ada': ['rotacyjne', 'ada'],
+  '@savings': ['oszczednosci-adam-oko'], '@ing': ['adam-ing'], '@zr': ['zelazna-rezerwa'],
+  cat_loans: ['kredyty'], cat_media: ['media'], cat_outside: ['poza-budzetem'],
+};
+// Fallbacks (built-in icons) when no own icon exists.
 const DEFAULT_BY_ID = {
   acc_food: 'food', acc_health: 'health', acc_dates: 'heart', acc_car: 'car', acc_jdg: 'briefcase', acc_subs: 'repeat',
   acc_free_adam: 'wallet', acc_free_ada: 'wallet', '@rot_adam': 'card', '@rot_ada': 'card',
-  '@savings': 'piggy', '@ing': 'bank', '@zr': 'shield',
+  '@savings': 'piggy', '@ing': 'bank', '@zr': 'shield', cat_loans: 'bank', cat_media: 'home', cat_outside: 'coins',
 };
 
 const KEY_RE = /^[a-z0-9_-]{1,40}$/;
@@ -51,13 +59,19 @@ const ALL = new Map([
 export const isIconKey = (key) => typeof key === 'string' && ALL.has(key);
 export const iconChoices = () => [...ALL].map(([key, v]) => [key, v.label]);
 
-/** Which icon an account (or special target) shows: its own choice, an own icon named like the account, a default, else a wallet. */
-export function iconKeyFor(item) {
-  if (item && isIconKey(item.icon)) return item.icon;
+/**
+ * Icons an account, category or person tile shows (1–2 keys): its own choice, then the own icons made for its id,
+ * then an own icon named like it (Auto.svg -> "Auto"), then a built-in default, else a wallet.
+ */
+export function iconKeysFor(item) {
+  if (item && isIconKey(item.icon)) return [item.icon];
+  const own = OWN_BY_ID[item?.id];
+  if (own?.every((k) => ALL.has(k))) return own;
   const byName = slug(item?.name);
-  if (byName && ALL.has(byName) && !(byName in BUILT_IN)) return byName;
-  return DEFAULT_BY_ID[item?.id] || 'wallet';
+  if (byName && ALL.has(byName) && !(byName in BUILT_IN)) return [byName];
+  return [DEFAULT_BY_ID[item?.id] || 'wallet'];
 }
+export const iconKeyFor = (item) => iconKeysFor(item)[0];
 
 /** Trusted markup (our own constants or output of the import tool) – never built from user text. */
 export const iconSvg = (key) => (ALL.get(key) || ALL.get('wallet')).svg;
