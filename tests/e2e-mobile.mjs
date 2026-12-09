@@ -294,12 +294,12 @@ await step('Wpłata z przychodów na oszczędności, ING i ŻR: zmniejsza „do 
   await go(page, 'accounts');
   const total = await cents(page, '#total-now');
   await goAdd(page, 'deposit');
-  const free0 = await cents(page, '#glance-free');
+  const free0 = await cents(page, '#free-line strong');
   for (const [id, amount] of [['savings', '1000'], ['ing', '200'], ['zr', '100']]) {
     assert.equal(await page.locator(`#tile-deposit-${id}`).count(), 1);
     await enter(page, `#tile-deposit-${id}`, amount);
   }
-  assert.equal(await cents(page, '#glance-free'), free0 - 130000);
+  assert.equal(await cents(page, '#free-line strong'), free0 - 130000);
   assert.equal(await cents(page, '#glance-total'), total); // balances come only from "Salda i waluty"
   await go(page, 'accounts');
   assert.equal(await cents(page, '#total-now'), total);
@@ -351,6 +351,9 @@ await step('Rotacyjne Adam/Ada: wybór przy wydatku z konta wirtualnego i „Poz
   await page.fill('#sheet-note', 'prezent');
   await page.click('#sheet-save');
   await page.waitForSelector('#entry-sheet', { state: 'detached' });
+  await go(page, 'add');
+  assert.equal(await page.locator('#glance-free').count(), 0); // „do rozdysponowania” only at deposits and bulk entry
+  assert.equal(await cents(page, '#glance-rotating'), 400000 - 2500 - 400);
   await go(page, 'stats');
   const txt = await page.locator('#card-stats').textContent();
   assert.match(txt, /Rotacyjne Adam[\s\S]*25,00[\s\S]*Auto/);

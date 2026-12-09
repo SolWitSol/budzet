@@ -73,3 +73,7 @@
 - Statystyki: sekcja „Konta rotacyjne – ile przelać" (wybór miesiąca): suma na kartę i podział na konto › podkategorię (`views/cardStats.js`).
 - Migracja danych v3: uzupełnienia (`via`/`grp`) → `card`; nieużywane konta Rotacyjne znikają, użyte (z wpisami) zostają jako zwykłe konta, nic nie ginie. `SCHEMA_VERSION = 4`, starsze wersje aplikacji odmawiają wczytania.
 - Usunięte: okno „Uzupełnij", linki awaryjne, flaga `rotating`.
+
+## „Razem do dyspozycji” i „Na rotacyjnych”
+- Ekran główny pokazuje tylko „Razem do dyspozycji” i „Na rotacyjnych”. „Do rozdysponowania” jest przy wpłatach na konto i w „Wiele wpisów na raz” (oraz na Pulpicie).
+- Założenie: `settings.rotatingPool` (domyślnie 2000 zł na kartę, zmiana w Ustawieniach) to kwota, do której konto rotacyjne jest co miesiąc dobijane. „Na rotacyjnych” = pula − wydatki oznaczone kartą w danym miesiącu (do wybranego dnia). `position().total` zawiera tę kwotę (bo pieniądze na rotacyjnych leżą fizycznie poza ING/OKO).

@@ -41,6 +41,7 @@ await context.route('https://api.nbp.pl/**', async (route) => {
 });
 
 const cents = async (selector) => Number(await page.locator(selector).first().getAttribute('data-cents'));
+const totalNow = async () => (await cents('#total-now')) - (await cents('#kpi-rotating .kpi__value')); // without the rotating accounts' pool
 // Screens by their menu/page names. Bottom menu: Dodaj, Konta, Statystyki, Arkusz, Więcej; the rest open from "Więcej".
 const ROUTES = { Pulpit: 'accounts', Konta: 'accounts', Dodaj: 'add', Wpisy: 'entries', 'Salda i waluty': 'balances', 'Konta i kategorie': 'manage', Statystyki: 'stats', 'Podsumowanie roku': 'summary', 'Plik i kopie': 'data', Arkusz: 'sheet', 'Wiele wpisów': 'bulk', Ustawienia: 'settings' };
 const tab = async (name) => { await page.evaluate((h) => { location.hash = h; }, ROUTES[name]); await page.waitForSelector(`#main`); await page.waitForTimeout(30); };
@@ -70,7 +71,7 @@ await page.goto(`${FILE}#accounts`);
 await page.waitForSelector('#total-now');
 
 await step('Pusty start: 0 zł, 8 kont, brak AGD/Rotacyjne, baner o saldach', async () => {
-  assert.equal(await cents('#total-now'), 0);
+  assert.equal(await totalNow(), 0);
   const names = await page.locator('.acc-card__name').allTextContents();
   assert.deepEqual(names, ['Zdrowie', 'Randki', 'Auto', 'JDG', 'Jedzenie', 'Subskrypcje', 'Wolne środki Adam', 'Wolne środki Ada']);
   assert.ok(await page.getByText('Nie wpisano jeszcze sald').isVisible());
@@ -93,7 +94,7 @@ await step('Wpisanie sald: ING, OKO, ŻR, $ i € – przeliczenie na zł', asyn
   await tab('Pulpit');
   assert.equal(await kpiCents('Gotówka \\$ w PLN'), 40000);
   assert.equal(await kpiCents('Gotówka € w PLN'), 21250);
-  assert.equal(await cents('#total-now'), 100000 + 1000000 + 50000 + 40000 + 21250);
+  assert.equal(await totalNow(), 100000 + 1000000 + 50000 + 40000 + 21250);
   assert.equal(await kpiCents('Oszczędności'), 1000000);
 });
 
@@ -123,7 +124,7 @@ await step('Wpisy: przychód, wpłaty (OKO i osobne), wydatek stały, wydatek z 
   assert.equal(await kpiCents('Na kontach wirtualnych'), 120000);
   assert.equal(await kpiCents('Konta fizyczne \\(osobne\\)'), 20000);
   // total = ING + OKO + own accounts + ŻR + $ + €
-  assert.equal(await cents('#total-now'), 100000 + 1000000 + 20000 + 50000 + 40000 + 21250);
+  assert.equal(await totalNow(), 100000 + 1000000 + 20000 + 50000 + 40000 + 21250);
   assert.equal(await cents('#kpi-month-income .kpi__value'), 800050);
   assert.equal(await cents('#kpi-month-outflow .kpi__value'), 150000 + 20000 + 75010);
   // money left to distribute = shared income - fixed expenses - deposits
@@ -183,7 +184,7 @@ await step('Przeniesienie między kontami OKO → osobne zmienia oszczędności 
   assert.equal(await accBalance('acc_free_adam'), 10000);
   assert.equal(await kpiCents('Oszczędności'), 1000000 - 110000);
   // Note: a real transfer would also change OKO; total rises by 100 zł until OKO saldo is updated
-  assert.equal(await cents('#total-now'), 100000 + 1000000 + 30000 + 50000 + 40000 + 21250);
+  assert.equal(await totalNow(), 100000 + 1000000 + 30000 + 50000 + 40000 + 21250);
   assert.equal(await cents('#kpi-month-outflow .kpi__value'), 245010); // transfer is not spending
 });
 
@@ -288,7 +289,7 @@ await step('Konta: wartości po zmianie lokalizacji konta Auto', async () => {
   const onOko = 15000 - 8000; // Zdrowie 150 + Randki -80 (Żarcie 0)
   assert.equal(await kpiCents('Oszczędności'), 1000000 - onOko);
   const own = 140000 + 20000 + 10000 + 100000; // Auto + Subskrypcje + Wolne Adam + Wakacje (opening 1000)
-  assert.equal(await cents('#total-now'), 100000 + 1000000 + own + 50000 + 40000 + 21250);
+  assert.equal(await totalNow(), 100000 + 1000000 + own + 50000 + 40000 + 21250);
   await tab('Konta i kategorie');
   const auto = page.locator('form[data-account="acc_car"]');
   await auto.locator('select[name="location"]').selectOption('oko');
@@ -315,7 +316,7 @@ await step('Konta: usuwanie z oknem potwierdzenia, historia zostaje, przywracani
   await tab('Konta i kategorie');
   await page.locator('form[data-account="acc_car"]').getByRole('button', { name: 'Przywróć' }).click();
   // Wakacje (opening 1000, own): deleting needs an explicit choice about the balance
-  const totalBefore = await (async () => { await tab('Pulpit'); return cents('#total-now'); })();
+  const totalBefore = await (async () => { await tab('Pulpit'); return totalNow(); })();
   await tab('Konta i kategorie');
   await page.locator('form[data-account="' + await page.locator('.row-form', { hasText: 'Wakacje' }).first().getAttribute('data-account') + '"]').getByRole('button', { name: 'Usuń' }).click();
   await page.locator('#del-confirm').click();
@@ -325,14 +326,14 @@ await step('Konta: usuwanie z oknem potwierdzenia, historia zostaje, przywracani
   assert.equal(await page.locator('.row-form', { hasText: 'Wakacje' }).count(), 0);
   assert.match(await page.locator('#deleted-accounts summary').textContent(), /Usunięte konta \(1\)/);
   await tab('Pulpit');
-  assert.equal(await cents('#total-now'), totalBefore - 100000); // the physical account no longer counts
+  assert.equal(await totalNow(), totalBefore - 100000); // the physical account no longer counts
   assert.equal(await page.locator('.acc-card', { hasText: 'Wakacje' }).count(), 0);
   // restore
   await tab('Konta i kategorie');
   await page.locator('#deleted-accounts summary').click();
   await page.locator('[data-deleted-account]', { hasText: 'Wakacje' }).getByRole('button', { name: 'Przywróć' }).click();
   await tab('Pulpit');
-  assert.equal(await cents('#total-now'), totalBefore);
+  assert.equal(await totalNow(), totalBefore);
   // zero it and delete again – balance 0 needs no choice
   await tab('Konta i kategorie');
   const wak = page.locator('.row-form', { hasText: 'Wakacje' }).first();
@@ -383,10 +384,10 @@ await step('Zakupy z kont wirtualnych widoczne w statystykach, bez podwójnego l
 
 await step('Dane przetrwają przeładowanie strony', async () => {
   await tab('Pulpit');
-  const total = await cents('#total-now');
+  const total = await totalNow();
   await page.reload();
   await page.waitForSelector('#total-now');
-  assert.equal(await cents('#total-now'), total);
+  assert.equal(await totalNow(), total);
   assert.equal(await accBalance('acc_car'), 115000);
 });
 
@@ -475,7 +476,7 @@ await step('Wiele wpisów naraz: wszystkie pola widoczne, puste pomijane, błąd
 
 await step('Ustawienie salda kont: zmienia saldo i sumy, nie zmienia przychodów ani wydatków', async () => {
   await tab('Pulpit');
-  const before = { income: await cents('#kpi-month-income .kpi__value'), outflow: await cents('#kpi-month-outflow .kpi__value'), spending: await cents('#kpi-month-spending .kpi__value'), free: await cents('#kpi-month-free .kpi__value'), total: await cents('#total-now'), savings: await kpiCents('Oszczędności'), car: await accBalance('acc_car') };
+  const before = { income: await cents('#kpi-month-income .kpi__value'), outflow: await cents('#kpi-month-outflow .kpi__value'), spending: await cents('#kpi-month-spending .kpi__value'), free: await cents('#kpi-month-free .kpi__value'), total: await totalNow(), savings: await kpiCents('Oszczędności'), car: await accBalance('acc_car') };
   await page.click('#go-set-balances');
   await page.getByRole('button', { name: /^1 stycznia 2027$/ }).click();
   assert.equal(await page.inputValue('#sb-date'), '2027-01-01');
@@ -494,7 +495,7 @@ await step('Ustawienie salda kont: zmienia saldo i sumy, nie zmienia przychodów
   assert.equal(await cents('#kpi-month-spending .kpi__value'), before.spending);
   assert.equal(await cents('#kpi-month-free .kpi__value'), before.free);
   assert.equal(await kpiCents('Oszczędności'), before.savings - (500000 - before.car)); // Auto lives on OKO
-  assert.equal(await cents('#total-now'), before.total); // money on OKO did not change, only its split
+  assert.equal(await totalNow(), before.total); // money on OKO did not change, only its split
   // the setting is listed in entries and can be removed
   await tab('Wpisy');
   const row = page.locator('#entries-table tbody tr', { hasText: 'Ustawienie salda' });
@@ -535,7 +536,7 @@ await step('Eksport i import kopii JSON', async () => {
   await page.getByRole('button', { name: 'Wyczyść wszystkie dane' }).click();
   await page.locator('dialog').getByRole('button', { name: 'Usuń wszystko' }).click();
   await tab('Pulpit');
-  assert.equal(await cents('#total-now'), 0);
+  assert.equal(await totalNow(), 0);
   await tab('Plik i kopie');
   await page.setInputFiles('#import-file', path);
   await page.locator('dialog').getByRole('button', { name: 'Zastąp' }).click();
@@ -555,7 +556,7 @@ await step('Zacznij od zera: wpisy i salda znikają, konta i kategorie zostają'
   await page.click('#fresh-start');
   await page.locator('dialog').getByRole('button', { name: 'Zacznij od zera' }).click();
   await tab('Pulpit');
-  assert.equal(await cents('#total-now'), 0);
+  assert.equal(await totalNow(), 0);
   assert.equal(await page.locator('.acc-card').count(), 8);
   await tab('Wpisy');
   await page.selectOption('#flt-month', 'all');

@@ -339,6 +339,7 @@ const { isValidDate, isValidMonth } = __modules['core/dates.js'];
 // Older files still load; older app versions refuse newer data instead of stripping the new fields.
 const SCHEMA_VERSION = 4;
 const CARDS = ['Adam', 'Ada'];
+const DEFAULT_POOL = 200000; // what a rotating account is topped up to every month (grosze)
 
 /** Where the money of a virtual account physically sits. */
 const LOCATIONS = {
@@ -449,7 +450,7 @@ function createDefaultState() {
       USD: { mode: 'auto', manual: null, fetched: null, fetchedDate: null },
       EUR: { mode: 'auto', manual: null, fetched: null, fetchedDate: null },
     },
-    settings: { migrations: { ownAccounts: true, subcategories: true, subsRepair: true, rotating: true, rotatingRemoved: true } },
+    settings: { migrations: { ownAccounts: true, subcategories: true, subsRepair: true, rotating: true, rotatingRemoved: true }, rotatingPool: { Adam: DEFAULT_POOL, Ada: DEFAULT_POOL } },
   };
 }
 
@@ -669,7 +670,9 @@ function migrate(state, settings) {
     }
     done.subsRepair = true;
   }
-  return { migrations: done };
+  const pool = settings && typeof settings.rotatingPool === 'object' && settings.rotatingPool ? settings.rotatingPool : {};
+  const rotatingPool = Object.fromEntries(CARDS.map((c) => [c, isInt(pool[c]) && pool[c] >= 0 ? pool[c] : DEFAULT_POOL]));
+  return { migrations: done, rotatingPool };
 }
 
 /**
@@ -796,7 +799,7 @@ function nextColor(state) {
 }
 const nextAccountColor = nextColor;
 
-return { SCHEMA_VERSION, CARDS, LOCATIONS, isPhysical, SPECIAL_TARGETS, isSpecialTarget, targetInfo, TX_TYPES, SET_BALANCE, SET_BALANCE_LABEL, PEOPLE, CURRENCIES, SNAPSHOT_FIELDS, DEFAULT_THRESHOLD, newId, PALETTE, ACCOUNT_COLORS, createDefaultState, validateTransaction, entryProblem, cleanTransaction, normalizeState, sortByOrder, validateAccountInput, validateCategoryInput, accountUsage, categoryUsage, canDeleteAccount, canDeleteCategory, nextColor, nextAccountColor };
+return { SCHEMA_VERSION, CARDS, DEFAULT_POOL, LOCATIONS, isPhysical, SPECIAL_TARGETS, isSpecialTarget, targetInfo, TX_TYPES, SET_BALANCE, SET_BALANCE_LABEL, PEOPLE, CURRENCIES, SNAPSHOT_FIELDS, DEFAULT_THRESHOLD, newId, PALETTE, ACCOUNT_COLORS, createDefaultState, validateTransaction, entryProblem, cleanTransaction, normalizeState, sortByOrder, validateAccountInput, validateCategoryInput, accountUsage, categoryUsage, canDeleteAccount, canDeleteCategory, nextColor, nextAccountColor };
 })();
 
 // ---- core/recurring.js ----
@@ -1455,6 +1458,14 @@ function position(state, { month, uptoDate = null, useSnapshotRates = false }) {
   const eurPLN = rates.EUR.rate ? convertCents(val('eur'), rates.EUR.rate) : 0;
   const missingRates = ['USD', 'EUR'].filter((c) => !rates[c].rate && val(c.toLowerCase()) > 0);
 
+  // Rotating accounts: topped up to the pool at month end, so what is on them = pool − what the card paid for this month so far.
+  const pool = state.settings.rotatingPool || {};
+  const rotatingBy = { Adam: pool.Adam ?? 0, Ada: pool.Ada ?? 0 };
+  for (const t of state.transactions) {
+    if (t.card && monthKey(t.date) === month && t.date <= date && (t.type === 'spend' || t.type === 'expense')) rotatingBy[t.card] -= t.amount;
+  }
+  const rotating = rotatingBy.Adam + rotatingBy.Ada;
+
   const oko = val('oko');
   const ing = val('ing');
   const zr = val('zr');
@@ -1466,7 +1477,8 @@ function position(state, { month, uptoDate = null, useSnapshotRates = false }) {
     savings: oko - sums.oko,
     ingFree: ing - sums.ing,
     cash: zr + usdPLN + eurPLN,
-    total: ing + oko + sums.own + zr + usdPLN + eurPLN,
+    rotating, rotatingBy,
+    total: ing + oko + sums.own + zr + usdPLN + eurPLN + rotating,
     hasSnapshot: SNAPSHOT_FIELDS.some((f) => snap[f].value !== null),
   };
 }
@@ -1999,6 +2011,7 @@ function positionBreakdown(p) {
     kpi('OKO Adam', p.oko, { id: 'kpi-oko', hint: 'oszczędności + konta wirtualne na OKO' }),
     kpi('Oszczędności', p.savings, { id: 'kpi-savings', hint: 'OKO minus konta wirtualne na OKO' }),
     kpi('Na kontach wirtualnych', p.virtualTotal, { id: 'kpi-virtual', hint: `na OKO ${formatMoney(p.virtualOnOko)}${p.virtualOnIng ? ` · na ING ${formatMoney(p.virtualOnIng)}` : ''} (już w tych saldach)` }),
+    kpi('Na rotacyjnych', p.rotating, { id: 'kpi-rotating', hint: 'pula − zapłacone kartą w tym miesiącu; wliczone w „Razem”' }),
     kpi('Konta fizyczne (osobne)', p.virtualOwn, { id: 'kpi-physical', hint: 'Żarcie, Subskrypcje itp. – dodają się do sumy' }),
     kpi('ŻR – żelazna rezerwa', p.zr, { id: 'kpi-zr', hint: 'gotówka w PLN' }),
     kpi('Gotówka $ w PLN', p.usdPLN, { id: 'kpi-usd', hint: fxLine('USD', p.usd) }),
@@ -3250,7 +3263,7 @@ function renderStart(ctx) {
     notice(ctx),
     h('button', { type: 'button', class: 'glance', id: 'glance', onclick: () => go('accounts'), 'aria-label': 'Przejdź do kont' },
       h('span', { class: 'glance__item' }, h('span', { class: 'glance__label' }, 'Razem do dyspozycji'), h('strong', { class: p.total < 0 ? 'is-neg' : '', 'data-cents': p.total, id: 'glance-total' }, formatShort(p.total))),
-      h('span', { class: 'glance__item' }, h('span', { class: 'glance__label' }, 'Do rozdysponowania'), h('strong', { class: m.toDistribute < 0 ? 'is-neg' : '', 'data-cents': m.toDistribute, id: 'glance-free' }, formatShort(m.toDistribute)))),
+      h('span', { class: 'glance__item' }, h('span', { class: 'glance__label' }, 'Na rotacyjnych'), h('strong', { class: p.rotating < 0 ? 'is-neg' : '', 'data-cents': p.rotating, id: 'glance-rotating' }, formatShort(p.rotating)))),
     h('div', { class: 'segmented segmented--tabs', role: 'group', 'aria-label': 'Rodzaj wpisu' },
       TYPES.map(([id, label]) => h('button', { type: 'button', class: `segmented__opt${type === id ? ' is-active' : ''}`, id: `add-type-${id}`, 'aria-pressed': type === id ? 'true' : 'false', onclick: () => { ui.addType = id; rerender(); } }, label))),
     ...groups,
@@ -3308,7 +3321,8 @@ return { forceRefresh };
 __modules['views/settings.js'] = (() => {
 const { h, toast, confirmDialog } = __modules['ui/dom.js'];
 const { formatMoney } = __modules['core/money.js'];
-const { PEOPLE } = __modules['core/model.js'];
+const { PEOPLE, CARDS } = __modules['core/model.js'];
+const { parseAmount, centsToInput } = __modules['core/money.js'];
 const { describeRecurring } = __modules['core/recurring.js'];
 const { buildReminderIcs, REMINDER_DAY } = __modules['core/reminder.js'];
 const { update } = __modules['store.js'];
@@ -3333,6 +3347,14 @@ function renderSettings({ state, rerender }) {
       h('p', { class: 'muted' }, 'Wybór dotyczy tylko tego urządzenia. Wpisy dodane stąd będą podpisane tym imieniem.'),
       chipGroup({ legend: 'Kto z niego korzysta', id: 'set-me', name: 'set-me', value: me, options: PEOPLE.map((p) => [p, p]), onchange: (v) => { setPref('me', v); toast(`Wpisy będą podpisane: ${v}.`, 'success'); rerender(); } }),
       chipGroup({ legend: 'Wygląd', id: 'set-theme', name: 'set-theme', value: theme, options: [['dark', 'Ciemny'], ['light', 'Jasny']], onchange: (v) => { setPref('theme', v); applyTheme(v); rerender(); } })),
+    section('Konta rotacyjne',
+      h('p', { class: 'muted' }, 'Kwota, do której co miesiąc dobijasz konto rotacyjne. „Na rotacyjnych” = ta kwota minus to, co w tym miesiącu zapłacono daną kartą (wpisy z oznaczeniem 💳). Zakładamy, że na koniec miesiąca przelewasz brakującą kwotę.'),
+      ...CARDS.map((c) => h('div', { class: 'field' }, h('label', { for: `pool-${c}` }, `Pula: Rotacyjne ${c} (zł)`),
+        h('input', { id: `pool-${c}`, type: 'text', inputmode: 'decimal', value: centsToInput(state.settings.rotatingPool?.[c] ?? 0), onchange: (e) => {
+          const parsed = parseAmount(e.target.value);
+          if (!parsed.ok || parsed.value === null || parsed.value < 0) { toast('Podaj kwotę, np. 2000.', 'error'); rerender(); return; }
+          update((s) => { s.settings.rotatingPool = { ...s.settings.rotatingPool, [c]: parsed.value }; });
+        } })))),
     section('Powtarzane co miesiąc',
       h('p', { class: 'muted' }, 'Dodajesz je przy wpisie przyciskiem „Co miesiąc”. Aplikacja sama doda taki wpis w wybranym dniu każdego miesiąca (przy najbliższym otwarciu, jeśli telefon był wyłączony).'),
       state.recurring.length

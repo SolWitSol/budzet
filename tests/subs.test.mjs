@@ -272,3 +272,19 @@ test('version 3 data with rotating accounts: refills become tagged spends, unuse
   assert.ok(b.accounts.some((x) => x.id === 'acc_rot_adam' && x.rotating === undefined)); // had entries: kept, nothing lost
   assert.ok(!b.accounts.some((x) => x.id === 'acc_rot_ada'));
 });
+
+test('"Na rotacyjnych" = pool − card spending this month, included in the total; "do rozdysponowania" is not changed', () => {
+  const s = createDefaultState();
+  assert.deepEqual(s.settings.rotatingPool, { Adam: 200000, Ada: 200000 });
+  const p0 = position(s, { month: '2026-12', uptoDate: '2026-12-09' });
+  assert.equal(p0.rotating, 400000);
+  assert.equal(p0.total, 400000); // physical money on the rotating accounts counts as available
+  s.transactions.push(tx('spend', '2026-12-05', 20000, { accountId: 'acc_car', card: 'Adam' }), tx('expense', '2026-12-06', 7000, { categoryId: 'cat_outside', note: 'x', card: 'Ada' }), tx('spend', '2026-12-20', 5000, { accountId: 'acc_car', card: 'Adam' }));
+  const p = position(s, { month: '2026-12', uptoDate: '2026-12-09' });
+  assert.deepEqual(p.rotatingBy, { Adam: 180000, Ada: 193000 }); // later entries do not count yet
+  assert.equal(p.rotating, 373000);
+  s.settings.rotatingPool.Ada = 150000;
+  assert.equal(position(s, { month: '2026-12', uptoDate: '2026-12-09' }).rotatingBy.Ada, 143000);
+  assert.deepEqual(normalizeState(JSON.parse(JSON.stringify(s))).settings.rotatingPool, { Adam: 200000, Ada: 150000 });
+  assert.equal(normalizeState({ ...JSON.parse(JSON.stringify(s)), settings: { migrations: s.settings.migrations, rotatingPool: { Adam: -5, Ada: 'x' } } }).settings.rotatingPool.Adam, 200000);
+});

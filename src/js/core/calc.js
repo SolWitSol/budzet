@@ -142,6 +142,14 @@ export function position(state, { month, uptoDate = null, useSnapshotRates = fal
   const eurPLN = rates.EUR.rate ? convertCents(val('eur'), rates.EUR.rate) : 0;
   const missingRates = ['USD', 'EUR'].filter((c) => !rates[c].rate && val(c.toLowerCase()) > 0);
 
+  // Rotating accounts: topped up to the pool at month end, so what is on them = pool − what the card paid for this month so far.
+  const pool = state.settings.rotatingPool || {};
+  const rotatingBy = { Adam: pool.Adam ?? 0, Ada: pool.Ada ?? 0 };
+  for (const t of state.transactions) {
+    if (t.card && monthKey(t.date) === month && t.date <= date && (t.type === 'spend' || t.type === 'expense')) rotatingBy[t.card] -= t.amount;
+  }
+  const rotating = rotatingBy.Adam + rotatingBy.Ada;
+
   const oko = val('oko');
   const ing = val('ing');
   const zr = val('zr');
@@ -153,7 +161,8 @@ export function position(state, { month, uptoDate = null, useSnapshotRates = fal
     savings: oko - sums.oko,
     ingFree: ing - sums.ing,
     cash: zr + usdPLN + eurPLN,
-    total: ing + oko + sums.own + zr + usdPLN + eurPLN,
+    rotating, rotatingBy,
+    total: ing + oko + sums.own + zr + usdPLN + eurPLN + rotating,
     hasSnapshot: SNAPSHOT_FIELDS.some((f) => snap[f].value !== null),
   };
 }

@@ -4,6 +4,7 @@ import { isValidDate, isValidMonth } from './dates.js';
 // Older files still load; older app versions refuse newer data instead of stripping the new fields.
 export const SCHEMA_VERSION = 4;
 export const CARDS = ['Adam', 'Ada'];
+export const DEFAULT_POOL = 200000; // what a rotating account is topped up to every month (grosze)
 
 /** Where the money of a virtual account physically sits. */
 export const LOCATIONS = {
@@ -114,7 +115,7 @@ export function createDefaultState() {
       USD: { mode: 'auto', manual: null, fetched: null, fetchedDate: null },
       EUR: { mode: 'auto', manual: null, fetched: null, fetchedDate: null },
     },
-    settings: { migrations: { ownAccounts: true, subcategories: true, subsRepair: true, rotating: true, rotatingRemoved: true } },
+    settings: { migrations: { ownAccounts: true, subcategories: true, subsRepair: true, rotating: true, rotatingRemoved: true }, rotatingPool: { Adam: DEFAULT_POOL, Ada: DEFAULT_POOL } },
   };
 }
 
@@ -334,7 +335,9 @@ function migrate(state, settings) {
     }
     done.subsRepair = true;
   }
-  return { migrations: done };
+  const pool = settings && typeof settings.rotatingPool === 'object' && settings.rotatingPool ? settings.rotatingPool : {};
+  const rotatingPool = Object.fromEntries(CARDS.map((c) => [c, isInt(pool[c]) && pool[c] >= 0 ? pool[c] : DEFAULT_POOL]));
+  return { migrations: done, rotatingPool };
 }
 
 /**

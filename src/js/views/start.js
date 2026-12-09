@@ -188,7 +188,7 @@ export function renderStart(ctx) {
     notice(ctx),
     h('button', { type: 'button', class: 'glance', id: 'glance', onclick: () => go('accounts'), 'aria-label': 'Przejdź do kont' },
       h('span', { class: 'glance__item' }, h('span', { class: 'glance__label' }, 'Razem do dyspozycji'), h('strong', { class: p.total < 0 ? 'is-neg' : '', 'data-cents': p.total, id: 'glance-total' }, formatShort(p.total))),
-      h('span', { class: 'glance__item' }, h('span', { class: 'glance__label' }, 'Do rozdysponowania'), h('strong', { class: m.toDistribute < 0 ? 'is-neg' : '', 'data-cents': m.toDistribute, id: 'glance-free' }, formatShort(m.toDistribute)))),
+      h('span', { class: 'glance__item' }, h('span', { class: 'glance__label' }, 'Na rotacyjnych'), h('strong', { class: p.rotating < 0 ? 'is-neg' : '', 'data-cents': p.rotating, id: 'glance-rotating' }, formatShort(p.rotating)))),
     h('div', { class: 'segmented segmented--tabs', role: 'group', 'aria-label': 'Rodzaj wpisu' },
       TYPES.map(([id, label]) => h('button', { type: 'button', class: `segmented__opt${type === id ? ' is-active' : ''}`, id: `add-type-${id}`, 'aria-pressed': type === id ? 'true' : 'false', onclick: () => { ui.addType = id; rerender(); } }, label))),
     ...groups,

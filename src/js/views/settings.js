@@ -1,6 +1,7 @@
 import { h, toast, confirmDialog } from '../ui/dom.js';
 import { formatMoney } from '../core/money.js';
-import { PEOPLE } from '../core/model.js';
+import { PEOPLE, CARDS } from '../core/model.js';
+import { parseAmount, centsToInput } from '../core/money.js';
 import { describeRecurring } from '../core/recurring.js';
 import { buildReminderIcs, REMINDER_DAY } from '../core/reminder.js';
 import { update } from '../store.js';
@@ -26,6 +27,14 @@ export function renderSettings({ state, rerender }) {
       h('p', { class: 'muted' }, 'Wybór dotyczy tylko tego urządzenia. Wpisy dodane stąd będą podpisane tym imieniem.'),
       chipGroup({ legend: 'Kto z niego korzysta', id: 'set-me', name: 'set-me', value: me, options: PEOPLE.map((p) => [p, p]), onchange: (v) => { setPref('me', v); toast(`Wpisy będą podpisane: ${v}.`, 'success'); rerender(); } }),
       chipGroup({ legend: 'Wygląd', id: 'set-theme', name: 'set-theme', value: theme, options: [['dark', 'Ciemny'], ['light', 'Jasny']], onchange: (v) => { setPref('theme', v); applyTheme(v); rerender(); } })),
+    section('Konta rotacyjne',
+      h('p', { class: 'muted' }, 'Kwota, do której co miesiąc dobijasz konto rotacyjne. „Na rotacyjnych” = ta kwota minus to, co w tym miesiącu zapłacono daną kartą (wpisy z oznaczeniem 💳). Zakładamy, że na koniec miesiąca przelewasz brakującą kwotę.'),
+      ...CARDS.map((c) => h('div', { class: 'field' }, h('label', { for: `pool-${c}` }, `Pula: Rotacyjne ${c} (zł)`),
+        h('input', { id: `pool-${c}`, type: 'text', inputmode: 'decimal', value: centsToInput(state.settings.rotatingPool?.[c] ?? 0), onchange: (e) => {
+          const parsed = parseAmount(e.target.value);
+          if (!parsed.ok || parsed.value === null || parsed.value < 0) { toast('Podaj kwotę, np. 2000.', 'error'); rerender(); return; }
+          update((s) => { s.settings.rotatingPool = { ...s.settings.rotatingPool, [c]: parsed.value }; });
+        } })))),
     section('Powtarzane co miesiąc',
       h('p', { class: 'muted' }, 'Dodajesz je przy wpisie przyciskiem „Co miesiąc”. Aplikacja sama doda taki wpis w wybranym dniu każdego miesiąca (przy najbliższym otwarciu, jeśli telefon był wyłączony).'),
       state.recurring.length

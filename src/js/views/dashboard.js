@@ -18,6 +18,7 @@ export function positionBreakdown(p) {
     kpi('OKO Adam', p.oko, { id: 'kpi-oko', hint: 'oszczędności + konta wirtualne na OKO' }),
     kpi('Oszczędności', p.savings, { id: 'kpi-savings', hint: 'OKO minus konta wirtualne na OKO' }),
     kpi('Na kontach wirtualnych', p.virtualTotal, { id: 'kpi-virtual', hint: `na OKO ${formatMoney(p.virtualOnOko)}${p.virtualOnIng ? ` · na ING ${formatMoney(p.virtualOnIng)}` : ''} (już w tych saldach)` }),
+    kpi('Na rotacyjnych', p.rotating, { id: 'kpi-rotating', hint: 'pula − zapłacone kartą w tym miesiącu; wliczone w „Razem”' }),
     kpi('Konta fizyczne (osobne)', p.virtualOwn, { id: 'kpi-physical', hint: 'Żarcie, Subskrypcje itp. – dodają się do sumy' }),
     kpi('ŻR – żelazna rezerwa', p.zr, { id: 'kpi-zr', hint: 'gotówka w PLN' }),
     kpi('Gotówka $ w PLN', p.usdPLN, { id: 'kpi-usd', hint: fxLine('USD', p.usd) }),

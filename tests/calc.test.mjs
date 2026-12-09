@@ -17,7 +17,7 @@ function stateWith(transactions = [], snapshots = []) {
 test('empty state: everything is zero, nothing crashes', () => {
   const s = createDefaultState();
   const p = position(s, { month: '2026-12', uptoDate: '2026-12-08' });
-  assert.equal(p.total, 0);
+  assert.equal(p.total - p.rotating, 0);
   assert.equal(p.savings, 0);
   assert.equal(p.virtualTotal, 0);
   assert.equal(p.hasSnapshot, false);
@@ -149,9 +149,9 @@ test('position: savings, total and no double counting', () => {
   assert.equal(p.eurPLN, 1696350);
   assert.equal(p.cash, 3234000 + 202368 + 1696350);
   const expectedTotal = 162952 + 1261013 + own + 3234000 + 202368 + 1696350;
-  assert.equal(p.total, expectedTotal);
+  assert.equal(p.total - p.rotating, expectedTotal);
   // identity: total = ING + savings + all virtual accounts + cash (each złoty counted once)
-  assert.equal(p.total, p.ing + p.savings + p.virtualOnOko + p.virtualOwn + p.cash);
+  assert.equal(p.total, p.ing + p.savings + p.virtualOnOko + p.virtualOwn + p.cash + p.rotating);
 });
 
 test('position: accounts kept on ING are inside the ING balance', () => {
@@ -161,15 +161,15 @@ test('position: accounts kept on ING are inside the ING balance', () => {
   const p = position(s, { month: '2026-05' });
   assert.equal(p.virtualOnIng, 10000);
   assert.equal(p.ingFree, 40000);
-  assert.equal(p.total, 50000); // not 60000
-  assert.equal(p.total, p.ingFree + p.virtualOnIng + p.savings + p.virtualOnOko + p.virtualOwn + p.cash);
+  assert.equal(p.total - p.rotating, 50000); // not 60000
+  assert.equal(p.total, p.ingFree + p.virtualOnIng + p.savings + p.virtualOnOko + p.virtualOwn + p.cash + p.rotating);
 });
 
 test('position: savings can be negative when OKO is not entered', () => {
   const s = stateWith([tx('deposit', '2026-05-01', 30000, { accountId: 'acc_car' })]);
   const p = position(s, { month: '2026-05' });
   assert.equal(p.savings, -30000);
-  assert.equal(p.total, 0);
+  assert.equal(p.total - p.rotating, 0);
 });
 
 test('position: changing account location moves money between buckets without changing balances', () => {
@@ -177,11 +177,11 @@ test('position: changing account location moves money between buckets without ch
     [{ month: '2026-05', ing: 0, oko: 100000, zr: 0, usd: 0, eur: 0, usdRate: null, eurRate: null }]);
   const before = position(s, { month: '2026-05' });
   assert.equal(before.savings, 70000);
-  assert.equal(before.total, 100000);
+  assert.equal(before.total - before.rotating, 100000);
   s.accounts.find((a) => a.id === 'acc_car').location = 'own';
   const after = position(s, { month: '2026-05' });
   assert.equal(after.savings, 100000);
-  assert.equal(after.total, 130000);
+  assert.equal(after.total - after.rotating, 130000);
 });
 
 test('position: "now" ignores future-dated transactions and future snapshots', () => {

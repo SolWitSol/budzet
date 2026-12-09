@@ -20,7 +20,7 @@ test('Jedzenie, Subskrypcje and both Wolne środki are separate physical account
   assert.equal(p.virtualOnOko, 30000, 'only Zdrowie/Randki/Auto are parts of OKO');
   assert.equal(p.savings, 70000);
   assert.equal(p.virtualOwn, 80000);
-  assert.equal(p.total, 40000 + 100000 + 80000);
+  assert.equal(p.total - p.rotating, 40000 + 100000 + 80000);
 });
 
 test('old data with Jedzenie / Wolne środki / Subskrypcje on OKO is migrated once, entries untouched', () => {
@@ -110,9 +110,9 @@ test('deleting an account with history hides it, keeps entries and statistics, d
 test('a removed physical account drops out of the total', () => {
   const s = withTx(tx('d', 'deposit', 40000, { accountId: 'acc_subs' }));
   snap(s, 100000);
-  assert.equal(position(s, { month: '2027-03', uptoDate: TODAY }).total, 140000);
+  assert.equal(position(s, { month: '2027-03', uptoDate: TODAY }).total - 400000, 140000);
   deleteAccount(s, 'acc_subs', { today: TODAY });
-  assert.equal(position(s, { month: '2027-03', uptoDate: TODAY }).total, 100000);
+  assert.equal(position(s, { month: '2027-03', uptoDate: TODAY }).total - 400000, 100000);
 });
 
 test('balance can be moved to another account before deleting', () => {
