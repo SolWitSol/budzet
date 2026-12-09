@@ -1,6 +1,6 @@
 import { convertCents } from './money.js';
 import { lastDayOfMonth, monthKey, monthsOfYear, addDays } from './dates.js';
-import { SNAPSHOT_FIELDS, SET_BALANCE } from './model.js';
+import { SNAPSHOT_FIELDS, SET_BALANCE, ROTATING_TARGETS } from './model.js';
 import { effectiveRate } from './fx.js';
 
 /** Balance of every virtual account after all transactions dated on or before `uptoDate` (null = all). */
@@ -119,6 +119,29 @@ export function resolveSnapshot(state, key) {
 }
 
 /**
+ * Money on a rotating account (Adam / Ada) at the end of `date`: the pool (what it is topped up to every month; set in
+ * Ustawienia / Ustaw salda) + everything deposited on it − what its card paid in that month so far (the missing part is
+ * transferred at month end, so earlier months are settled).
+ */
+export function rotatingBalance(state, card, date) {
+  const targetId = Object.keys(ROTATING_TARGETS).find((id) => ROTATING_TARGETS[id].card === card);
+  const month = monthKey(date);
+  let value = state.settings.rotatingPool?.[card] ?? 0;
+  for (const t of state.transactions) {
+    if (t.date > date) continue;
+    if (t.type === 'deposit' && t.accountId === targetId) value += t.amount;
+    else if (t.card === card && monthKey(t.date) === month && (t.type === 'spend' || t.type === 'expense')) value -= t.amount;
+  }
+  return value;
+}
+
+/** Changes the pool so that the account holds exactly `value` on `date`. */
+export function setRotatingBalance(state, card, value, date) {
+  const current = rotatingBalance(state, card, date);
+  state.settings.rotatingPool = { ...state.settings.rotatingPool, [card]: (state.settings.rotatingPool?.[card] ?? 0) + (value - current) };
+}
+
+/**
  * Full money position at the end of `key` month, or "now" when `uptoDate` is today.
  * razem = ING + OKO + accounts kept elsewhere + ŻR + cash in USD/EUR (in PLN).
  * Accounts on OKO/ING are already inside those bank balances, so they are not added twice.
@@ -142,12 +165,7 @@ export function position(state, { month, uptoDate = null, useSnapshotRates = fal
   const eurPLN = rates.EUR.rate ? convertCents(val('eur'), rates.EUR.rate) : 0;
   const missingRates = ['USD', 'EUR'].filter((c) => !rates[c].rate && val(c.toLowerCase()) > 0);
 
-  // Rotating accounts: topped up to the pool at month end, so what is on them = pool − what the card paid for this month so far.
-  const pool = state.settings.rotatingPool || {};
-  const rotatingBy = { Adam: pool.Adam ?? 0, Ada: pool.Ada ?? 0 };
-  for (const t of state.transactions) {
-    if (t.card && monthKey(t.date) === month && t.date <= date && (t.type === 'spend' || t.type === 'expense')) rotatingBy[t.card] -= t.amount;
-  }
+  const rotatingBy = { Adam: rotatingBalance(state, 'Adam', date), Ada: rotatingBalance(state, 'Ada', date) };
   const rotating = rotatingBy.Adam + rotatingBy.Ada;
 
   const oko = val('oko');

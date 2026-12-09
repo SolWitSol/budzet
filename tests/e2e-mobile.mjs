@@ -330,7 +330,7 @@ await step('Konto Jedzenie i inne osobne są w grupie „kont fizycznych”, nie
   assert.ok(await page.locator('#account-list .acc-card').count() >= 3);
 });
 
-await step('Rotacyjne Adam/Ada: wybór przy wydatku z konta wirtualnego i „Poza budżetem”, nie przy kontach fizycznych; statystyka „ile przelać”', async () => {
+await step('Rotacyjne Adam/Ada: wpłaty i wybór przy wydatku z konta wirtualnego i „Poza budżetem”, nie przy kontach fizycznych; statystyka „ile przelać”', async () => {
   await goAdd(page, 'spend');
   await page.click('#tile-spend-acc_car');
   await page.waitForSelector('#sheet-cards');
@@ -351,10 +351,14 @@ await step('Rotacyjne Adam/Ada: wybór przy wydatku z konta wirtualnego i „Poz
   await page.fill('#sheet-note', 'prezent');
   await page.click('#sheet-save');
   await page.waitForSelector('#entry-sheet', { state: 'detached' });
-  await go(page, 'add');
+  await goAdd(page, 'deposit');
+  assert.equal(await page.locator('#tile-deposit-rot_adam').count(), 1); // rotating accounts take deposits
+  await enter(page, '#tile-deposit-rot_adam', '100');
+  await goAdd(page, 'spend');
+  assert.equal(await page.locator('#tile-deposit-rot_adam').count(), 0); // but are not on the main spend screen
+  assert.equal(await cents(page, '#glance-rotating'), 400000 + 10000 - 2500 - 400);
   assert.equal(await page.locator('#glance-free').count(), 0); // „do rozdysponowania” only at deposits and bulk entry
-  assert.equal(await cents(page, '#glance-rotating'), 400000 - 2500 - 400);
-  await go(page, 'stats');
+    await go(page, 'stats');
   const txt = await page.locator('#card-stats').textContent();
   assert.match(txt, /Rotacyjne Adam[\s\S]*25,00[\s\S]*Auto/);
   assert.match(txt, /Rotacyjne Ada[\s\S]*4,00[\s\S]*Poza budżetem/);

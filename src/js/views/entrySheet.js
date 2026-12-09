@@ -1,7 +1,7 @@
 import { h, openDialog, toast } from '../ui/dom.js';
 import { formatMoney } from '../core/money.js';
 import { todayISO, isValidDate, formatDate, monthKey } from '../core/dates.js';
-import { cleanTransaction, entryProblem, newId, SPECIAL_TARGETS, isSpecialTarget, CARDS } from '../core/model.js';
+import { cleanTransaction, entryProblem, newId, SPECIAL_TARGETS, ROTATING_TARGETS, isSpecialTarget, isRotatingTarget, CARDS } from '../core/model.js';
 import { accountBalances, accountStatus, monthStats, limitStatus } from '../core/calc.js';
 import { makeRecurring } from '../core/recurring.js';
 import { keypadPress, displayAmount, keypadCents } from '../core/keypad.js';
@@ -38,7 +38,7 @@ function describe(state, kind, target, date) {
     };
   }
   const special = isSpecialTarget(target) ? SPECIAL_TARGETS[target] : null;
-  const acc = special || state.accounts.find((a) => a.id === target);
+  const acc = special || (isRotatingTarget(target) ? ROTATING_TARGETS[target] : null) || state.accounts.find((a) => a.id === target);
   const balance = () => accountBalances(getState(), todayISO()).get(target) ?? 0;
   if (kind === 'deposit') {
     const free = () => monthStats(getState(), monthKey(date())).toDistribute;

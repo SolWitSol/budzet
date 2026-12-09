@@ -288,3 +288,22 @@ test('"Na rotacyjnych" = pool − card spending this month, included in the tota
   assert.deepEqual(normalizeState(JSON.parse(JSON.stringify(s))).settings.rotatingPool, { Adam: 200000, Ada: 150000 });
   assert.equal(normalizeState({ ...JSON.parse(JSON.stringify(s)), settings: { migrations: s.settings.migrations, rotatingPool: { Adam: -5, Ada: 'x' } } }).settings.rotatingPool.Adam, 200000);
 });
+
+test('rotating accounts as deposit targets: a deposit raises the balance and total; setting the balance changes the pool', async () => {
+  const { rotatingBalance, setRotatingBalance } = await import('../src/js/core/calc.js');
+  const s = createDefaultState();
+  s.transactions.push(tx('income', '2026-12-01', 1000000, { person: 'Adam' }));
+  const dep = tx('deposit', '2026-12-03', 50000, { accountId: '@rot_adam' });
+  assert.equal(validateTransaction(dep, s), null);
+  assert.ok(validateTransaction(tx('spend', '2026-12-03', 100, { accountId: '@rot_adam' }), s)); // deposit-only
+  s.transactions.push(dep, tx('spend', '2026-12-05', 20000, { accountId: 'acc_car', card: 'Adam' }));
+  const m = monthStats(s, '2026-12');
+  assert.equal(m.toDistribute, 1000000 - 50000); // the deposit comes from income
+  assert.equal(rotatingBalance(s, 'Adam', '2026-12-09'), 200000 + 50000 - 20000);
+  assert.equal(rotatingBalance(s, 'Ada', '2026-12-09'), 200000);
+  assert.equal(position(s, { month: '2026-12', uptoDate: '2026-12-09' }).rotating, 230000 + 200000);
+  setRotatingBalance(s, 'Adam', 100000, '2026-12-09');
+  assert.equal(rotatingBalance(s, 'Adam', '2026-12-09'), 100000);
+  assert.equal(rotatingBalance(s, 'Adam', '2027-01-15'), 100000 + 20000); // next month: the card spending of December is settled
+  assert.deepEqual(normalizeState(JSON.parse(JSON.stringify(s))).transactions.filter((t) => t.accountId === '@rot_adam').length, 1);
+});

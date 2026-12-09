@@ -28,9 +28,17 @@ export const SPECIAL_TARGETS = {
 };
 export const isSpecialTarget = (id) => Object.hasOwn(SPECIAL_TARGETS, id);
 
+/** Rotating accounts: physical accounts that only receive deposits; their balance is worked out in calc.js (rotatingBalance). */
+export const ROTATING_TARGETS = {
+  '@rot_adam': { name: 'Rotacyjne Adam', color: '#fb7185', card: 'Adam' },
+  '@rot_ada': { name: 'Rotacyjne Ada', color: '#c084fc', card: 'Ada' },
+};
+export const isRotatingTarget = (id) => Object.hasOwn(ROTATING_TARGETS, id);
+
 /** Name and color of an account or a special deposit target; removed accounts keep their name with a suffix. */
 export function targetInfo(state, id) {
   if (isSpecialTarget(id)) return SPECIAL_TARGETS[id];
+  if (isRotatingTarget(id)) return ROTATING_TARGETS[id];
   const a = state.accounts.find((x) => x.id === id);
   return a ? { name: a.deleted ? `${a.name} (usunięte)` : a.name, color: a.color } : { name: '?', color: '#94a3b8' };
 }
@@ -138,7 +146,7 @@ export function validateTransaction(tx, state) {
   if (typeof tx.note !== 'string' || tx.note.length > 200) return 'Opis może mieć maks. 200 znaków.';
   if (tx.by !== undefined && tx.by !== null && !PEOPLE.includes(tx.by)) return 'Nieprawidłowa osoba.';
   const accountIds = new Set(state.accounts.map((a) => a.id));
-  if (tx.type === 'deposit') for (const id of Object.keys(SPECIAL_TARGETS)) accountIds.add(id);
+  if (tx.type === 'deposit') for (const id of [...Object.keys(SPECIAL_TARGETS), ...Object.keys(ROTATING_TARGETS)]) accountIds.add(id);
   if (tx.type === SET_BALANCE) {
     if (!isInt(tx.amount) || Math.abs(tx.amount) > 1e13) return 'Saldo jest nieprawidłowe.';
     return accountIds.has(tx.accountId) ? null : 'Wybierz konto wirtualne.';

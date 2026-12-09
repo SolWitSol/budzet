@@ -1,7 +1,7 @@
 import { h, toast } from '../ui/dom.js';
 import { formatMoney } from '../core/money.js';
 import { todayISO, isValidDate, monthKey, monthLabel } from '../core/dates.js';
-import { PEOPLE, SPECIAL_TARGETS } from '../core/model.js';
+import { PEOPLE, SPECIAL_TARGETS, ROTATING_TARGETS } from '../core/model.js';
 import { monthStats } from '../core/calc.js';
 import { buildBulkTransactions, pendingDelta } from '../core/bulk.js';
 import { update, getState } from '../store.js';
@@ -17,7 +17,7 @@ export function bulkForm() {
   const groups = [
     { title: 'Przychody', kind: 'income', items: PEOPLE.map((p) => ({ target: p, label: p })) },
     { title: 'Wydatki stałe', kind: 'expense', items: activeCategories(state).filter((c) => !c.special).map((c) => ({ target: c.id, label: c.name, subs: c.subs })) },
-    { title: 'Wpłaty na konta wirtualne', kind: 'deposit', items: [...activeAccounts(state).map((a) => ({ target: a.id, label: a.name, color: a.color })), ...Object.entries(SPECIAL_TARGETS).map(([id, t]) => ({ target: id, label: t.name, color: t.color }))] },
+    { title: 'Wpłaty na konta wirtualne', kind: 'deposit', items: [...activeAccounts(state).map((a) => ({ target: a.id, label: a.name, color: a.color })), ...Object.entries(SPECIAL_TARGETS).map(([id, t]) => ({ target: id, label: t.name, color: t.color })), ...Object.entries(ROTATING_TARGETS).map(([id, t]) => ({ target: id, label: t.name, color: t.color }))] },
     { title: 'Wydatki z kont wirtualnych', kind: 'spend', items: activeAccounts(state).map((a) => ({ target: a.id, label: a.name, color: a.color, subs: a.subs })) },
   ].filter((g) => g.items.length);
 

@@ -1157,9 +1157,17 @@ const SPECIAL_TARGETS = {
 };
 const isSpecialTarget = (id) => Object.hasOwn(SPECIAL_TARGETS, id);
 
+/** Rotating accounts: physical accounts that only receive deposits; their balance is worked out in calc.js (rotatingBalance). */
+const ROTATING_TARGETS = {
+  '@rot_adam': { name: 'Rotacyjne Adam', color: '#fb7185', card: 'Adam' },
+  '@rot_ada': { name: 'Rotacyjne Ada', color: '#c084fc', card: 'Ada' },
+};
+const isRotatingTarget = (id) => Object.hasOwn(ROTATING_TARGETS, id);
+
 /** Name and color of an account or a special deposit target; removed accounts keep their name with a suffix. */
 function targetInfo(state, id) {
   if (isSpecialTarget(id)) return SPECIAL_TARGETS[id];
+  if (isRotatingTarget(id)) return ROTATING_TARGETS[id];
   const a = state.accounts.find((x) => x.id === id);
   return a ? { name: a.deleted ? `${a.name} (usunięte)` : a.name, color: a.color } : { name: '?', color: '#94a3b8' };
 }
@@ -1267,7 +1275,7 @@ function validateTransaction(tx, state) {
   if (typeof tx.note !== 'string' || tx.note.length > 200) return 'Opis może mieć maks. 200 znaków.';
   if (tx.by !== undefined && tx.by !== null && !PEOPLE.includes(tx.by)) return 'Nieprawidłowa osoba.';
   const accountIds = new Set(state.accounts.map((a) => a.id));
-  if (tx.type === 'deposit') for (const id of Object.keys(SPECIAL_TARGETS)) accountIds.add(id);
+  if (tx.type === 'deposit') for (const id of [...Object.keys(SPECIAL_TARGETS), ...Object.keys(ROTATING_TARGETS)]) accountIds.add(id);
   if (tx.type === SET_BALANCE) {
     if (!isInt(tx.amount) || Math.abs(tx.amount) > 1e13) return 'Saldo jest nieprawidłowe.';
     return accountIds.has(tx.accountId) ? null : 'Wybierz konto wirtualne.';
@@ -1593,7 +1601,7 @@ function nextColor(state) {
 }
 const nextAccountColor = nextColor;
 
-return { SCHEMA_VERSION, CARDS, DEFAULT_POOL, LOCATIONS, isPhysical, SPECIAL_TARGETS, isSpecialTarget, targetInfo, TX_TYPES, SET_BALANCE, SET_BALANCE_LABEL, PEOPLE, CURRENCIES, SNAPSHOT_FIELDS, DEFAULT_THRESHOLD, newId, PALETTE, ACCOUNT_COLORS, createDefaultState, validateTransaction, entryProblem, cleanTransaction, normalizeState, sortByOrder, validateAccountInput, validateCategoryInput, accountUsage, categoryUsage, canDeleteAccount, canDeleteCategory, nextColor, nextAccountColor };
+return { SCHEMA_VERSION, CARDS, DEFAULT_POOL, LOCATIONS, isPhysical, SPECIAL_TARGETS, isSpecialTarget, ROTATING_TARGETS, isRotatingTarget, targetInfo, TX_TYPES, SET_BALANCE, SET_BALANCE_LABEL, PEOPLE, CURRENCIES, SNAPSHOT_FIELDS, DEFAULT_THRESHOLD, newId, PALETTE, ACCOUNT_COLORS, createDefaultState, validateTransaction, entryProblem, cleanTransaction, normalizeState, sortByOrder, validateAccountInput, validateCategoryInput, accountUsage, categoryUsage, canDeleteAccount, canDeleteCategory, nextColor, nextAccountColor };
 })();
 
 // ---- core/recurring.js ----
@@ -2111,7 +2119,7 @@ return { parseAmount, parseRate, convertCents, sumCents, formatMoney, formatShor
 __modules['core/calc.js'] = (() => {
 const { convertCents } = __modules['core/money.js'];
 const { lastDayOfMonth, monthKey, monthsOfYear, addDays } = __modules['core/dates.js'];
-const { SNAPSHOT_FIELDS, SET_BALANCE } = __modules['core/model.js'];
+const { SNAPSHOT_FIELDS, SET_BALANCE, ROTATING_TARGETS } = __modules['core/model.js'];
 const { effectiveRate } = __modules['core/fx.js'];
 /** Balance of every virtual account after all transactions dated on or before `uptoDate` (null = all). */
 function accountBalances(state, uptoDate = null) {
@@ -2229,6 +2237,29 @@ function resolveSnapshot(state, key) {
 }
 
 /**
+ * Money on a rotating account (Adam / Ada) at the end of `date`: the pool (what it is topped up to every month; set in
+ * Ustawienia / Ustaw salda) + everything deposited on it − what its card paid in that month so far (the missing part is
+ * transferred at month end, so earlier months are settled).
+ */
+function rotatingBalance(state, card, date) {
+  const targetId = Object.keys(ROTATING_TARGETS).find((id) => ROTATING_TARGETS[id].card === card);
+  const month = monthKey(date);
+  let value = state.settings.rotatingPool?.[card] ?? 0;
+  for (const t of state.transactions) {
+    if (t.date > date) continue;
+    if (t.type === 'deposit' && t.accountId === targetId) value += t.amount;
+    else if (t.card === card && monthKey(t.date) === month && (t.type === 'spend' || t.type === 'expense')) value -= t.amount;
+  }
+  return value;
+}
+
+/** Changes the pool so that the account holds exactly `value` on `date`. */
+function setRotatingBalance(state, card, value, date) {
+  const current = rotatingBalance(state, card, date);
+  state.settings.rotatingPool = { ...state.settings.rotatingPool, [card]: (state.settings.rotatingPool?.[card] ?? 0) + (value - current) };
+}
+
+/**
  * Full money position at the end of `key` month, or "now" when `uptoDate` is today.
  * razem = ING + OKO + accounts kept elsewhere + ŻR + cash in USD/EUR (in PLN).
  * Accounts on OKO/ING are already inside those bank balances, so they are not added twice.
@@ -2252,12 +2283,7 @@ function position(state, { month, uptoDate = null, useSnapshotRates = false }) {
   const eurPLN = rates.EUR.rate ? convertCents(val('eur'), rates.EUR.rate) : 0;
   const missingRates = ['USD', 'EUR'].filter((c) => !rates[c].rate && val(c.toLowerCase()) > 0);
 
-  // Rotating accounts: topped up to the pool at month end, so what is on them = pool − what the card paid for this month so far.
-  const pool = state.settings.rotatingPool || {};
-  const rotatingBy = { Adam: pool.Adam ?? 0, Ada: pool.Ada ?? 0 };
-  for (const t of state.transactions) {
-    if (t.card && monthKey(t.date) === month && t.date <= date && (t.type === 'spend' || t.type === 'expense')) rotatingBy[t.card] -= t.amount;
-  }
+  const rotatingBy = { Adam: rotatingBalance(state, 'Adam', date), Ada: rotatingBalance(state, 'Ada', date) };
   const rotating = rotatingBy.Adam + rotatingBy.Ada;
 
   const oko = val('oko');
@@ -2347,7 +2373,7 @@ function recentEntries(state, { count = 5, by = null } = {}) {
     .slice(0, count);
 }
 
-return { accountBalances, balanceSettingOn, accountStatus, monthStats, resolveSnapshot, position, yearStats, availableYears, accountFill, limitStatus, recentEntries };
+return { accountBalances, balanceSettingOn, accountStatus, monthStats, resolveSnapshot, rotatingBalance, setRotatingBalance, position, yearStats, availableYears, accountFill, limitStatus, recentEntries };
 })();
 
 // ---- views/common.js ----
@@ -2513,7 +2539,7 @@ const { h, field, toast } = __modules['ui/dom.js'];
 const { parseAmount, centsToInput, formatMoney } = __modules['core/money.js'];
 const { todayISO, isValidDate, monthKey, monthLabel } = __modules['core/dates.js'];
 const { monthStats } = __modules['core/calc.js'];
-const { TX_TYPES, PEOPLE, entryProblem, cleanTransaction, newId, SPECIAL_TARGETS, targetInfo, CARDS } = __modules['core/model.js'];
+const { TX_TYPES, PEOPLE, entryProblem, cleanTransaction, newId, SPECIAL_TARGETS, ROTATING_TARGETS, targetInfo, CARDS } = __modules['core/model.js'];
 const { update, getState } = __modules['store.js'];
 const { getPref } = __modules['prefs.js'];
 const { activeAccounts, activeCategories, chipGroup } = __modules['views/common.js'];
@@ -2538,7 +2564,7 @@ function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultType = 'sp
   const accountOpts = () => {
     const list = state.accounts.filter((a) => (!a.archived && !a.deleted) || a.id === values.accountId || a.id === values.toAccountId);
     const opts = list.map((a) => [a.id, targetInfo(state, a.id).name, a.color]);
-    return values.type === 'deposit' ? [...opts, ...Object.entries(SPECIAL_TARGETS).map(([id, t]) => [id, t.name, t.color])] : opts;
+    return values.type === 'deposit' ? [...opts, ...Object.entries({ ...SPECIAL_TARGETS, ...ROTATING_TARGETS }).map(([id, t]) => [id, t.name, t.color])] : opts;
   };
   const categoryOpts = () => {
     const list = state.categories.filter((c) => !c.archived || c.id === values.categoryId);
@@ -3560,7 +3586,7 @@ __modules['views/entrySheet.js'] = (() => {
 const { h, openDialog, toast } = __modules['ui/dom.js'];
 const { formatMoney } = __modules['core/money.js'];
 const { todayISO, isValidDate, formatDate, monthKey } = __modules['core/dates.js'];
-const { cleanTransaction, entryProblem, newId, SPECIAL_TARGETS, isSpecialTarget, CARDS } = __modules['core/model.js'];
+const { cleanTransaction, entryProblem, newId, SPECIAL_TARGETS, ROTATING_TARGETS, isSpecialTarget, isRotatingTarget, CARDS } = __modules['core/model.js'];
 const { accountBalances, accountStatus, monthStats, limitStatus } = __modules['core/calc.js'];
 const { makeRecurring } = __modules['core/recurring.js'];
 const { keypadPress, displayAmount, keypadCents } = __modules['core/keypad.js'];
@@ -3596,7 +3622,7 @@ function describe(state, kind, target, date) {
     };
   }
   const special = isSpecialTarget(target) ? SPECIAL_TARGETS[target] : null;
-  const acc = special || state.accounts.find((a) => a.id === target);
+  const acc = special || (isRotatingTarget(target) ? ROTATING_TARGETS[target] : null) || state.accounts.find((a) => a.id === target);
   const balance = () => accountBalances(getState(), todayISO()).get(target) ?? 0;
   if (kind === 'deposit') {
     const free = () => monthStats(getState(), monthKey(date())).toDistribute;
@@ -3776,7 +3802,7 @@ __modules['views/entries.js'] = (() => {
 const { h, select, confirmDialog, toast } = __modules['ui/dom.js'];
 const { formatMoney } = __modules['core/money.js'];
 const { monthKey, monthLabel, formatDate, addMonths } = __modules['core/dates.js'];
-const { TX_TYPES, SET_BALANCE, SET_BALANCE_LABEL, SPECIAL_TARGETS, targetInfo } = __modules['core/model.js'];
+const { TX_TYPES, SET_BALANCE, SET_BALANCE_LABEL, SPECIAL_TARGETS, ROTATING_TARGETS, targetInfo } = __modules['core/model.js'];
 const TYPE_LABELS = { ...TX_TYPES, [SET_BALANCE]: SET_BALANCE_LABEL };
 const { update } = __modules['store.js'];
 const { getPref } = __modules['prefs.js'];
@@ -3812,7 +3838,7 @@ function renderEntries(ctx) {
 
   const months = new Set([monthKey(today), ...state.transactions.map((t) => monthKey(t.date))]);
   const monthOpts = [['all', 'Wszystkie miesiące'], ...[...months].sort().reverse().map((k) => [k, monthLabel(k)])];
-  const targetOpts = [['all', 'Wszystkie konta i kategorie'], ...state.accounts.map((a) => [a.id, `Konto: ${targetInfo(state, a.id).name}`]), ...Object.entries(SPECIAL_TARGETS).map(([id, t]) => [id, `Odłożone: ${t.name}`]), ...state.categories.map((c) => [c.id, `Kategoria: ${c.name}`])];
+  const targetOpts = [['all', 'Wszystkie konta i kategorie'], ...state.accounts.map((a) => [a.id, `Konto: ${targetInfo(state, a.id).name}`]), ...Object.entries(SPECIAL_TARGETS).map(([id, t]) => [id, `Odłożone: ${t.name}`]), ...Object.entries(ROTATING_TARGETS).map(([id, t]) => [id, `Konto: ${t.name}`]), ...state.categories.map((c) => [c.id, `Kategoria: ${c.name}`])];
 
   const list = state.transactions
     .filter((t) => f.month === 'all' || monthKey(t.date) === f.month)
@@ -3871,8 +3897,8 @@ __modules['views/start.js'] = (() => {
 const { h, confirmDialog, toast } = __modules['ui/dom.js'];
 const { formatMoney, formatShort } = __modules['core/money.js'];
 const { monthKey, monthLabel, formatDate } = __modules['core/dates.js'];
-const { PEOPLE, SPECIAL_TARGETS, accountUsage } = __modules['core/model.js'];
-const { position, monthStats, accountBalances, accountFill, limitStatus, accountStatus, recentEntries } = __modules['core/calc.js'];
+const { PEOPLE, SPECIAL_TARGETS, ROTATING_TARGETS, accountUsage } = __modules['core/model.js'];
+const { position, monthStats, accountBalances, accountFill, limitStatus, accountStatus, recentEntries, rotatingBalance } = __modules['core/calc.js'];
 const { paidSummary, dueItems, setPaid } = __modules['core/subs.js'];
 const { reminderDue } = __modules['core/reminder.js'];
 const { update, getFileHandle } = __modules['store.js'];
@@ -3900,6 +3926,14 @@ function specialTiles(state, month) {
   const dep = monthStats(state, month).depositsByAccount;
   return Object.entries(SPECIAL_TARGETS).map(([id, t]) => tile({
     kind: 'deposit', target: id, name: t.name, color: t.color, id: `tile-deposit-${id.slice(1)}`, sub: `w tym mies.: ${formatShort(dep.get(id) || 0)}`,
+  }));
+}
+
+function rotatingTiles(state, today, month) {
+  const dep = monthStats(state, month).depositsByAccount;
+  return Object.entries(ROTATING_TARGETS).map(([id, t]) => tile({
+    kind: 'deposit', target: id, name: t.name, color: t.color, id: `tile-deposit-${id.slice(1)}`,
+    sub: `${formatShort(rotatingBalance(state, t.card, today))} · wpłacono ${formatShort(dep.get(id) || 0)}`,
   }));
 }
 
@@ -4043,6 +4077,9 @@ function renderStart(ctx) {
         h('h2', { class: 'section-title' }, 'Wpłata na konto fizyczne'),
         h('div', { class: 'tiles' }, accountTiles(state, today, 'deposit', physicalAccounts(state)))));
     }
+    groups.push(h('section', { class: 'tiles-group', 'aria-label': 'Wpłata na konto rotacyjne' },
+      h('h2', { class: 'section-title' }, 'Wpłata na konta rotacyjne'),
+      h('div', { class: 'tiles' }, rotatingTiles(state, today, month))));
     groups.push(h('section', { class: 'tiles-group', 'aria-label': 'Wpłata na oszczędności' },
       h('h2', { class: 'section-title' }, 'Odłożenie na oszczędności'),
       h('div', { class: 'tiles' }, specialTiles(state, month))));
@@ -4257,7 +4294,7 @@ __modules['views/bulkForm.js'] = (() => {
 const { h, toast } = __modules['ui/dom.js'];
 const { formatMoney } = __modules['core/money.js'];
 const { todayISO, isValidDate, monthKey, monthLabel } = __modules['core/dates.js'];
-const { PEOPLE, SPECIAL_TARGETS } = __modules['core/model.js'];
+const { PEOPLE, SPECIAL_TARGETS, ROTATING_TARGETS } = __modules['core/model.js'];
 const { monthStats } = __modules['core/calc.js'];
 const { buildBulkTransactions, pendingDelta } = __modules['core/bulk.js'];
 const { update, getState } = __modules['store.js'];
@@ -4272,7 +4309,7 @@ function bulkForm() {
   const groups = [
     { title: 'Przychody', kind: 'income', items: PEOPLE.map((p) => ({ target: p, label: p })) },
     { title: 'Wydatki stałe', kind: 'expense', items: activeCategories(state).filter((c) => !c.special).map((c) => ({ target: c.id, label: c.name, subs: c.subs })) },
-    { title: 'Wpłaty na konta wirtualne', kind: 'deposit', items: [...activeAccounts(state).map((a) => ({ target: a.id, label: a.name, color: a.color })), ...Object.entries(SPECIAL_TARGETS).map(([id, t]) => ({ target: id, label: t.name, color: t.color }))] },
+    { title: 'Wpłaty na konta wirtualne', kind: 'deposit', items: [...activeAccounts(state).map((a) => ({ target: a.id, label: a.name, color: a.color })), ...Object.entries(SPECIAL_TARGETS).map(([id, t]) => ({ target: id, label: t.name, color: t.color })), ...Object.entries(ROTATING_TARGETS).map(([id, t]) => ({ target: id, label: t.name, color: t.color }))] },
     { title: 'Wydatki z kont wirtualnych', kind: 'spend', items: activeAccounts(state).map((a) => ({ target: a.id, label: a.name, color: a.color, subs: a.subs })) },
   ].filter((g) => g.items.length);
 
@@ -4528,7 +4565,9 @@ __modules['views/setBalances.js'] = (() => {
 const { h, toast } = __modules['ui/dom.js'];
 const { formatMoney } = __modules['core/money.js'];
 const { todayISO, formatDate, isValidDate, addDays } = __modules['core/dates.js'];
-const { accountBalances, balanceSettingOn } = __modules['core/calc.js'];
+const { accountBalances, balanceSettingOn, rotatingBalance, setRotatingBalance } = __modules['core/calc.js'];
+const { ROTATING_TARGETS } = __modules['core/model.js'];
+const { parseAmount } = __modules['core/money.js'];
 const { applyBalanceSettings } = __modules['core/bulk.js'];
 const { update, getState } = __modules['store.js'];
 const { section } = __modules['views/common.js'];
@@ -4546,6 +4585,7 @@ function setBalancesSection(ui, rerender) {
   const after = isValidDate(date) ? accountBalances(state, date) : new Map();
 
   const rows = [];
+  const rotRows = [];
   const dateErr = h('p', { class: 'field__error', id: 'sb-date-err' });
   const form = h('form', { class: 'quick', id: 'set-balances', novalidate: true, 'aria-label': 'Ustaw salda kont' },
     h('div', { class: 'quick__meta' },
@@ -4571,6 +4611,20 @@ function setBalancesSection(ui, rerender) {
             `stan dzień wcześniej: ${formatMoney(before.get(a.id) ?? 0)} · na koniec tego dnia: ${formatMoney(after.get(a.id) ?? 0)}`),
           err);
       })),
+    h('fieldset', { class: 'quick__group', 'data-kind': 'balance' },
+      h('legend', {}, 'Konta rotacyjne (fizyczne)'),
+      Object.values(ROTATING_TARGETS).map((t) => {
+        const id = `sb-rot-${t.card}`;
+        const now = isValidDate(date) ? rotatingBalance(state, t.card, date) : 0;
+        const input = h('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', id, class: 'quick__input', placeholder: formatMoney(now).replace(' zł', ''), 'aria-describedby': `${id}-hint ${id}-err` });
+        const err = h('p', { class: 'field__error', id: `${id}-err` });
+        rotRows.push({ card: t.card, input, err });
+        return h('div', { class: 'quick__row' },
+          h('label', { for: id }, h('span', { class: 'acc-card__dot', style: `background:${t.color};color:${t.color}`, 'aria-hidden': 'true' }), t.name),
+          input,
+          h('p', { class: 'field__hint quick__hint', id: `${id}-hint` }, `teraz na koncie: ${formatMoney(now)} (pula + wpłaty − zapłacone kartą w tym miesiącu)`),
+          err);
+      })),
     h('div', { class: 'form-actions quick__actions' }, h('button', { type: 'submit', class: 'btn btn--primary' }, 'Ustaw salda')),
     h('p', { class: 'muted' }, 'Wpisz aktualny stan tylko tych kont, które chcesz zmienić – puste pola zostają bez zmian. To nie jest przychód ani wydatek: nie zmienia statystyk, wydatków ani kwoty do rozdysponowania, zmienia tylko saldo (a przez nie oszczędności i „Razem do dyspozycji”). Wpisy z tego dnia i późniejsze liczą się od nowego salda. Ustawienie można usunąć w zakładce „Wpisy”. Salda ING, OKO, ŻR i walut ustawiasz w „Salda i waluty”.'));
 
@@ -4580,14 +4634,22 @@ function setBalancesSection(ui, rerender) {
     const draft = structuredClone(getState());
     const result = applyBalanceSettings(draft, { date: form.querySelector('#sb-date').value, rows: rows.map((r) => ({ accountId: r.accountId, text: r.input.value })) });
     dateErr.textContent = result.errors.date || '';
+    const setDate = form.querySelector('#sb-date').value;
+    const rotSet = [];
+    for (const r of rotRows) {
+      r.err.textContent = '';
+      if (!r.input.value.trim()) continue;
+      const parsed = parseAmount(r.input.value, { allowNegative: true });
+      if (!parsed.ok) { r.err.textContent = parsed.error; result.errors[`rot-${r.card}`] = parsed.error; } else if (isValidDate(setDate)) rotSet.push([r.card, parsed.value ?? 0]);
+    }
     for (const r of rows) {
       r.err.textContent = result.errors[r.accountId] || '';
       if (result.errors[r.accountId]) r.input.setAttribute('aria-invalid', 'true'); else r.input.removeAttribute('aria-invalid');
     }
     if (Object.keys(result.errors).length) { toast('Popraw zaznaczone pola – nic nie zostało zapisane.', 'error'); return; }
-    if (!result.count) { toast('Wpisz saldo przynajmniej jednego konta.', 'error'); return; }
-    update((s) => { s.transactions = draft.transactions; });
-    toast(`Ustawiono saldo ${result.count} ${result.count === 1 ? 'konta' : 'kont'} na ${formatDate(form.querySelector('#sb-date').value)}.`, 'success');
+    if (!result.count && !rotSet.length) { toast('Wpisz saldo przynajmniej jednego konta.', 'error'); return; }
+    update((s) => { s.transactions = draft.transactions; for (const [card, value] of rotSet) setRotatingBalance(s, card, value, setDate); });
+    toast(`Ustawiono saldo ${result.count + rotSet.length} ${result.count + rotSet.length === 1 ? 'konta' : 'kont'} na ${formatDate(form.querySelector('#sb-date').value)}.`, 'success');
   });
 
   return section('Ustaw salda kont wirtualnych', form);

@@ -77,3 +77,8 @@
 ## „Razem do dyspozycji” i „Na rotacyjnych”
 - Ekran główny pokazuje tylko „Razem do dyspozycji” i „Na rotacyjnych”. „Do rozdysponowania” jest przy wpłatach na konto i w „Wiele wpisów na raz” (oraz na Pulpicie).
 - Założenie: `settings.rotatingPool` (domyślnie 2000 zł na kartę, zmiana w Ustawieniach) to kwota, do której konto rotacyjne jest co miesiąc dobijane. „Na rotacyjnych” = pula − wydatki oznaczone kartą w danym miesiącu (do wybranego dnia). `position().total` zawiera tę kwotę (bo pieniądze na rotacyjnych leżą fizycznie poza ING/OKO).
+
+## Rotacyjne jako konta fizyczne przyjmujące wpłaty
+- `ROTATING_TARGETS` (`@rot_adam`, `@rot_ada`): cele wpłat (tylko wpłaty z przychodów; widoczne w „Wpłata na konto”, w „Wiele wpisów na raz” i filtrach, nie na ekranie wydatków).
+- Saldo: `rotatingBalance` = pula + wpłaty − zapłacone kartą w danym miesiącu. Wpłata podnosi saldo, „Na rotacyjnych” i „Razem do dyspozycji”, a zmniejsza „do rozdysponowania”.
+- Kwotę ustawisz w „Ustaw salda kont" (sekcja Konta rotacyjne) albo w Ustawieniach (pula); `setRotatingBalance` przelicza pulę tak, by saldo na wybrany dzień było dokładnie takie, jak wpisano.

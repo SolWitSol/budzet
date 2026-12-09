@@ -2,7 +2,7 @@ import { h, field, toast } from '../ui/dom.js';
 import { parseAmount, centsToInput, formatMoney } from '../core/money.js';
 import { todayISO, isValidDate, monthKey, monthLabel } from '../core/dates.js';
 import { monthStats } from '../core/calc.js';
-import { TX_TYPES, PEOPLE, entryProblem, cleanTransaction, newId, SPECIAL_TARGETS, targetInfo, CARDS } from '../core/model.js';
+import { TX_TYPES, PEOPLE, entryProblem, cleanTransaction, newId, SPECIAL_TARGETS, ROTATING_TARGETS, targetInfo, CARDS } from '../core/model.js';
 import { update, getState } from '../store.js';
 import { getPref } from '../prefs.js';
 import { activeAccounts, activeCategories, chipGroup } from './common.js';
@@ -28,7 +28,7 @@ export function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultTyp
   const accountOpts = () => {
     const list = state.accounts.filter((a) => (!a.archived && !a.deleted) || a.id === values.accountId || a.id === values.toAccountId);
     const opts = list.map((a) => [a.id, targetInfo(state, a.id).name, a.color]);
-    return values.type === 'deposit' ? [...opts, ...Object.entries(SPECIAL_TARGETS).map(([id, t]) => [id, t.name, t.color])] : opts;
+    return values.type === 'deposit' ? [...opts, ...Object.entries({ ...SPECIAL_TARGETS, ...ROTATING_TARGETS }).map(([id, t]) => [id, t.name, t.color])] : opts;
   };
   const categoryOpts = () => {
     const list = state.categories.filter((c) => !c.archived || c.id === values.categoryId);

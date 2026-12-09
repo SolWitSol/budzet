@@ -1,7 +1,9 @@
 import { h, toast } from '../ui/dom.js';
 import { formatMoney } from '../core/money.js';
 import { todayISO, formatDate, isValidDate, addDays } from '../core/dates.js';
-import { accountBalances, balanceSettingOn } from '../core/calc.js';
+import { accountBalances, balanceSettingOn, rotatingBalance, setRotatingBalance } from '../core/calc.js';
+import { ROTATING_TARGETS } from '../core/model.js';
+import { parseAmount } from '../core/money.js';
 import { applyBalanceSettings } from '../core/bulk.js';
 import { update, getState } from '../store.js';
 import { section } from './common.js';
@@ -20,6 +22,7 @@ export function setBalancesSection(ui, rerender) {
   const after = isValidDate(date) ? accountBalances(state, date) : new Map();
 
   const rows = [];
+  const rotRows = [];
   const dateErr = h('p', { class: 'field__error', id: 'sb-date-err' });
   const form = h('form', { class: 'quick', id: 'set-balances', novalidate: true, 'aria-label': 'Ustaw salda kont' },
     h('div', { class: 'quick__meta' },
@@ -45,6 +48,20 @@ export function setBalancesSection(ui, rerender) {
             `stan dzień wcześniej: ${formatMoney(before.get(a.id) ?? 0)} · na koniec tego dnia: ${formatMoney(after.get(a.id) ?? 0)}`),
           err);
       })),
+    h('fieldset', { class: 'quick__group', 'data-kind': 'balance' },
+      h('legend', {}, 'Konta rotacyjne (fizyczne)'),
+      Object.values(ROTATING_TARGETS).map((t) => {
+        const id = `sb-rot-${t.card}`;
+        const now = isValidDate(date) ? rotatingBalance(state, t.card, date) : 0;
+        const input = h('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', id, class: 'quick__input', placeholder: formatMoney(now).replace(' zł', ''), 'aria-describedby': `${id}-hint ${id}-err` });
+        const err = h('p', { class: 'field__error', id: `${id}-err` });
+        rotRows.push({ card: t.card, input, err });
+        return h('div', { class: 'quick__row' },
+          h('label', { for: id }, h('span', { class: 'acc-card__dot', style: `background:${t.color};color:${t.color}`, 'aria-hidden': 'true' }), t.name),
+          input,
+          h('p', { class: 'field__hint quick__hint', id: `${id}-hint` }, `teraz na koncie: ${formatMoney(now)} (pula + wpłaty − zapłacone kartą w tym miesiącu)`),
+          err);
+      })),
     h('div', { class: 'form-actions quick__actions' }, h('button', { type: 'submit', class: 'btn btn--primary' }, 'Ustaw salda')),
     h('p', { class: 'muted' }, 'Wpisz aktualny stan tylko tych kont, które chcesz zmienić – puste pola zostają bez zmian. To nie jest przychód ani wydatek: nie zmienia statystyk, wydatków ani kwoty do rozdysponowania, zmienia tylko saldo (a przez nie oszczędności i „Razem do dyspozycji”). Wpisy z tego dnia i późniejsze liczą się od nowego salda. Ustawienie można usunąć w zakładce „Wpisy”. Salda ING, OKO, ŻR i walut ustawiasz w „Salda i waluty”.'));
 
@@ -54,14 +71,22 @@ export function setBalancesSection(ui, rerender) {
     const draft = structuredClone(getState());
     const result = applyBalanceSettings(draft, { date: form.querySelector('#sb-date').value, rows: rows.map((r) => ({ accountId: r.accountId, text: r.input.value })) });
     dateErr.textContent = result.errors.date || '';
+    const setDate = form.querySelector('#sb-date').value;
+    const rotSet = [];
+    for (const r of rotRows) {
+      r.err.textContent = '';
+      if (!r.input.value.trim()) continue;
+      const parsed = parseAmount(r.input.value, { allowNegative: true });
+      if (!parsed.ok) { r.err.textContent = parsed.error; result.errors[`rot-${r.card}`] = parsed.error; } else if (isValidDate(setDate)) rotSet.push([r.card, parsed.value ?? 0]);
+    }
     for (const r of rows) {
       r.err.textContent = result.errors[r.accountId] || '';
       if (result.errors[r.accountId]) r.input.setAttribute('aria-invalid', 'true'); else r.input.removeAttribute('aria-invalid');
     }
     if (Object.keys(result.errors).length) { toast('Popraw zaznaczone pola – nic nie zostało zapisane.', 'error'); return; }
-    if (!result.count) { toast('Wpisz saldo przynajmniej jednego konta.', 'error'); return; }
-    update((s) => { s.transactions = draft.transactions; });
-    toast(`Ustawiono saldo ${result.count} ${result.count === 1 ? 'konta' : 'kont'} na ${formatDate(form.querySelector('#sb-date').value)}.`, 'success');
+    if (!result.count && !rotSet.length) { toast('Wpisz saldo przynajmniej jednego konta.', 'error'); return; }
+    update((s) => { s.transactions = draft.transactions; for (const [card, value] of rotSet) setRotatingBalance(s, card, value, setDate); });
+    toast(`Ustawiono saldo ${result.count + rotSet.length} ${result.count + rotSet.length === 1 ? 'konta' : 'kont'} na ${formatDate(form.querySelector('#sb-date').value)}.`, 'success');
   });
 
   return section('Ustaw salda kont wirtualnych', form);

@@ -1,8 +1,8 @@
 import { h, confirmDialog, toast } from '../ui/dom.js';
 import { formatMoney, formatShort } from '../core/money.js';
 import { monthKey, monthLabel, formatDate } from '../core/dates.js';
-import { PEOPLE, SPECIAL_TARGETS, accountUsage } from '../core/model.js';
-import { position, monthStats, accountBalances, accountFill, limitStatus, accountStatus, recentEntries } from '../core/calc.js';
+import { PEOPLE, SPECIAL_TARGETS, ROTATING_TARGETS, accountUsage } from '../core/model.js';
+import { position, monthStats, accountBalances, accountFill, limitStatus, accountStatus, recentEntries, rotatingBalance } from '../core/calc.js';
 import { paidSummary, dueItems, setPaid } from '../core/subs.js';
 import { reminderDue } from '../core/reminder.js';
 import { update, getFileHandle } from '../store.js';
@@ -31,6 +31,14 @@ function specialTiles(state, month) {
   const dep = monthStats(state, month).depositsByAccount;
   return Object.entries(SPECIAL_TARGETS).map(([id, t]) => tile({
     kind: 'deposit', target: id, name: t.name, color: t.color, id: `tile-deposit-${id.slice(1)}`, sub: `w tym mies.: ${formatShort(dep.get(id) || 0)}`,
+  }));
+}
+
+function rotatingTiles(state, today, month) {
+  const dep = monthStats(state, month).depositsByAccount;
+  return Object.entries(ROTATING_TARGETS).map(([id, t]) => tile({
+    kind: 'deposit', target: id, name: t.name, color: t.color, id: `tile-deposit-${id.slice(1)}`,
+    sub: `${formatShort(rotatingBalance(state, t.card, today))} · wpłacono ${formatShort(dep.get(id) || 0)}`,
   }));
 }
 
@@ -174,6 +182,9 @@ export function renderStart(ctx) {
         h('h2', { class: 'section-title' }, 'Wpłata na konto fizyczne'),
         h('div', { class: 'tiles' }, accountTiles(state, today, 'deposit', physicalAccounts(state)))));
     }
+    groups.push(h('section', { class: 'tiles-group', 'aria-label': 'Wpłata na konto rotacyjne' },
+      h('h2', { class: 'section-title' }, 'Wpłata na konta rotacyjne'),
+      h('div', { class: 'tiles' }, rotatingTiles(state, today, month))));
     groups.push(h('section', { class: 'tiles-group', 'aria-label': 'Wpłata na oszczędności' },
       h('h2', { class: 'section-title' }, 'Odłożenie na oszczędności'),
       h('div', { class: 'tiles' }, specialTiles(state, month))));

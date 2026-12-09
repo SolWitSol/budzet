@@ -438,7 +438,7 @@ await step('Wiele wpisów naraz: wszystkie pola widoczne, puste pomijane, błąd
   await tab('Wiele wpisów');
   const form = page.locator('#quick-form');
   const nInputs = await form.locator('.quick__input').count();
-  assert.equal(nInputs, 2 + 10 + 11 + 14); // Adam/Ada + categories (Kredyty 4+1, Media 3+1, Nadpłata) + deposits (8 accounts + 3 savings targets) + purchases (Auto 4+1, JDG 2+1, 6 plain)
+  assert.equal(nInputs, 2 + 10 + 13 + 14); // Adam/Ada + categories (Kredyty 4+1, Media 3+1, Nadpłata) + deposits (8 accounts + 3 savings targets + 2 rotating) + purchases (Auto 4+1, JDG 2+1, 6 plain)
   assert.equal(Number(await page.locator('#q-avail-total strong').first().getAttribute('data-cents')), before.free);
   await page.fill('#q-date', '2026-12-06');
   await page.fill('#q-income_Adam', '100');

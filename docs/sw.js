@@ -1,6 +1,6 @@
 // Service worker: lets the app open without internet. Own files: network first (always fresh when online),
 // Firebase SDK from gstatic (versioned URLs): cache first. Firestore, login and NBP traffic is never cached.
-const VERSION = '0ace4a591c1b';
+const VERSION = '4740e00d3cf6';
 const CACHE = `budzet-${VERSION}`;
 const SHELL = ['./', 'index.html', 'app.js', 'config.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/apple-touch-icon.png'];
 const SDK_RE = /^https:\/\/www\.gstatic\.com\/firebasejs\//;
