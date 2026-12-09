@@ -290,6 +290,8 @@ await step('Konta: ikona w kolorze konta, zmiana ikony i koloru, ikona idzie za 
   const iconColor = () => auto.locator('.row-form__head .acc-icon').evaluate((el) => getComputedStyle(el).color);
   const before = await iconColor();
   assert.equal(await auto.locator('.row-form__head .acc-icon svg').count(), 1);
+  assert.equal(await auto.locator('.iconpick__list').isVisible(), false, 'wybór ikony jest domyślnie zwinięty');
+  await auto.locator('.iconpick__summary').click();
   await auto.locator('.iconpick__opt[title="Serce"]').click();
   await auto.locator('.swatch').nth(3).click();
   await auto.getByRole('button', { name: 'Zapisz' }).click();
@@ -604,6 +606,23 @@ await step('Mobile: przyciski i pola mają min. 44 px wysokości', async () => {
   const small = await page.evaluate(() => [...document.querySelectorAll('main input[type="text"], main input[type="date"], main select, form .btn--primary')]
     .filter((el) => el.offsetParent && el.getBoundingClientRect().height < 44).map((el) => el.id || el.textContent));
   assert.deepEqual(small, []);
+});
+
+await step('Komputer: pasek sekcji jest przyklejony do góry przy przewijaniu, logo „Budżet domowy” prowadzi na stronę główną', async () => {
+  await page.setViewportSize({ width: 1280, height: 500 });
+  await tab('Wpisy');
+  await page.evaluate(() => { document.getElementById('app').style.minHeight = '3000px'; window.scrollTo(0, 1200); });
+  const pos = await page.evaluate(() => ({ y: window.scrollY, head: document.querySelector('.topbar').getBoundingClientRect().top, tabs: document.querySelector('.tabs').getBoundingClientRect().top, headH: document.querySelector('.topbar').offsetHeight }));
+  assert.ok(pos.y > 500, 'strona się przewinęła');
+  assert.equal(pos.head, 0);
+  assert.ok(Math.abs(pos.tabs - pos.headH) <= 1, `pasek sekcji tuż pod nagłówkiem (${pos.tabs} vs ${pos.headH})`);
+  await page.getByRole('link', { name: 'Konta', exact: true }).click(); // clickable from anywhere on the page
+  assert.equal(new URL(page.url()).hash, '#accounts');
+  await page.getByRole('link', { name: 'Budżet domowy – strona główna' }).click();
+  assert.equal(new URL(page.url()).hash, '#add');
+  assert.equal(await page.locator('.tabs__link.is-active').textContent(), 'Dodaj');
+  await page.evaluate(() => { document.getElementById('app').style.minHeight = ''; });
+  await page.setViewportSize({ width: 1280, height: 900 });
 });
 
 await step('Konsola przeglądarki bez błędów', async () => {

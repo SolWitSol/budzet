@@ -161,7 +161,8 @@ function renderHeader() {
   const pill = statusPill();
   return h('header', { class: 'topbar' },
     h('div', { class: 'topbar__inner' },
-      h('h1', { class: 'brand' }, h('span', { class: 'brand__mark', 'aria-hidden': 'true' }, 'zł'), 'Budżet domowy'),
+      h('h1', { class: 'brand' }, h('a', { href: '#add', class: 'brand__link', 'aria-label': 'Budżet domowy – strona główna', onclick: (e) => { e.preventDefault(); go('add'); } },
+        h('span', { class: 'brand__mark', 'aria-hidden': 'true' }, 'zł'), 'Budżet domowy')),
       h('button', { type: 'button', class: `save-status ${pill.cls}`, id: 'save-status', title: 'Zobacz ustawienia zapisu', onclick: () => go('data') },
         '● ', pill.text)));
 }
@@ -172,6 +173,13 @@ function renderNav() {
   return h('nav', { class: 'tabs', 'aria-label': 'Sekcje' },
       h('ul', {}, NAV.map(([id, label, ico]) => h('li', {}, h('a', { href: `#${id}`, class: `tabs__link${current === id ? ' is-active' : ''}`, 'aria-current': current === id ? 'page' : null, onclick: (e) => { e.preventDefault(); go(id); } }, icon(ico), h('span', { class: 'tabs__label' }, label))))));
 }
+
+/** The tab bar sticks right under the header on computers; it needs to know how tall the header is. */
+function syncTopbarHeight() {
+  const bar = document.querySelector('.topbar');
+  if (bar) document.documentElement.style.setProperty('--topbar-h', `${bar.offsetHeight}px`);
+}
+window.addEventListener('resize', syncTopbarHeight);
 
 function render() {
   const root = document.getElementById('app');
@@ -197,6 +205,7 @@ function render() {
       content),
     renderNav(),
     h('footer', { class: 'footer container' }, cloud.info.ok ? 'Dane są na tym urządzeniu i we wspólnej chmurze Firebase. Kursy walut: NBP (tabela A).' : 'Dane zostają na tym komputerze. Kursy walut: NBP (tabela A).'));
+  syncTopbarHeight();
   if (active && document.getElementById(active)) document.getElementById(active).focus({ preventScroll: true });
   window.scrollTo(0, scrollY);
   const sheet = document.getElementById('sheet-wrap');

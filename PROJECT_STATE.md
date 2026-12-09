@@ -108,3 +108,6 @@
 - Pola `input[type=text]` mają globalnie `width:100%` (components.css) – własne wąskie pola (np. `.due .due__input`) muszą mieć selektor co najmniej tak samo szczegółowy.
 - „Nie z karty” → „Poza budżetem” (nazwa w UI; w danych nadal `card: 'none'`, więc istniejące wpisy i sumy bez zmian, brak migracji). Wybór wymaga opisu: `entryProblem`, pole opisu w arkuszu wpisu i formularzu, a w „do wyjaśnienia” (`cardStats`) wiersz sam prosi o opis (`assignCard(state, id, card, note)`). Księgowo nic się nie zmienia: to nadal wydatek z konta wirtualnego, tylko nie z karty rotacyjnej.
 - Kafelki przychodu: ikona „przychód” + Adam/Ada (`person_Adam`/`person_Ada` w `OWN_BY_ID`).
+- Ikonę ma też kategoria (pole `icon`, schemat v5); wybór w edycji jest zwijany („Zmień ikonę”, `iconPicker` = `<details>`).
+- Komputer (≥900 px): nagłówek i pasek sekcji są przyklejone (`--topbar-h` ustawiane w `syncTopbarHeight`), logo „zł Budżet domowy” to link na `#add`. Poniżej 900 px pasek jest dolny.
+- Kontrola ucięć na telefonach: skrypt sprawdzał 320/360/390/412 px, oba motywy, wszystkie ekrany i okna (ucięcia, wyjście poza ekran, nakładanie kontrolek). Znane fałszywe alarmy: ukryty tytuł okna wpisu (sr-only) i przyklejony pasek „Zapisz wszystko”.

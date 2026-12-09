@@ -244,6 +244,7 @@ export function normalizeState(input) {
       special: c.special === 'outside' || c.id === 'cat_outside' ? 'outside' : null,
       ...normalizeSubs(c),
       ...(isInt(c.order) ? { order: c.order } : {}),
+      ...(typeof c.icon === 'string' && ICON_KEY_RE.test(c.icon) ? { icon: c.icon } : {}),
     };
   });
   s.accounts = sortByOrder(s.accounts);

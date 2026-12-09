@@ -63,9 +63,10 @@ export function iconPicker({ account, id = 'icon', name = 'icon' }) {
     h('input', { type: 'radio', name, value, checked: value === current }),
     h('span', { class: 'iconpick__face', style: `color:${account.color}`, html: [].concat(keys).map(iconSvg).join('') }),
     h('span', { class: 'sr-only' }, label));
-  return h('fieldset', { class: 'iconpick field--wide', id },
-    h('legend', {}, 'Ikona konta'),
-    h('div', { class: 'iconpick__list' }, option('', 'Automatyczna', auto), iconChoices().map(([key, label]) => option(key, label, key))));
+  // Collapsed by default (it is long); the radios stay in the form, so saving works whether it is open or not.
+  return h('details', { class: 'iconpick field--wide', id },
+    h('summary', { class: 'iconpick__summary' }, h('span', { class: 'iconpick__now', style: `color:${account.color}`, 'aria-hidden': 'true', html: [].concat(current ? [current] : auto).map(iconSvg).join('') }), 'Zmień ikonę'),
+    h('div', { class: 'iconpick__list', role: 'radiogroup', 'aria-label': 'Ikona' }, option('', 'Automatyczna', auto), iconChoices().map(([key, label]) => option(key, label, key))));
 }
 
 /** Glowing indicator: green when paid, red when not. Never color-only: the row also says it in words. */

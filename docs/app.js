@@ -579,6 +579,7 @@ function normalizeState(input) {
       special: c.special === 'outside' || c.id === 'cat_outside' ? 'outside' : null,
       ...normalizeSubs(c),
       ...(isInt(c.order) ? { order: c.order } : {}),
+      ...(typeof c.icon === 'string' && ICON_KEY_RE.test(c.icon) ? { icon: c.icon } : {}),
     };
   });
   s.accounts = sortByOrder(s.accounts);
@@ -1898,9 +1899,10 @@ function iconPicker({ account, id = 'icon', name = 'icon' }) {
     h('input', { type: 'radio', name, value, checked: value === current }),
     h('span', { class: 'iconpick__face', style: `color:${account.color}`, html: [].concat(keys).map(iconSvg).join('') }),
     h('span', { class: 'sr-only' }, label));
-  return h('fieldset', { class: 'iconpick field--wide', id },
-    h('legend', {}, 'Ikona konta'),
-    h('div', { class: 'iconpick__list' }, option('', 'Automatyczna', auto), iconChoices().map(([key, label]) => option(key, label, key))));
+  // Collapsed by default (it is long); the radios stay in the form, so saving works whether it is open or not.
+  return h('details', { class: 'iconpick field--wide', id },
+    h('summary', { class: 'iconpick__summary' }, h('span', { class: 'iconpick__now', style: `color:${account.color}`, 'aria-hidden': 'true', html: [].concat(current ? [current] : auto).map(iconSvg).join('') }), 'Zmień ikonę'),
+    h('div', { class: 'iconpick__list', role: 'radiogroup', 'aria-label': 'Ikona' }, option('', 'Automatyczna', auto), iconChoices().map(([key, label]) => option(key, label, key))));
 }
 
 /** Glowing indicator: green when paid, red when not. Never color-only: the row also says it in words. */
@@ -4344,10 +4346,12 @@ function categoryRow(state, c, groupIds) {
   const usage = categoryUsage(state, c.id);
   const errEl = h('p', { class: 'form-error', role: 'alert' });
   const form = h('form', { class: `cat-row${c.archived ? ' is-archived' : ''}`, 'data-category': c.id, novalidate: true },
+    accountIcon(c),
     h('label', { class: 'sr-only', for: `cat-${c.id}-name` }, 'Nazwa kategorii'),
     h('input', { id: `cat-${c.id}-name`, name: 'name', type: 'text', maxlength: 40, value: c.name }),
     h('label', { class: 'cat-row__limit' }, h('span', {}, 'Limit (zł/mies.)'), h('input', { name: 'limit', type: 'text', inputmode: 'decimal', placeholder: 'brak', 'aria-label': `Limit miesięczny: ${c.name}`, value: c.limit ? centsToInput(c.limit) : '' })),
     colorPicker({ value: c.color, id: `cat-${c.id}-color`, name: 'color' }),
+    iconPicker({ account: c, id: `cat-${c.id}-icon` }),
     h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'loan', checked: c.loan }), 'kredyt'),
     h('span', { class: 'muted' }, `wpisów: ${usage}`),
     mover(state, 'category', c.id, c.name, groupIds),
@@ -4367,7 +4371,10 @@ function categoryRow(state, c, groupIds) {
     const limit = parseAmount(data.get('limit'));
     const err = validateCategoryInput({ name }, state, c.id) || (limit.ok ? null : `Limit: ${limit.error}`);
     if (err) { errEl.textContent = err; return; }
-    update((s) => { Object.assign(s.categories.find((x) => x.id === c.id), { name, loan: data.get('loan') === 'on', color: String(data.get('color')), limit: limit.value || 0, track: c.special ? false : data.get('track') === 'on' }); });
+    update((s) => { const target = s.categories.find((x) => x.id === c.id);
+      Object.assign(target, { name, loan: data.get('loan') === 'on', color: String(data.get('color')), limit: limit.value || 0, track: c.special ? false : data.get('track') === 'on' });
+      if (data.get('icon')) target.icon = String(data.get('icon')); else delete target.icon; // empty = automatic icon
+    });
     toast('Zapisano kategorię.', 'success');
   });
   return h('div', { class: 'row-wrap' }, form, subsEditor(c, 'category'));
@@ -4380,6 +4387,7 @@ function newCategoryForm(state) {
     h('input', { id: 'cat-new-name', name: 'name', type: 'text', maxlength: 40, placeholder: 'Nowa kategoria, np. Internet' }),
     h('label', { class: 'cat-row__limit' }, h('span', {}, 'Limit (zł/mies.)'), h('input', { name: 'limit', type: 'text', inputmode: 'decimal', placeholder: 'brak', 'aria-label': 'Limit miesięczny nowej kategorii' })),
     colorPicker({ value: nextColor(state), id: 'cat-new-color', name: 'color' }),
+    iconPicker({ account: { id: 'cat_new', name: '', color: nextColor(state) }, id: 'cat-new-icon' }),
     h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'loan' }), 'kredyt'),
     h('button', { type: 'submit', class: 'btn btn--primary btn--small' }, 'Dodaj kategorię'),
     errEl);
@@ -4390,7 +4398,7 @@ function newCategoryForm(state) {
     const limit = parseAmount(data.get('limit'));
     const err = validateCategoryInput({ name }, state) || (limit.ok ? null : `Limit: ${limit.error}`);
     if (err) { errEl.textContent = err; return; }
-    update((s) => { s.categories.push({ id: newId('cat'), name, loan: data.get('loan') === 'on', archived: false, track: true, special: null, subs: [], defaultSub: null, color: String(data.get('color')), limit: limit.value || 0 }); });
+    update((s) => { s.categories.push({ id: newId('cat'), name, loan: data.get('loan') === 'on', archived: false, track: true, special: null, subs: [], defaultSub: null, color: String(data.get('color')), limit: limit.value || 0, ...(data.get('icon') ? { icon: String(data.get('icon')) } : {}) }); });
     toast(`Dodano kategorię „${name}”.`, 'success');
   });
   return form;
@@ -5308,7 +5316,8 @@ function renderHeader() {
   const pill = statusPill();
   return h('header', { class: 'topbar' },
     h('div', { class: 'topbar__inner' },
-      h('h1', { class: 'brand' }, h('span', { class: 'brand__mark', 'aria-hidden': 'true' }, 'zł'), 'Budżet domowy'),
+      h('h1', { class: 'brand' }, h('a', { href: '#add', class: 'brand__link', 'aria-label': 'Budżet domowy – strona główna', onclick: (e) => { e.preventDefault(); go('add'); } },
+        h('span', { class: 'brand__mark', 'aria-hidden': 'true' }, 'zł'), 'Budżet domowy')),
       h('button', { type: 'button', class: `save-status ${pill.cls}`, id: 'save-status', title: 'Zobacz ustawienia zapisu', onclick: () => go('data') },
         '● ', pill.text)));
 }
@@ -5319,6 +5328,13 @@ function renderNav() {
   return h('nav', { class: 'tabs', 'aria-label': 'Sekcje' },
       h('ul', {}, NAV.map(([id, label, ico]) => h('li', {}, h('a', { href: `#${id}`, class: `tabs__link${current === id ? ' is-active' : ''}`, 'aria-current': current === id ? 'page' : null, onclick: (e) => { e.preventDefault(); go(id); } }, icon(ico), h('span', { class: 'tabs__label' }, label))))));
 }
+
+/** The tab bar sticks right under the header on computers; it needs to know how tall the header is. */
+function syncTopbarHeight() {
+  const bar = document.querySelector('.topbar');
+  if (bar) document.documentElement.style.setProperty('--topbar-h', `${bar.offsetHeight}px`);
+}
+window.addEventListener('resize', syncTopbarHeight);
 
 function render() {
   const root = document.getElementById('app');
@@ -5344,6 +5360,7 @@ function render() {
       content),
     renderNav(),
     h('footer', { class: 'footer container' }, cloud.info.ok ? 'Dane są na tym urządzeniu i we wspólnej chmurze Firebase. Kursy walut: NBP (tabela A).' : 'Dane zostają na tym komputerze. Kursy walut: NBP (tabela A).'));
+  syncTopbarHeight();
   if (active && document.getElementById(active)) document.getElementById(active).focus({ preventScroll: true });
   window.scrollTo(0, scrollY);
   const sheet = document.getElementById('sheet-wrap');

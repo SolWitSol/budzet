@@ -98,10 +98,12 @@ function categoryRow(state, c, groupIds) {
   const usage = categoryUsage(state, c.id);
   const errEl = h('p', { class: 'form-error', role: 'alert' });
   const form = h('form', { class: `cat-row${c.archived ? ' is-archived' : ''}`, 'data-category': c.id, novalidate: true },
+    accountIcon(c),
     h('label', { class: 'sr-only', for: `cat-${c.id}-name` }, 'Nazwa kategorii'),
     h('input', { id: `cat-${c.id}-name`, name: 'name', type: 'text', maxlength: 40, value: c.name }),
     h('label', { class: 'cat-row__limit' }, h('span', {}, 'Limit (zł/mies.)'), h('input', { name: 'limit', type: 'text', inputmode: 'decimal', placeholder: 'brak', 'aria-label': `Limit miesięczny: ${c.name}`, value: c.limit ? centsToInput(c.limit) : '' })),
     colorPicker({ value: c.color, id: `cat-${c.id}-color`, name: 'color' }),
+    iconPicker({ account: c, id: `cat-${c.id}-icon` }),
     h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'loan', checked: c.loan }), 'kredyt'),
     h('span', { class: 'muted' }, `wpisów: ${usage}`),
     mover(state, 'category', c.id, c.name, groupIds),
@@ -121,7 +123,10 @@ function categoryRow(state, c, groupIds) {
     const limit = parseAmount(data.get('limit'));
     const err = validateCategoryInput({ name }, state, c.id) || (limit.ok ? null : `Limit: ${limit.error}`);
     if (err) { errEl.textContent = err; return; }
-    update((s) => { Object.assign(s.categories.find((x) => x.id === c.id), { name, loan: data.get('loan') === 'on', color: String(data.get('color')), limit: limit.value || 0, track: c.special ? false : data.get('track') === 'on' }); });
+    update((s) => { const target = s.categories.find((x) => x.id === c.id);
+      Object.assign(target, { name, loan: data.get('loan') === 'on', color: String(data.get('color')), limit: limit.value || 0, track: c.special ? false : data.get('track') === 'on' });
+      if (data.get('icon')) target.icon = String(data.get('icon')); else delete target.icon; // empty = automatic icon
+    });
     toast('Zapisano kategorię.', 'success');
   });
   return h('div', { class: 'row-wrap' }, form, subsEditor(c, 'category'));
@@ -134,6 +139,7 @@ function newCategoryForm(state) {
     h('input', { id: 'cat-new-name', name: 'name', type: 'text', maxlength: 40, placeholder: 'Nowa kategoria, np. Internet' }),
     h('label', { class: 'cat-row__limit' }, h('span', {}, 'Limit (zł/mies.)'), h('input', { name: 'limit', type: 'text', inputmode: 'decimal', placeholder: 'brak', 'aria-label': 'Limit miesięczny nowej kategorii' })),
     colorPicker({ value: nextColor(state), id: 'cat-new-color', name: 'color' }),
+    iconPicker({ account: { id: 'cat_new', name: '', color: nextColor(state) }, id: 'cat-new-icon' }),
     h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'loan' }), 'kredyt'),
     h('button', { type: 'submit', class: 'btn btn--primary btn--small' }, 'Dodaj kategorię'),
     errEl);
@@ -144,7 +150,7 @@ function newCategoryForm(state) {
     const limit = parseAmount(data.get('limit'));
     const err = validateCategoryInput({ name }, state) || (limit.ok ? null : `Limit: ${limit.error}`);
     if (err) { errEl.textContent = err; return; }
-    update((s) => { s.categories.push({ id: newId('cat'), name, loan: data.get('loan') === 'on', archived: false, track: true, special: null, subs: [], defaultSub: null, color: String(data.get('color')), limit: limit.value || 0 }); });
+    update((s) => { s.categories.push({ id: newId('cat'), name, loan: data.get('loan') === 'on', archived: false, track: true, special: null, subs: [], defaultSub: null, color: String(data.get('color')), limit: limit.value || 0, ...(data.get('icon') ? { icon: String(data.get('icon')) } : {}) }); });
     toast(`Dodano kategorię „${name}”.`, 'success');
   });
   return form;

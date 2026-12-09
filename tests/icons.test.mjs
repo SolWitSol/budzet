@@ -81,3 +81,13 @@ test('SVG Repo exports (xml header, DOCTYPE, <style> classes, #000, big viewBox)
   assert.match(svg, /viewBox="0 0 122 122"/);
   assert.match(svg, /fill="currentColor"/);
 });
+
+test('categories can have an icon too (safe key only) and old data without it still loads', () => {
+  const s = createDefaultState();
+  s.categories[0].icon = 'heart';
+  s.categories[1].icon = '../x';
+  const n = normalizeState(clone(s));
+  assert.equal(n.categories[0].icon, 'heart');
+  assert.equal('icon' in n.categories[1], false);
+  assert.equal(iconKeyFor({ ...n.categories[0] }), 'heart');
+});
