@@ -3,7 +3,8 @@ import { parseAmount, centsToInput, formatMoney } from '../core/money.js';
 import { LOCATIONS, isPhysical, DEFAULT_THRESHOLD, validateAccountInput, validateCategoryInput, canDeleteCategory, accountUsage, categoryUsage, newId, nextAccountColor, nextColor } from '../core/model.js';
 import { accountBalances } from '../core/calc.js';
 import { update } from '../store.js';
-import { section, colorPicker } from './common.js';
+import { section, colorPicker, iconPicker } from './common.js';
+import { accountIcon } from '../ui/icons.js';
 import { setBalancesSection } from './setBalances.js';
 import { deleteAccountDialog } from './itemDialogs.js';
 import { subsEditor, mover } from './subsEditor.js';
@@ -24,6 +25,7 @@ function readAccountForm(form) {
       opening: opening.value ?? 0,
       threshold: threshold.value ?? 0,
       color: String(data.get('color') || '#22d3ee'),
+      icon: String(data.get('icon') || ''),
     },
   };
 }
@@ -35,6 +37,7 @@ function accountFields(prefix, a) {
     h('div', { class: 'field' }, h('label', { for: `${prefix}-open` }, 'Saldo początkowe (zł)'), h('input', { id: `${prefix}-open`, name: 'opening', type: 'text', inputmode: 'decimal', value: centsToInput(a.opening) })),
     h('div', { class: 'field' }, h('label', { for: `${prefix}-thr` }, 'Ostrzegaj poniżej (zł)'), h('input', { id: `${prefix}-thr`, name: 'threshold', type: 'text', inputmode: 'decimal', value: centsToInput(a.threshold), 'aria-describedby': `${prefix}-thr-hint` }), h('p', { class: 'field__hint', id: `${prefix}-thr-hint` }, '0 = bez ostrzeżenia (minus i tak będzie czerwony)')),
     colorPicker({ value: a.color, id: `${prefix}-color` }),
+    iconPicker({ account: a, id: `${prefix}-icon` }),
   ];
 }
 
@@ -43,7 +46,7 @@ function accountRow(state, a, balance, groupIds) {
   const errEl = h('p', { class: 'form-error', role: 'alert' });
   const form = h('form', { class: `row-form${a.archived ? ' is-archived' : ''}`, 'data-account': a.id, novalidate: true },
     h('div', { class: 'row-form__head' },
-      h('span', { class: 'acc-card__dot', style: `background:${a.color};color:${a.color}`, 'aria-hidden': 'true' }),
+      accountIcon(a),
       h('strong', {}, a.name), mover(state, 'account', a.id, a.name, groupIds), a.archived ? h('span', { class: 'badge badge--info' }, 'zarchiwizowane') : null,
       h('span', { class: 'row-form__meta' }, `saldo ${formatMoney(balance)} · wpisów: ${usage}`)),
     h('div', { class: 'form-grid' }, accountFields(`acc-${a.id}`, a)),
@@ -60,7 +63,11 @@ function accountRow(state, a, balance, groupIds) {
     const { value, error } = readAccountForm(form);
     const err = error || validateAccountInput(value, state, a.id);
     if (err) { errEl.textContent = err; return; }
-    update((s) => { Object.assign(s.accounts.find((x) => x.id === a.id), value); });
+    update((s) => {
+      const target = s.accounts.find((x) => x.id === a.id);
+      Object.assign(target, value);
+      if (!value.icon) delete target.icon; // empty = automatic icon
+    });
     toast('Zapisano konto.', 'success');
   });
   return h('div', { class: 'row-wrap' }, form, subsEditor(a, 'account'));
@@ -77,7 +84,11 @@ function newAccountForm(state) {
     const { value, error } = readAccountForm(form);
     const err = error || validateAccountInput(value, state);
     if (err) { errEl.textContent = err; return; }
-    update((s) => { s.accounts.push({ id: newId('acc'), archived: false, deleted: false, subs: [], defaultSub: null, ...value }); });
+    update((s) => {
+      const acc = { id: newId('acc'), archived: false, deleted: false, subs: [], defaultSub: null, ...value };
+      if (!acc.icon) delete acc.icon;
+      s.accounts.push(acc);
+    });
     toast(`Dodano konto „${value.name}”.`, 'success');
   });
   return form;

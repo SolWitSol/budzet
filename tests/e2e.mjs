@@ -284,6 +284,26 @@ await step('Konta: dodanie, zmiana lokalizacji, blokada usunięcia, archiwizacja
   await auto.getByRole('button', { name: 'Zapisz' }).click();
 });
 
+await step('Konta: ikona w kolorze konta, zmiana ikony i koloru, ikona idzie za kolorem', async () => {
+  await tab('Konta i kategorie');
+  const auto = page.locator('form[data-account="acc_car"]');
+  const iconColor = () => auto.locator('.row-form__head .acc-icon').evaluate((el) => getComputedStyle(el).color);
+  const before = await iconColor();
+  assert.equal(await auto.locator('.row-form__head .acc-icon svg').count(), 1);
+  await auto.locator('.iconpick__opt[title="Serce"]').click();
+  await auto.locator('.swatch').nth(3).click();
+  await auto.getByRole('button', { name: 'Zapisz' }).click();
+  const again = page.locator('form[data-account="acc_car"]');
+  const after = await again.locator('.row-form__head .acc-icon').evaluate((el) => getComputedStyle(el).color);
+  assert.notEqual(after, before, 'kolor ikony zmienił się razem z kolorem konta');
+  assert.equal(await again.locator('.iconpick__opt input[value="heart"]').isChecked(), true);
+  await tab('Pulpit');
+  const card = await page.locator('.acc-card[data-account="acc_car"] .acc-icon').evaluate((el) => getComputedStyle(el).color);
+  assert.equal(card, after);
+  const data = await page.evaluate(() => JSON.parse(localStorage.getItem('budzet-domowy:v1') || localStorage.getItem(Object.keys(localStorage).find((k) => k.includes('budzet') && !k.includes('prefs'))) || '{}'));
+  assert.equal(data.accounts.find((a) => a.id === 'acc_car').icon, 'heart');
+});
+
 await step('Konta: wartości po zmianie lokalizacji konta Auto', async () => {
   await tab('Pulpit');
   const onOko = 15000 - 8000; // Zdrowie 150 + Randki -80 (Żarcie 0)
@@ -391,45 +411,30 @@ await step('Dane przetrwają przeładowanie strony', async () => {
   assert.equal(await accBalance('acc_car'), 115000);
 });
 
-await step('Arkusz: wpisywanie w kolumnach kategorii, Tab przechodzi dalej, sumy się zgadzają', async () => {
+await step('Arkusz: tylko do odczytu, liczby biorą się z wpisów i zgadzają z Pulpitem', async () => {
   await tab('Pulpit');
-  const fixedBefore = await cents('#kpi-month-outflow .kpi__value');
-  const freeBefore = await cents('#kpi-month-free .kpi__value');
+  const free = await cents('#kpi-month-free .kpi__value');
+  const income = await cents('#kpi-month-income .kpi__value');
   await tab('Arkusz');
-  await page.fill('#c-expense-cat_overpay-2026-12', '462');
-  await page.keyboard.press('Tab');
-  await page.waitForFunction(() => document.getElementById('c-expense-cat_overpay-2026-12').dataset.cents === '46200');
-  assert.equal(await page.evaluate(() => document.activeElement.id), 'c-deposit-acc_food-2026-12');
-  assert.equal(Number(await page.locator('#to-distribute-now').getAttribute('data-cents')), freeBefore - 46200);
-  // editing an existing single entry (Adam income 5000 -> 6000)
-  await page.fill('#c-income-Adam-2026-12', '6000');
-  await page.keyboard.press('Enter');
-  await page.waitForFunction(() => document.getElementById('c-income-Adam-2026-12').dataset.cents === '600000');
-  // clearing a cell removes the entry
-  await page.fill('#c-expense-cat_overpay-2026-12', '');
-  await page.keyboard.press('Enter');
-  await page.waitForFunction(() => document.getElementById('c-expense-cat_overpay-2026-12').dataset.cents === '0');
-  // invalid input is rejected
-  await page.fill('#c-expense-cat_overpay-2026-11', 'abc');
-  await page.keyboard.press('Enter');
-  await page.waitForFunction(() => /Wpisz liczbę/.test(document.getElementById('toast').textContent));
-  await page.fill('#c-expense-cat_overpay-2026-11', '');
-  await page.keyboard.press('Enter');
-  await tab('Pulpit');
-  assert.equal(await cents('#kpi-month-outflow .kpi__value'), fixedBefore);
-  assert.equal(await cents('#kpi-month-free .kpi__value'), freeBefore + 100000);
-  // a cell with two dated entries is read-only
+  assert.equal(await page.locator('#sheet input, #sheet textarea, #sheet select').count(), 0, 'w arkuszu nie ma pól do wpisywania');
+  assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById('sheet')).display), 'table');
+  assert.equal(Number(await page.locator('#to-distribute-now').getAttribute('data-cents')), free);
+  const adam = Number(await page.locator('#c-income-Adam-2026-12').getAttribute('data-cents'));
+  const ada = Number(await page.locator('#c-income-Ada-2026-12').getAttribute('data-cents'));
+  assert.equal(adam + ada, income);
+  // a new entry shows up in the sheet by itself (cell text is plain text, empty = "—")
   await addEntry({ type: 'income', amount: '10', person: 'Adam', note: 'zwrot' });
   await tab('Arkusz');
-  assert.equal(await page.locator('#c-income-Adam-2026-12').getAttribute('readonly'), '');
-  assert.equal(Number(await page.locator('#c-income-Adam-2026-12').getAttribute('data-cents')), 601000);
+  assert.equal(Number(await page.locator('#c-income-Adam-2026-12').getAttribute('data-cents')), adam + 1000);
+  assert.match(await page.locator('#c-income-Adam-2026-12').textContent(), /zł$/);
+  assert.equal((await page.locator('#c-expense-cat_overpay-2026-11').textContent()).trim(), '—');
+  await page.locator('#c-income-Adam-2026-12').click();
+  assert.equal(await page.evaluate(() => document.activeElement.tagName === 'INPUT'), false);
   await tab('Wpisy');
   await page.locator('#entries-table tbody tr', { hasText: 'zwrot' }).getByRole('button', { name: /Usuń/ }).click();
   await page.locator('dialog').getByRole('button', { name: 'Usuń' }).click();
   await tab('Arkusz');
-  await page.fill('#c-income-Adam-2026-12', '5000');
-  await page.keyboard.press('Enter');
-  await page.waitForFunction(() => document.getElementById('c-income-Adam-2026-12').dataset.cents === '500000');
+  assert.equal(Number(await page.locator('#c-income-Adam-2026-12').getAttribute('data-cents')), adam);
 });
 
 await step('Wiele wpisów naraz: wszystkie pola widoczne, puste pomijane, błąd blokuje zapis', async () => {
@@ -531,7 +536,7 @@ await step('Eksport i import kopii JSON', async () => {
   const path = resolve(SHOTS, 'kopia.json');
   await download.saveAs(path);
   const data = JSON.parse(readFileSync(path, 'utf8'));
-  assert.equal(data.version, 4);
+  assert.equal(data.version, 5);
   const count = data.transactions.length;
   await page.getByRole('button', { name: 'Wyczyść wszystkie dane' }).click();
   await page.locator('dialog').getByRole('button', { name: 'Usuń wszystko' }).click();

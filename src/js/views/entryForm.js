@@ -27,8 +27,8 @@ export function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultTyp
   // Accounts that are archived stay selectable when editing an old entry that uses them.
   const accountOpts = () => {
     const list = state.accounts.filter((a) => (!a.archived && !a.deleted) || a.id === values.accountId || a.id === values.toAccountId);
-    const opts = list.map((a) => [a.id, targetInfo(state, a.id).name, a.color]);
-    return values.type === 'deposit' ? [...opts, ...Object.entries({ ...SPECIAL_TARGETS, ...ROTATING_TARGETS }).map(([id, t]) => [id, t.name, t.color])] : opts;
+    const opts = list.map((a) => [a.id, targetInfo(state, a.id).name, a.color, a]);
+    return values.type === 'deposit' ? [...opts, ...Object.entries({ ...SPECIAL_TARGETS, ...ROTATING_TARGETS }).map(([id, t]) => [id, t.name, t.color, { id, name: t.name }])] : opts;
   };
   const categoryOpts = () => {
     const list = state.categories.filter((c) => !c.archived || c.id === values.categoryId);

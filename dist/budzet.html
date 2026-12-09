@@ -458,20 +458,14 @@ input:disabled, select:disabled { background: var(--c-surface-2); cursor: not-al
 .year-sheet td.grp-income + td.grp-fixed, .year-sheet td.calc + td.grp-fixed, .year-sheet td.grp-fixed + td.grp-deposit, .year-sheet td.calc + td.grp-spend, .year-sheet td.grp-spend + td.calc,
 .year-sheet th.grp-income + th.grp-fixed, .year-sheet th.calc + th.grp-fixed, .year-sheet th.grp-fixed + th.grp-deposit, .year-sheet th.calc + th.grp-spend, .year-sheet th.grp-spend + th.calc { border-left: 3px solid var(--c-border-strong); }
 .year-sheet tbody tr:nth-child(even) td:not(.calc) { background: rgb(255 255 255 / 0.025); }
-.year-sheet .cell:not(:placeholder-shown) { color: var(--c-text); }
 .year-sheet .year-sheet__col .acc-card__dot { width: 8px; height: 8px; margin-right: 4px; vertical-align: middle; }
 .year-sheet tr.is-current th[scope="row"] { color: var(--c-primary); box-shadow: inset 4px 0 0 var(--c-primary); }
 .year-sheet tr.is-current td { background: rgb(34 211 238 / 0.04); }
+.year-sheet td.num { padding: var(--sp-2) var(--sp-3); text-align: right; font-variant-numeric: tabular-nums; min-width: 6.5rem; color: var(--c-text); }
+.year-sheet td.is-empty { color: var(--c-muted); }
 .year-sheet td.calc { padding: var(--sp-2); text-align: right; color: var(--c-text); background: var(--c-surface-2); }
 .year-sheet td.calc--key { color: var(--k-free); font-weight: var(--fw-bold); background: rgb(34 211 238 / 0.07); }
 .year-sheet td.calc--key.is-neg, .year-sheet td.is-neg { color: var(--c-bad); }
-.year-sheet .cell { width: 118px; min-height: 42px; padding: 0 var(--sp-2); border: 1px solid transparent; border-radius: 6px; background: transparent; text-align: right; font-size: var(--fs-md); font-variant-numeric: tabular-nums; }
-.year-sheet .cell:hover { border-color: var(--c-border-strong); background: var(--c-bg); }
-.year-sheet .cell:focus { border-color: var(--c-primary); background: var(--c-bg); box-shadow: 0 0 0 2px rgb(34 211 238 / 0.25); outline: none; }
-.year-sheet .cell--locked { color: var(--c-muted); font-style: italic; cursor: help; }
-.year-sheet .cell[aria-invalid="true"] { border-color: var(--c-bad); }
-@media (pointer: coarse) { .year-sheet .cell { min-height: var(--tap); } }
-
 /* ---------- quick entry: all fields at once, one column ---------- */
 .quick { display: flex; flex-direction: column; gap: var(--sp-4); max-width: 640px; }
 .quick__meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: var(--sp-3); }
@@ -514,8 +508,22 @@ input:disabled, select:disabled { background: var(--c-surface-2); cursor: not-al
 @media (max-width: 600px) {
   .year-sheet tbody th, .year-sheet tfoot th { padding: var(--sp-2); font-size: var(--fs-sm); }
   .year-sheet .year-sheet__corner { padding: var(--sp-2); font-size: var(--fs-sm); }
-  .year-sheet .cell { width: 104px; }
-}
+  }
+
+/* ---------- account icons (single colour: follow the account colour through currentColor) ---------- */
+.acc-icon { display: inline-flex; align-items: center; justify-content: center; flex: none; align-self: center; }
+.acc-icon svg { width: 100%; height: 100%; display: block; }
+.acc-icon--md { width: 1.5rem; height: 1.5rem; }
+.acc-icon--sm { width: 1.1rem; height: 1.1rem; margin-right: 4px; vertical-align: middle; }
+.iconpick { border: 0; padding: 0; margin: 0; grid-column: 1 / -1; min-width: 0; }
+.iconpick legend { font-size: var(--fs-sm); color: var(--c-muted); padding: 0 0 var(--sp-1); }
+.iconpick__list { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.iconpick__opt { position: relative; cursor: pointer; }
+.iconpick__opt input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.iconpick__face { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 8px; border-radius: var(--radius-md); border: 1px solid var(--c-border); background: var(--c-surface); }
+.iconpick__face svg { width: 100%; height: 100%; }
+.iconpick__opt input:checked + .iconpick__face { border-color: currentColor; box-shadow: 0 0 0 2px currentColor; }
+.iconpick__opt input:focus-visible + .iconpick__face { outline: 2px solid var(--c-primary); outline-offset: 2px; }
 
 /* ===== Phone-first layout: bottom menu, tiles, entry sheet, compact lists =====
    Loaded last, so it refines components.css. Colors come only from tokens. */
@@ -1153,7 +1161,7 @@ __modules['core/model.js'] = (() => {
 const { isValidDate, isValidMonth } = __modules['core/dates.js'];
 // 2 = sub-categories, 3 = (withdrawn) rotating accounts, 4 = `card` tag on spend entries (paid from a rotating card of Adam / Ada).
 // Older files still load; older app versions refuse newer data instead of stripping the new fields.
-const SCHEMA_VERSION = 4;
+const SCHEMA_VERSION = 5;
 const CARDS = ['Adam', 'Ada'];
 const CARD_NONE = 'none'; // explicitly "not paid with a rotating card" (so the entry is not listed as unexplained)
 const DEFAULT_POOL = 200000; // what a rotating account is topped up to every month (grosze)
@@ -1257,6 +1265,7 @@ const PALETTE = [
 ];
 const ACCOUNT_COLORS = PALETTE;
 const HEX_RE = /^#[0-9a-f]{6}$/i;
+const ICON_KEY_RE = /^[a-z0-9_-]{1,40}$/;
 
 function createDefaultState() {
   return {
@@ -1361,7 +1370,7 @@ function cleanTransaction(tx) {
  */
 function normalizeState(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) fail('Plik nie zawiera danych budżetu.');
-  if (![1, 2, 3, SCHEMA_VERSION].includes(input.version)) fail(`Nieobsługiwana wersja danych (${String(input.version)}).`);
+  if (![1, 2, 3, 4, SCHEMA_VERSION].includes(input.version)) fail(`Nieobsługiwana wersja danych (${String(input.version)}).`);
   const s = createDefaultState();
 
   if (!Array.isArray(input.accounts)) fail('Brak listy kont.');
@@ -1379,6 +1388,7 @@ function normalizeState(input) {
       opening: a.opening, threshold: a.threshold, archived: a.archived === true, deleted: a.deleted === true,
       ...normalizeSubs(a),
       ...(isInt(a.order) ? { order: a.order } : {}),
+      ...(typeof a.icon === 'string' && ICON_KEY_RE.test(a.icon) ? { icon: a.icon } : {}),
     };
   });
   if (!Array.isArray(input.categories)) fail('Brak listy kategorii.');
@@ -1696,9 +1706,86 @@ function describeRecurring(state, r) {
 return { recurringTxId, makeRecurring, dueRecurring, applyRecurring, describeRecurring };
 })();
 
+// ---- ui/icons-custom.js ----
+__modules['ui/icons-custom.js'] = (() => {
+// Generated by `node tools/import-icons.mjs` from the SVG files in src/icons/. Do not edit by hand.
+const CUSTOM_ICONS = {};
+
+return { CUSTOM_ICONS };
+})();
+
+// ---- ui/iconset.js ----
+__modules['ui/iconset.js'] = (() => {
+// Account icons. Every icon is single-colour: it is drawn with `currentColor`, so it always has the colour
+// of the account it belongs to (the account colour is set as CSS `color` on the wrapper).
+// Own icons come from src/js/ui/icons-custom.js (generated by tools/import-icons.mjs from SVG files).
+const { CUSTOM_ICONS } = __modules['ui/icons-custom.js'];
+const LINE = 'fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"';
+
+// key: [label, svg body in a 24x24 box]
+const BUILT_IN = {
+  wallet: ['Portfel', '<path d="M4 7h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M4 7l11-3v3"/><circle cx="16" cy="13.5" r="1.2"/>'],
+  card: ['Karta', '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h4"/>'],
+  piggy: ['Skarbonka', '<path d="M5 11a7 6 0 0 1 12-3h2v3l1 1v3h-2l-1 2h-3v-1h-4v1H7l-1-2a5 5 0 0 1-1-4z"/><circle cx="15" cy="10" r=".6"/><path d="M10 7.5a2 2 0 0 1 3 0"/>'],
+  bank: ['Bank', '<path d="M3 9l9-5 9 5zM5 9v8M9.5 9v8M14.5 9v8M19 9v8M3 20h18"/>'],
+  shield: ['Tarcza', '<path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"/>'],
+  car: ['Auto', '<path d="M5 16V12l2-5h10l2 5v4M3 16h18M5 16v2M19 16v2"/><circle cx="8" cy="13" r=".8"/><circle cx="16" cy="13" r=".8"/>'],
+  heart: ['Serce', '<path d="M12 20s-8-5-8-11a4.5 4.5 0 0 1 8-2.5A4.5 4.5 0 0 1 20 9c0 6-8 11-8 11z"/>'],
+  health: ['Zdrowie', '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 8v8M8 12h8"/>'],
+  food: ['Jedzenie', '<path d="M7 3v8M5 3v5a2 2 0 0 0 4 0V3M7 11v10M17 21V3c-2 1-3 4-3 8h3"/>'],
+  cart: ['Zakupy', '<path d="M3 4h2l2 11h11l2-8H6"/><circle cx="9" cy="19" r="1.2"/><circle cx="17" cy="19" r="1.2"/>'],
+  home: ['Dom', '<path d="M4 11l8-7 8 7M6 10v10h12V10M10 20v-5h4v5"/>'],
+  briefcase: ['Firma', '<rect x="3" y="8" width="18" height="12" rx="2"/><path d="M9 8V6a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18"/>'],
+  tv: ['Telewizor', '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M9 21h6M8 3l4 3 4-3"/>'],
+  repeat: ['Subskrypcje', '<path d="M17 3l3 3-3 3M4 11V9a3 3 0 0 1 3-3h13M7 21l-3-3 3-3M20 13v2a3 3 0 0 1-3 3H4"/>'],
+  phone: ['Telefon', '<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/>'],
+  plane: ['Podróże', '<path d="M3 13l18-8-6 15-3-6z"/><path d="M12 14l-1 5"/>'],
+  gift: ['Prezent', '<rect x="4" y="9" width="16" height="11" rx="1"/><path d="M3 9h18v-3H3zM12 6v14M12 6c-1-3-5-3-5-1s3 1 5 1c2 0 5 1 5-1s-4-2-5 1z"/>'],
+  paw: ['Zwierzak', '<circle cx="7" cy="10" r="1.6"/><circle cx="11" cy="6.5" r="1.6"/><circle cx="15.5" cy="7" r="1.6"/><circle cx="18" cy="11.5" r="1.6"/><path d="M8 18c0-3 3-5 5-5s5 2 4 5c-1 2-3 1-4.5 1S8 20 8 18z"/>'],
+  book: ['Edukacja', '<path d="M4 5a2 2 0 0 1 2-2h13v15H6a2 2 0 0 0-2 2zM4 20a2 2 0 0 0 2 1h13v-3"/>'],
+  gamepad: ['Rozrywka', '<rect x="3" y="8" width="18" height="9" rx="4"/><path d="M8 10.5v4M6 12.5h4M16 11.5h.01M18 13.5h.01"/>'],
+  coffee: ['Kawiarnia', '<path d="M5 8h11v6a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4zM16 9h2a2 2 0 0 1 0 5h-2M8 3v2M12 3v2"/>'],
+  wrench: ['Naprawy', '<path d="M14 6a4 4 0 0 0 5 5l-9 9a2.1 2.1 0 0 1-3-3l9-9a4 4 0 0 0-2-2z"/>'],
+  coins: ['Monety', '<ellipse cx="9" cy="7" rx="5" ry="2.5"/><path d="M4 7v4c0 1.4 2.2 2.5 5 2.5M4 11v4c0 1.4 2.2 2.5 5 2.5M14 12.5c2.8 0 5-1 5-2.5V7M9 17.5c2.8 0 10-.6 10-2.5v-5"/>'],
+  star: ['Gwiazdka', '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>'],
+  bolt: ['Prąd', '<path d="M13 3L5 14h6l-1 7 8-11h-6z"/>'],
+};
+
+const DEFAULT_BY_ID = {
+  acc_food: 'food', acc_health: 'health', acc_dates: 'heart', acc_car: 'car', acc_jdg: 'briefcase', acc_subs: 'repeat',
+  acc_free_adam: 'wallet', acc_free_ada: 'wallet', '@rot_adam': 'card', '@rot_ada': 'card',
+  '@savings': 'piggy', '@ing': 'bank', '@zr': 'shield',
+};
+
+const KEY_RE = /^[a-z0-9_-]{1,40}$/;
+const slug = (text) => String(text ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ł/g, 'l').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+const ALL = new Map([
+  ...Object.entries(BUILT_IN).map(([k, [label, body]]) => [k, { label, svg: `<svg viewBox="0 0 24 24" ${LINE} aria-hidden="true" focusable="false">${body}</svg>` }]),
+  ...Object.entries(CUSTOM_ICONS).filter(([k]) => KEY_RE.test(k)).map(([k, v]) => [k, { label: v.label, svg: v.svg }]),
+]);
+
+const isIconKey = (key) => typeof key === 'string' && ALL.has(key);
+const iconChoices = () => [...ALL].map(([key, v]) => [key, v.label]);
+
+/** Which icon an account (or special target) shows: its own choice, an own icon named like the account, a default, else a wallet. */
+function iconKeyFor(item) {
+  if (item && isIconKey(item.icon)) return item.icon;
+  const byName = slug(item?.name);
+  if (byName && ALL.has(byName) && !(byName in BUILT_IN)) return byName;
+  return DEFAULT_BY_ID[item?.id] || 'wallet';
+}
+
+/** Trusted markup (our own constants or output of the import tool) – never built from user text. */
+const iconSvg = (key) => (ALL.get(key) || ALL.get('wallet')).svg;
+
+return { slug, isIconKey, iconChoices, iconKeyFor, iconSvg };
+})();
+
 // ---- ui/icons.js ----
 __modules['ui/icons.js'] = (() => {
 const { h } = __modules['ui/dom.js'];
+const { iconSvg, iconKeyFor } = __modules['ui/iconset.js'];
 // Small line icons for the bottom menu (our own static markup, no user text inside).
 const PATHS = {
   add: '<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',
@@ -1712,7 +1799,12 @@ function icon(name) {
   return h('span', { class: 'icon', 'aria-hidden': 'true', html: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${PATHS[name] || ''}</svg>` });
 }
 
-return { icon };
+/** Account icon in the account's colour: it follows `color` automatically (the svg uses currentColor). */
+function accountIcon(item, size = 'md') {
+  return h('span', { class: `acc-icon acc-icon--${size}`, style: `color:${item.color}`, 'aria-hidden': 'true', html: iconSvg(iconKeyFor(item)) });
+}
+
+return { icon, accountIcon };
 })();
 
 // ---- prefs.js ----
@@ -2474,7 +2566,9 @@ return { accountBalances, balanceSettingOn, accountStatus, monthStats, resolveSn
 
 // ---- views/common.js ----
 __modules['views/common.js'] = (() => {
+const { iconSvg, iconKeyFor, iconChoices, isIconKey } = __modules['ui/iconset.js'];
 const { h } = __modules['ui/dom.js'];
+const { accountIcon } = __modules['ui/icons.js'];
 const { formatMoney } = __modules['core/money.js'];
 const { accountStatus } = __modules['core/calc.js'];
 const { LOCATIONS, PALETTE, isPhysical } = __modules['core/model.js'];
@@ -2525,6 +2619,22 @@ function colorPicker({ name = 'color', value, id = 'color' }) {
       h('label', { class: 'swatch swatch--custom', style: `--sw:${custom || '#ffffff'}`, title: 'Dowolny kolor' }, radio, dot, picker)));
 }
 
+/**
+ * Icon choice for an account: "Automatyczna" (empty value) plus every available icon, drawn in the account's own colour.
+ * The value is read with FormData as `icon`.
+ */
+function iconPicker({ account, id = 'icon', name = 'icon' }) {
+  const current = isIconKey(account.icon) ? account.icon : '';
+  const auto = iconKeyFor({ ...account, icon: null });
+  const option = (value, label, key) => h('label', { class: 'iconpick__opt', title: label },
+    h('input', { type: 'radio', name, value, checked: value === current }),
+    h('span', { class: 'iconpick__face', style: `color:${account.color}`, html: iconSvg(key) }),
+    h('span', { class: 'sr-only' }, label));
+  return h('fieldset', { class: 'iconpick field--wide', id },
+    h('legend', {}, 'Ikona konta'),
+    h('div', { class: 'iconpick__list' }, option('', 'Automatyczna', auto), iconChoices().map(([key, label]) => option(key, label, key))));
+}
+
 /** Glowing indicator: green when paid, red when not. Never color-only: the row also says it in words. */
 function paidDot(paid) {
   return h('span', { class: `paid-dot ${paid ? 'is-paid' : 'is-unpaid'}`, 'aria-hidden': 'true' });
@@ -2539,7 +2649,7 @@ function miniBar(fraction, color, level = 'ok') {
 function accountCard(account, balance, used = true, fill = null) {
   const status = !used && balance === 0 ? 'empty' : accountStatus(balance, account.threshold);
   return h('article', { class: `acc-card acc-card--${status}`, 'data-account': account.id, title: LOCATIONS[account.location], style: `--ac:${account.color}` },
-    h('span', { class: 'acc-card__dot', 'aria-hidden': 'true' }),
+    accountIcon(account),
     h('h3', { class: 'acc-card__name' }, account.name),
     status === 'low' || status === 'negative' ? h('span', { class: `badge badge--${status} acc-card__badge`, title: STATUS_LABEL[status] }, STATUS_ICON[status]) : null,
     h('span', { class: 'acc-card__balance', 'data-cents': balance }, formatMoney(balance)),
@@ -2559,14 +2669,14 @@ function emptyState(text, action) {
 function chipGroup({ legend, id, name, options, value, onchange, error }) {
   return h('fieldset', { class: 'chips', id, 'aria-describedby': `${id}-err`, 'aria-invalid': error ? 'true' : null },
     h('legend', {}, legend),
-    h('div', { class: 'chips__list' }, options.map(([v, label, color]) => h('label', { class: `chip${v === value ? ' is-active' : ''}` },
+    h('div', { class: 'chips__list' }, options.map(([v, label, color, item]) => h('label', { class: `chip${v === value ? ' is-active' : ''}` },
       h('input', { type: 'radio', name, value: v, checked: v === value, onchange: () => onchange(v) }),
-      color ? h('span', { class: 'acc-card__dot', style: `background:${color};color:${color}`, 'aria-hidden': 'true' }) : null,
+      item ? accountIcon({ ...item, color }, 'sm') : color ? h('span', { class: 'acc-card__dot', style: `background:${color};color:${color}`, 'aria-hidden': 'true' }) : null,
       label))),
     h('p', { class: 'field__error', id: `${id}-err`, role: error ? 'alert' : null }, error || ''));
 }
 
-return { STATUS_LABEL, STATUS_ICON, section, kpi, colorPicker, paidDot, miniBar, accountCard, activeAccounts, virtualAccounts, physicalAccounts, activeCategories, emptyState, chipGroup };
+return { STATUS_LABEL, STATUS_ICON, section, kpi, colorPicker, iconPicker, paidDot, miniBar, accountCard, activeAccounts, virtualAccounts, physicalAccounts, activeCategories, emptyState, chipGroup };
 })();
 
 // ---- core/accounts.js ----
@@ -2659,8 +2769,8 @@ function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultType = 'sp
   // Accounts that are archived stay selectable when editing an old entry that uses them.
   const accountOpts = () => {
     const list = state.accounts.filter((a) => (!a.archived && !a.deleted) || a.id === values.accountId || a.id === values.toAccountId);
-    const opts = list.map((a) => [a.id, targetInfo(state, a.id).name, a.color]);
-    return values.type === 'deposit' ? [...opts, ...Object.entries({ ...SPECIAL_TARGETS, ...ROTATING_TARGETS }).map(([id, t]) => [id, t.name, t.color])] : opts;
+    const opts = list.map((a) => [a.id, targetInfo(state, a.id).name, a.color, a]);
+    return values.type === 'deposit' ? [...opts, ...Object.entries({ ...SPECIAL_TARGETS, ...ROTATING_TARGETS }).map(([id, t]) => [id, t.name, t.color, { id, name: t.name }])] : opts;
   };
   const categoryOpts = () => {
     const list = state.categories.filter((c) => !c.archived || c.id === values.categoryId);
@@ -2913,6 +3023,7 @@ const { formatMoney } = __modules['core/money.js'];
 const { formatDate, todayISO } = __modules['core/dates.js'];
 const { SET_BALANCE, ROTATING_TARGETS, targetInfo } = __modules['core/model.js'];
 const { accountBalances, rotatingBalance } = __modules['core/calc.js'];
+const { accountIcon } = __modules['ui/icons.js'];
 const { section, emptyState } = __modules['views/common.js'];
 // "Konta" → tap an account → every entry that touched it.
 
@@ -2957,7 +3068,7 @@ function accountDetail(ctx, id) {
   return h('div', { class: 'stack' },
     h('button', { type: 'button', class: 'btn btn--small', id: 'account-back', onclick: () => { ui.accountId = null; rerender(); } }, '‹ Wszystkie konta'),
     h('section', { class: 'card card--hero', style: `--ac:${info.color}` },
-      h('div', { class: 'hero' }, h('span', { class: 'hero__label' }, `${info.name} · ${balanceLabel}`),
+      h('div', { class: 'hero' }, h('span', { class: 'hero__label' }, accountIcon(real || { id, name: info.name, color: info.color }), ` ${info.name} · ${balanceLabel}`),
         h('span', { class: `hero__value${balance < 0 ? ' is-neg' : ''}`, id: 'account-balance', 'data-cents': balance }, formatMoney(balance))),
       real && real.opening ? h('p', { class: 'muted' }, `Saldo początkowe: ${formatMoney(real.opening)}`) : null,
       rot ? h('p', { class: 'muted' }, 'Pula + wpłaty − zapłacone kartą w tym miesiącu. Pulę ustawisz w „Ustaw salda kont”.') : null),
@@ -4506,6 +4617,7 @@ return { buildBulkTransactions, pendingDelta, applyBalanceSettings, clearHistory
 
 // ---- views/bulkForm.js ----
 __modules['views/bulkForm.js'] = (() => {
+const { accountIcon } = __modules['ui/icons.js'];
 const { h, toast } = __modules['ui/dom.js'];
 const { formatMoney } = __modules['core/money.js'];
 const { todayISO, isValidDate, monthKey, monthLabel } = __modules['core/dates.js'];
@@ -4524,8 +4636,8 @@ function bulkForm() {
   const groups = [
     { title: 'Przychody', kind: 'income', items: PEOPLE.map((p) => ({ target: p, label: p })) },
     { title: 'Wydatki stałe', kind: 'expense', items: activeCategories(state).filter((c) => !c.special).map((c) => ({ target: c.id, label: c.name, subs: c.subs })) },
-    { title: 'Wpłaty na konta wirtualne', kind: 'deposit', items: [...activeAccounts(state).map((a) => ({ target: a.id, label: a.name, color: a.color })), ...Object.entries(SPECIAL_TARGETS).map(([id, t]) => ({ target: id, label: t.name, color: t.color })), ...Object.entries(ROTATING_TARGETS).map(([id, t]) => ({ target: id, label: t.name, color: t.color }))] },
-    { title: 'Wydatki z kont wirtualnych', kind: 'spend', items: activeAccounts(state).map((a) => ({ target: a.id, label: a.name, color: a.color, subs: a.subs })) },
+    { title: 'Wpłaty na konta wirtualne', kind: 'deposit', items: [...activeAccounts(state).map((a) => ({ target: a.id, label: a.name, color: a.color, ref: a })), ...Object.entries(SPECIAL_TARGETS).map(([id, t]) => ({ target: id, label: t.name, color: t.color, ref: { id, name: t.name, color: t.color } })), ...Object.entries(ROTATING_TARGETS).map(([id, t]) => ({ target: id, label: t.name, color: t.color, ref: { id, name: t.name, color: t.color } }))] },
+    { title: 'Wydatki z kont wirtualnych', kind: 'spend', items: activeAccounts(state).map((a) => ({ target: a.id, label: a.name, color: a.color, subs: a.subs, ref: a })) },
   ].filter((g) => g.items.length);
 
   const rows = [];
@@ -4567,7 +4679,7 @@ function bulkForm() {
         rows.push({ key, kind: g.kind, target: item.target, subId: field.subId, input, err });
         const dotColor = field.color || (field.head ? item.color : null);
         return h('div', { class: `quick__row${field.sub ? ' quick__row--sub' : ''}${field.head ? ' quick__row--head' : ''}`, 'data-parent': item.subs?.length ? item.target : null },
-          h('label', { for: id }, dotColor ? h('span', { class: 'acc-card__dot', style: `background:${dotColor};color:${dotColor}`, 'aria-hidden': 'true' }) : null, field.label),
+          h('label', { for: id }, dotColor && item.ref ? accountIcon(item.ref, 'sm') : dotColor ? h('span', { class: 'acc-card__dot', style: `background:${dotColor};color:${dotColor}`, 'aria-hidden': 'true' }) : null, field.label),
           input, err);
       });
     })));
@@ -4617,8 +4729,7 @@ return { bulkForm };
 // ---- core/grid.js ----
 __modules['core/grid.js'] = (() => {
 const { monthKey } = __modules['core/dates.js'];
-const { newId, cleanTransaction, validateTransaction } = __modules['core/model.js'];
-// Spreadsheet-style editing: one cell = the total of one kind of entry for one month and one target.
+// Read-only year sheet: one cell = the total of one kind of entry for one month and one target.
 
 /** kind: 'income' (target = person), 'deposit' | 'spend' (target = account id), 'expense' (target = category id). */
 function cellEntries(state, month, kind, target) {
@@ -4630,89 +4741,23 @@ function cellValue(state, month, kind, target) {
   return cellEntries(state, month, kind, target).reduce((s, t) => s + t.amount, 0);
 }
 
-/** Date for an entry typed into the sheet: today in the current month (so it counts "now"), otherwise the 1st. */
-function gridDate(month, today) {
-  return monthKey(today) === month ? today : `${month}-01`;
-}
-
-/**
- * Sets a cell to `cents` (null or 0 clears it). Mutates `state`.
- * A cell made of several dated entries is not overwritten – those are edited in the entry list.
- * Returns null on success or a Polish error message.
- */
-function applyCellEdit(state, { month, kind, target, cents, today }) {
-  const entries = cellEntries(state, month, kind, target);
-  const current = entries.reduce((s, t) => s + t.amount, 0);
-  if ((cents ?? 0) === current) return null;
-  if (entries.length > 1) return 'Ta komórka składa się z kilku wpisów – zmień je w zakładce „Wpisy”.';
-  if (cents !== null && (!Number.isSafeInteger(cents) || cents < 0)) return 'Kwota nie może być ujemna.';
-  if (!cents) {
-    state.transactions = state.transactions.filter((t) => t !== entries[0]);
-    return null;
-  }
-  const base = entries[0] || { id: newId('tx'), date: gridDate(month, today), note: '' };
-  const tx = cleanTransaction({
-    ...base, type: kind, amount: cents,
-    person: kind === 'income' ? target : undefined,
-    accountId: kind === 'deposit' || kind === 'spend' ? target : undefined,
-    categoryId: kind === 'expense' ? target : undefined,
-  });
-  const err = validateTransaction(tx, state);
-  if (err) return err;
-  if (entries[0]) state.transactions = state.transactions.map((t) => (t === entries[0] ? tx : t));
-  else state.transactions.push(tx);
-  return null;
-}
-
-return { cellEntries, cellValue, gridDate, applyCellEdit };
+return { cellEntries, cellValue };
 })();
 
 // ---- views/sheet.js ----
 __modules['views/sheet.js'] = (() => {
-const { h, select, toast } = __modules['ui/dom.js'];
-const { parseAmount, centsToInput, formatMoney } = __modules['core/money.js'];
-const { monthsOfYear, monthKey, MONTH_NAMES, monthIndex } = __modules['core/dates.js'];
+const { h, select } = __modules['ui/dom.js'];
+const { formatMoney } = __modules['core/money.js'];
+const { monthsOfYear, monthKey, MONTH_NAMES } = __modules['core/dates.js'];
 const { monthStats, availableYears } = __modules['core/calc.js'];
-const { cellValue, cellEntries, applyCellEdit } = __modules['core/grid.js'];
+const { cellValue } = __modules['core/grid.js'];
+const { accountIcon } = __modules['ui/icons.js'];
 const { PEOPLE, SPECIAL_TARGETS, ROTATING_TARGETS, targetInfo } = __modules['core/model.js'];
-const { update } = __modules['store.js'];
-// Spreadsheet view: months in rows, every income source, category and account in its own column.
+// Year overview (read-only): months in rows, every income source, category and account in its own column.
+// Everything is taken from the entries; nothing is typed here.
 
 function usedInYear(state, year, pred) {
   return state.transactions.some((t) => t.date.startsWith(`${year}-`) && pred(t));
-}
-
-function cellInput(state, { month, kind, target, label, today }) {
-  const entries = cellEntries(state, month, kind, target);
-  const value = entries.reduce((s, t) => s + t.amount, 0);
-  const id = `c-${kind}-${target}-${month}`;
-  const locked = entries.length > 1;
-  const input = h('input', {
-    id, type: 'text', inputmode: 'decimal', autocomplete: 'off', class: `cell${locked ? ' cell--locked' : ''}`,
-    value: value ? centsToInput(value) : '', readonly: locked,
-    title: locked ? `Suma ${entries.length} wpisów – edytuj je w zakładce „Wpisy”` : null,
-    'aria-label': `${label}, ${MONTH_NAMES[monthIndex(month)]}`,
-    'data-cents': value,
-  });
-  if (locked) return input;
-  const commit = () => {
-    const parsed = parseAmount(input.value);
-    if (!parsed.ok) {
-      input.setAttribute('aria-invalid', 'true');
-      toast(`${label}: ${parsed.error}`, 'error');
-      return;
-    }
-    if ((parsed.value ?? 0) === value) return;
-    // Defer so the focus has already moved to the next cell (Tab) before the table re-renders.
-    setTimeout(() => {
-      let error = null;
-      update((s) => { error = applyCellEdit(s, { month, kind, target, cents: parsed.value, today }); });
-      if (error) toast(error, 'error');
-    }, 0);
-  };
-  input.addEventListener('change', commit);
-  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); input.blur(); } });
-  return input;
 }
 
 function renderSheet(ctx) {
@@ -4735,10 +4780,10 @@ function renderSheet(ctx) {
       ...categories.filter((c) => !c.special).map((c) => ({ label: c.name, kind: 'expense', target: c.id })),
       ...categories.filter((c) => c.special).map((c) => ({ label: c.name, calc: (m) => m.byCategory.get(c.id) || 0, cls: 'calc' }))] }, // "Poza budżetem" needs a description, so it is entered only from its tile
     { title: 'Wpłaty na konta wirtualne', cls: 'grp-deposit', cols: [
-      ...depAccounts.map((a) => ({ label: targetInfo(state, a.id).name, kind: 'deposit', target: a.id, color: a.color })),
-      ...Object.entries({ ...SPECIAL_TARGETS, ...ROTATING_TARGETS }).map(([id, t]) => ({ label: t.name, kind: 'deposit', target: id, color: t.color })),
+      ...depAccounts.map((a) => ({ label: targetInfo(state, a.id).name, kind: 'deposit', target: a.id, color: a.color, item: a })),
+      ...Object.entries({ ...SPECIAL_TARGETS, ...ROTATING_TARGETS }).map(([id, t]) => ({ label: t.name, kind: 'deposit', target: id, color: t.color, item: { id, name: t.name, color: t.color } })),
       { label: 'Do rozdysponowania', calc: (m) => m.toDistribute, cls: 'calc calc--key', id: 'to-distribute' }] },
-    { title: 'Wydatki z kont wirtualnych', cls: 'grp-spend', cols: spendAccounts.map((a) => ({ label: targetInfo(state, a.id).name, kind: 'spend', target: a.id, color: a.color })) },
+    { title: 'Wydatki z kont wirtualnych', cls: 'grp-spend', cols: spendAccounts.map((a) => ({ label: targetInfo(state, a.id).name, kind: 'spend', target: a.id, color: a.color, item: a })) },
     { title: 'Razem', cls: 'grp-total', cols: [{ label: 'Wydatki', calc: (m) => m.outflow, cls: 'calc' }] },
   ].filter((g) => g.cols.length);
   const cols = groups.flatMap((g) => g.cols.map((c) => ({ ...c, group: g.cls })));
@@ -4748,7 +4793,7 @@ function renderSheet(ctx) {
     h('tr', {}, h('th', { scope: 'col', rowspan: 2, class: 'year-sheet__corner' }, 'Miesiąc'),
       groups.map((g) => h('th', { scope: 'colgroup', colspan: g.cols.length, class: `year-sheet__group ${g.cls}` }, g.title))),
     h('tr', {}, cols.map((c) => h('th', { scope: 'col', class: `year-sheet__col ${c.group}${c.cls ? ` ${c.cls}` : ''}` },
-      c.color ? h('span', { class: 'acc-card__dot', style: `background:${c.color};color:${c.color}`, 'aria-hidden': 'true' }) : null, c.label))));
+      c.item ? accountIcon(c.item, 'sm') : c.color ? h('span', { class: 'acc-card__dot', style: `background:${c.color};color:${c.color}`, 'aria-hidden': 'true' }) : null, c.label))));
 
   const body = h('tbody', {}, months.map((k, i) => h('tr', { class: k === nowKey ? 'is-current' : '' },
     h('th', { scope: 'row' }, MONTH_NAMES[i]),
@@ -4757,7 +4802,8 @@ function renderSheet(ctx) {
         const v = c.calc(stats[i]);
         return h('td', { class: `num ${c.cls}${v < 0 ? ' is-neg' : ''}`, id: c.id && k === nowKey ? 'to-distribute-now' : null, 'data-cents': v }, v ? formatMoney(v) : '—');
       }
-      return h('td', { class: c.group }, cellInput(state, { month: k, kind: c.kind, target: c.target, label: c.label, today }));
+      const v = cellValue(state, k, c.kind, c.target);
+      return h('td', { class: `num ${c.group}${v ? '' : ' is-empty'}`, id: `c-${c.kind}-${c.target}-${k}`, 'data-cents': v }, v ? formatMoney(v) : '—');
     }))));
 
   const sum = (c) => (c.calc ? stats.reduce((s, m) => s + c.calc(m), 0) : months.reduce((s, k) => s + cellValue(state, k, c.kind, c.target), 0));
@@ -4768,7 +4814,7 @@ function renderSheet(ctx) {
       select(years.map((y) => [String(y), String(y)]), String(year), { id: 'sheet-year', onchange: (e) => { ui.sheet.year = Number(e.target.value); rerender(); } })),
     h('section', { class: 'card' },
       h('h2', { class: 'card__title' }, `Arkusz ${year}`),
-      h('p', { class: 'muted' }, 'Wpisz kwotę w komórce i naciśnij Enter lub Tab – zapisuje się od razu. Puste pole = 0. „Do rozdysponowania” = przychody wspólne − wydatki stałe − wpłaty na konta. Komórki z kilkoma wpisami (z datami i opisami) zmienia się w zakładce „Wpisy”.'),
+      h('p', { class: 'muted' }, 'Tylko do odczytu: liczby biorą się z wpisów (dodajesz je w zakładce Dodaj albo Wpisy). „—” = brak wpisów. „Do rozdysponowania” = przychody wspólne − wydatki stałe − wpłaty na konta.'),
       h('div', { class: 'table-wrap sheet-wrap', id: 'sheet-wrap' }, h('table', { class: 'table year-sheet', id: 'sheet' }, head, body, foot))));
 }
 
@@ -4784,6 +4830,7 @@ const { accountBalances, balanceSettingOn, rotatingBalance } = __modules['core/c
 const { ROTATING_TARGETS } = __modules['core/model.js'];
 const { applyBalanceSettings } = __modules['core/bulk.js'];
 const { update, getState } = __modules['store.js'];
+const { accountIcon } = __modules['ui/icons.js'];
 const { section } = __modules['views/common.js'];
 // "Set current balances": corrects every virtual account at once without fake income or expenses.
 
@@ -4817,7 +4864,7 @@ function setBalancesSection(ui, rerender) {
         const err = h('p', { class: 'field__error', id: `${id}-err` });
         rows.push({ accountId: a.id, input, err });
         return h('div', { class: 'quick__row' },
-          h('label', { for: id }, h('span', { class: 'acc-card__dot', style: `background:${a.color};color:${a.color}`, 'aria-hidden': 'true' }), a.name),
+          h('label', { for: id }, accountIcon(a, 'sm'), a.name),
           input,
           h('p', { class: 'field__hint quick__hint', id: `${id}-hint` },
             existing ? `ustawione na ${formatDate(date)}: ${formatMoney(existing.amount)} · ` : '',
@@ -4835,7 +4882,7 @@ function setBalancesSection(ui, rerender) {
         const err = h('p', { class: 'field__error', id: `${id}-err` });
         rows.push({ accountId: rid, input, err });
         return h('div', { class: 'quick__row' },
-          h('label', { for: id }, h('span', { class: 'acc-card__dot', style: `background:${t.color};color:${t.color}`, 'aria-hidden': 'true' }), t.name),
+          h('label', { for: id }, accountIcon({ ...t, id: rid }, 'sm'), t.name),
           input,
           h('p', { class: 'field__hint quick__hint', id: `${id}-hint` }, existing ? `ustawione na ${formatDate(date)}: ${formatMoney(existing.amount)} · ` : '', `na koniec tego dnia: ${formatMoney(now)} (pula + wpłaty − zapłacone kartą w okresie od 10. do 9.)`),
           err);
@@ -4924,7 +4971,8 @@ const { parseAmount, centsToInput, formatMoney } = __modules['core/money.js'];
 const { LOCATIONS, isPhysical, DEFAULT_THRESHOLD, validateAccountInput, validateCategoryInput, canDeleteCategory, accountUsage, categoryUsage, newId, nextAccountColor, nextColor } = __modules['core/model.js'];
 const { accountBalances } = __modules['core/calc.js'];
 const { update } = __modules['store.js'];
-const { section, colorPicker } = __modules['views/common.js'];
+const { section, colorPicker, iconPicker } = __modules['views/common.js'];
+const { accountIcon } = __modules['ui/icons.js'];
 const { setBalancesSection } = __modules['views/setBalances.js'];
 const { deleteAccountDialog } = __modules['views/itemDialogs.js'];
 const { subsEditor, mover } = __modules['views/subsEditor.js'];
@@ -4944,6 +4992,7 @@ function readAccountForm(form) {
       opening: opening.value ?? 0,
       threshold: threshold.value ?? 0,
       color: String(data.get('color') || '#22d3ee'),
+      icon: String(data.get('icon') || ''),
     },
   };
 }
@@ -4955,6 +5004,7 @@ function accountFields(prefix, a) {
     h('div', { class: 'field' }, h('label', { for: `${prefix}-open` }, 'Saldo początkowe (zł)'), h('input', { id: `${prefix}-open`, name: 'opening', type: 'text', inputmode: 'decimal', value: centsToInput(a.opening) })),
     h('div', { class: 'field' }, h('label', { for: `${prefix}-thr` }, 'Ostrzegaj poniżej (zł)'), h('input', { id: `${prefix}-thr`, name: 'threshold', type: 'text', inputmode: 'decimal', value: centsToInput(a.threshold), 'aria-describedby': `${prefix}-thr-hint` }), h('p', { class: 'field__hint', id: `${prefix}-thr-hint` }, '0 = bez ostrzeżenia (minus i tak będzie czerwony)')),
     colorPicker({ value: a.color, id: `${prefix}-color` }),
+    iconPicker({ account: a, id: `${prefix}-icon` }),
   ];
 }
 
@@ -4963,7 +5013,7 @@ function accountRow(state, a, balance, groupIds) {
   const errEl = h('p', { class: 'form-error', role: 'alert' });
   const form = h('form', { class: `row-form${a.archived ? ' is-archived' : ''}`, 'data-account': a.id, novalidate: true },
     h('div', { class: 'row-form__head' },
-      h('span', { class: 'acc-card__dot', style: `background:${a.color};color:${a.color}`, 'aria-hidden': 'true' }),
+      accountIcon(a),
       h('strong', {}, a.name), mover(state, 'account', a.id, a.name, groupIds), a.archived ? h('span', { class: 'badge badge--info' }, 'zarchiwizowane') : null,
       h('span', { class: 'row-form__meta' }, `saldo ${formatMoney(balance)} · wpisów: ${usage}`)),
     h('div', { class: 'form-grid' }, accountFields(`acc-${a.id}`, a)),
@@ -4980,7 +5030,11 @@ function accountRow(state, a, balance, groupIds) {
     const { value, error } = readAccountForm(form);
     const err = error || validateAccountInput(value, state, a.id);
     if (err) { errEl.textContent = err; return; }
-    update((s) => { Object.assign(s.accounts.find((x) => x.id === a.id), value); });
+    update((s) => {
+      const target = s.accounts.find((x) => x.id === a.id);
+      Object.assign(target, value);
+      if (!value.icon) delete target.icon; // empty = automatic icon
+    });
     toast('Zapisano konto.', 'success');
   });
   return h('div', { class: 'row-wrap' }, form, subsEditor(a, 'account'));
@@ -4997,7 +5051,11 @@ function newAccountForm(state) {
     const { value, error } = readAccountForm(form);
     const err = error || validateAccountInput(value, state);
     if (err) { errEl.textContent = err; return; }
-    update((s) => { s.accounts.push({ id: newId('acc'), archived: false, deleted: false, subs: [], defaultSub: null, ...value }); });
+    update((s) => {
+      const acc = { id: newId('acc'), archived: false, deleted: false, subs: [], defaultSub: null, ...value };
+      if (!acc.icon) delete acc.icon;
+      s.accounts.push(acc);
+    });
     toast(`Dodano konto „${value.name}”.`, 'success');
   });
   return form;

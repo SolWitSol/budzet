@@ -248,20 +248,14 @@ input:disabled, select:disabled { background: var(--c-surface-2); cursor: not-al
 .year-sheet td.grp-income + td.grp-fixed, .year-sheet td.calc + td.grp-fixed, .year-sheet td.grp-fixed + td.grp-deposit, .year-sheet td.calc + td.grp-spend, .year-sheet td.grp-spend + td.calc,
 .year-sheet th.grp-income + th.grp-fixed, .year-sheet th.calc + th.grp-fixed, .year-sheet th.grp-fixed + th.grp-deposit, .year-sheet th.calc + th.grp-spend, .year-sheet th.grp-spend + th.calc { border-left: 3px solid var(--c-border-strong); }
 .year-sheet tbody tr:nth-child(even) td:not(.calc) { background: rgb(255 255 255 / 0.025); }
-.year-sheet .cell:not(:placeholder-shown) { color: var(--c-text); }
 .year-sheet .year-sheet__col .acc-card__dot { width: 8px; height: 8px; margin-right: 4px; vertical-align: middle; }
 .year-sheet tr.is-current th[scope="row"] { color: var(--c-primary); box-shadow: inset 4px 0 0 var(--c-primary); }
 .year-sheet tr.is-current td { background: rgb(34 211 238 / 0.04); }
+.year-sheet td.num { padding: var(--sp-2) var(--sp-3); text-align: right; font-variant-numeric: tabular-nums; min-width: 6.5rem; color: var(--c-text); }
+.year-sheet td.is-empty { color: var(--c-muted); }
 .year-sheet td.calc { padding: var(--sp-2); text-align: right; color: var(--c-text); background: var(--c-surface-2); }
 .year-sheet td.calc--key { color: var(--k-free); font-weight: var(--fw-bold); background: rgb(34 211 238 / 0.07); }
 .year-sheet td.calc--key.is-neg, .year-sheet td.is-neg { color: var(--c-bad); }
-.year-sheet .cell { width: 118px; min-height: 42px; padding: 0 var(--sp-2); border: 1px solid transparent; border-radius: 6px; background: transparent; text-align: right; font-size: var(--fs-md); font-variant-numeric: tabular-nums; }
-.year-sheet .cell:hover { border-color: var(--c-border-strong); background: var(--c-bg); }
-.year-sheet .cell:focus { border-color: var(--c-primary); background: var(--c-bg); box-shadow: 0 0 0 2px rgb(34 211 238 / 0.25); outline: none; }
-.year-sheet .cell--locked { color: var(--c-muted); font-style: italic; cursor: help; }
-.year-sheet .cell[aria-invalid="true"] { border-color: var(--c-bad); }
-@media (pointer: coarse) { .year-sheet .cell { min-height: var(--tap); } }
-
 /* ---------- quick entry: all fields at once, one column ---------- */
 .quick { display: flex; flex-direction: column; gap: var(--sp-4); max-width: 640px; }
 .quick__meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: var(--sp-3); }
@@ -304,5 +298,19 @@ input:disabled, select:disabled { background: var(--c-surface-2); cursor: not-al
 @media (max-width: 600px) {
   .year-sheet tbody th, .year-sheet tfoot th { padding: var(--sp-2); font-size: var(--fs-sm); }
   .year-sheet .year-sheet__corner { padding: var(--sp-2); font-size: var(--fs-sm); }
-  .year-sheet .cell { width: 104px; }
-}
+  }
+
+/* ---------- account icons (single colour: follow the account colour through currentColor) ---------- */
+.acc-icon { display: inline-flex; align-items: center; justify-content: center; flex: none; align-self: center; }
+.acc-icon svg { width: 100%; height: 100%; display: block; }
+.acc-icon--md { width: 1.5rem; height: 1.5rem; }
+.acc-icon--sm { width: 1.1rem; height: 1.1rem; margin-right: 4px; vertical-align: middle; }
+.iconpick { border: 0; padding: 0; margin: 0; grid-column: 1 / -1; min-width: 0; }
+.iconpick legend { font-size: var(--fs-sm); color: var(--c-muted); padding: 0 0 var(--sp-1); }
+.iconpick__list { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.iconpick__opt { position: relative; cursor: pointer; }
+.iconpick__opt input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.iconpick__face { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 8px; border-radius: var(--radius-md); border: 1px solid var(--c-border); background: var(--c-surface); }
+.iconpick__face svg { width: 100%; height: 100%; }
+.iconpick__opt input:checked + .iconpick__face { border-color: currentColor; box-shadow: 0 0 0 2px currentColor; }
+.iconpick__opt input:focus-visible + .iconpick__face { outline: 2px solid var(--c-primary); outline-offset: 2px; }

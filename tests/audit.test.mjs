@@ -6,7 +6,6 @@ import { parseAmount, centsToInput, formatMoney, formatShort, convertCents } fro
 import { keypadPress, keypadCents, displayAmount } from '../src/js/core/keypad.js';
 import { buildBulkTransactions, pendingDelta, applyBalanceSettings } from '../src/js/core/bulk.js';
 import { applyRecurring, makeRecurring } from '../src/js/core/recurring.js';
-import { applyCellEdit, cellValue } from '../src/js/core/grid.js';
 import { deleteAccount, restoreAccount, deletionPlan } from '../src/js/core/accounts.js';
 import { mergeStates } from '../src/js/core/merge.js';
 import { setPaid, dueItems, isPaid, removeSub, addSub, setDueAmount } from '../src/js/core/subs.js';
@@ -326,28 +325,6 @@ test('balance settings in bulk: validated all at once, replace the same-day sett
   assert.ok(r2.errors.acc_health);
   assert.deepEqual(s.transactions, before, 'one typo changes nothing');
   assert.ok(applyBalanceSettings(s, { date: '2026-12-09', rows: [{ accountId: 'nope', text: '1' }] }).errors.nope);
-});
-
-test('sheet cells: set, change, clear; several entries are never overwritten; amounts stay exact', () => {
-  const s = createDefaultState();
-  assert.equal(applyCellEdit(s, { month: '2026-12', kind: 'income', target: 'Adam', cents: 123456, today: '2026-12-09' }), null);
-  assert.equal(cellValue(s, '2026-12', 'income', 'Adam'), 123456);
-  assert.equal(applyCellEdit(s, { month: '2026-12', kind: 'income', target: 'Adam', cents: 100000, today: '2026-12-09' }), null);
-  assert.equal(s.transactions.length, 1);
-  assert.equal(cellValue(s, '2026-12', 'income', 'Adam'), 100000);
-  s.transactions.push(tx('income', '2026-12-20', 5000, { person: 'Adam' }));
-  assert.match(applyCellEdit(s, { month: '2026-12', kind: 'income', target: 'Adam', cents: 1, today: '2026-12-09' }), /kilku wpisów/);
-  assert.equal(cellValue(s, '2026-12', 'income', 'Adam'), 105000);
-  assert.match(applyCellEdit(s, { month: '2027-01', kind: 'deposit', target: 'acc_car', cents: -5, today: '2026-12-09' }), /ujemna/);
-  assert.equal(applyCellEdit(s, { month: '2027-01', kind: 'deposit', target: 'acc_car', cents: 700, today: '2026-12-09' }), null);
-  assert.equal(s.transactions.at(-1).date, '2027-01-01'); // other months: the 1st
-  assert.equal(applyCellEdit(s, { month: '2027-01', kind: 'deposit', target: 'acc_car', cents: 0, today: '2026-12-09' }), null);
-  assert.equal(cellValue(s, '2027-01', 'deposit', 'acc_car'), 0);
-  // editing a cell keeps the entry's sub-category and card
-  s.transactions.push(tx('spend', '2027-02-03', 900, { accountId: 'acc_car', subId: 'sub_car_fuel', card: 'Adam' }));
-  assert.equal(applyCellEdit(s, { month: '2027-02', kind: 'spend', target: 'acc_car', cents: 1000, today: '2026-12-09' }), null);
-  const edited = s.transactions.at(-1);
-  assert.deepEqual([edited.amount, edited.subId, edited.card, edited.date], [1000, 'sub_car_fuel', 'Adam', '2027-02-03']);
 });
 
 test('recurring entries: the right day, clamped to 28, once per month, never twice, never in the future, keeps tags', () => {

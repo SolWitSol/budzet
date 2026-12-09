@@ -2,7 +2,7 @@ import { isValidDate, isValidMonth } from './dates.js';
 
 // 2 = sub-categories, 3 = (withdrawn) rotating accounts, 4 = `card` tag on spend entries (paid from a rotating card of Adam / Ada).
 // Older files still load; older app versions refuse newer data instead of stripping the new fields.
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 export const CARDS = ['Adam', 'Ada'];
 export const CARD_NONE = 'none'; // explicitly "not paid with a rotating card" (so the entry is not listed as unexplained)
 export const DEFAULT_POOL = 200000; // what a rotating account is topped up to every month (grosze)
@@ -106,6 +106,7 @@ export const PALETTE = [
 ];
 export const ACCOUNT_COLORS = PALETTE;
 const HEX_RE = /^#[0-9a-f]{6}$/i;
+const ICON_KEY_RE = /^[a-z0-9_-]{1,40}$/;
 
 export function createDefaultState() {
   return {
@@ -210,7 +211,7 @@ export function cleanTransaction(tx) {
  */
 export function normalizeState(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) fail('Plik nie zawiera danych budżetu.');
-  if (![1, 2, 3, SCHEMA_VERSION].includes(input.version)) fail(`Nieobsługiwana wersja danych (${String(input.version)}).`);
+  if (![1, 2, 3, 4, SCHEMA_VERSION].includes(input.version)) fail(`Nieobsługiwana wersja danych (${String(input.version)}).`);
   const s = createDefaultState();
 
   if (!Array.isArray(input.accounts)) fail('Brak listy kont.');
@@ -228,6 +229,7 @@ export function normalizeState(input) {
       opening: a.opening, threshold: a.threshold, archived: a.archived === true, deleted: a.deleted === true,
       ...normalizeSubs(a),
       ...(isInt(a.order) ? { order: a.order } : {}),
+      ...(typeof a.icon === 'string' && ICON_KEY_RE.test(a.icon) ? { icon: a.icon } : {}),
     };
   });
   if (!Array.isArray(input.categories)) fail('Brak listy kategorii.');

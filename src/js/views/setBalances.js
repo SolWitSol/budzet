@@ -5,6 +5,7 @@ import { accountBalances, balanceSettingOn, rotatingBalance } from '../core/calc
 import { ROTATING_TARGETS } from '../core/model.js';
 import { applyBalanceSettings } from '../core/bulk.js';
 import { update, getState } from '../store.js';
+import { accountIcon } from '../ui/icons.js';
 import { section } from './common.js';
 
 // "Set current balances": corrects every virtual account at once without fake income or expenses.
@@ -39,7 +40,7 @@ export function setBalancesSection(ui, rerender) {
         const err = h('p', { class: 'field__error', id: `${id}-err` });
         rows.push({ accountId: a.id, input, err });
         return h('div', { class: 'quick__row' },
-          h('label', { for: id }, h('span', { class: 'acc-card__dot', style: `background:${a.color};color:${a.color}`, 'aria-hidden': 'true' }), a.name),
+          h('label', { for: id }, accountIcon(a, 'sm'), a.name),
           input,
           h('p', { class: 'field__hint quick__hint', id: `${id}-hint` },
             existing ? `ustawione na ${formatDate(date)}: ${formatMoney(existing.amount)} · ` : '',
@@ -57,7 +58,7 @@ export function setBalancesSection(ui, rerender) {
         const err = h('p', { class: 'field__error', id: `${id}-err` });
         rows.push({ accountId: rid, input, err });
         return h('div', { class: 'quick__row' },
-          h('label', { for: id }, h('span', { class: 'acc-card__dot', style: `background:${t.color};color:${t.color}`, 'aria-hidden': 'true' }), t.name),
+          h('label', { for: id }, accountIcon({ ...t, id: rid }, 'sm'), t.name),
           input,
           h('p', { class: 'field__hint quick__hint', id: `${id}-hint` }, existing ? `ustawione na ${formatDate(date)}: ${formatMoney(existing.amount)} · ` : '', `na koniec tego dnia: ${formatMoney(now)} (pula + wpłaty − zapłacone kartą w okresie od 10. do 9.)`),
           err);

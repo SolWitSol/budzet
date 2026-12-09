@@ -1,4 +1,6 @@
+import { iconSvg, iconKeyFor, iconChoices, isIconKey } from '../ui/iconset.js';
 import { h } from '../ui/dom.js';
+import { accountIcon } from '../ui/icons.js';
 import { formatMoney } from '../core/money.js';
 import { accountStatus } from '../core/calc.js';
 import { LOCATIONS, PALETTE, isPhysical } from '../core/model.js';
@@ -50,6 +52,22 @@ export function colorPicker({ name = 'color', value, id = 'color' }) {
       h('label', { class: 'swatch swatch--custom', style: `--sw:${custom || '#ffffff'}`, title: 'Dowolny kolor' }, radio, dot, picker)));
 }
 
+/**
+ * Icon choice for an account: "Automatyczna" (empty value) plus every available icon, drawn in the account's own colour.
+ * The value is read with FormData as `icon`.
+ */
+export function iconPicker({ account, id = 'icon', name = 'icon' }) {
+  const current = isIconKey(account.icon) ? account.icon : '';
+  const auto = iconKeyFor({ ...account, icon: null });
+  const option = (value, label, key) => h('label', { class: 'iconpick__opt', title: label },
+    h('input', { type: 'radio', name, value, checked: value === current }),
+    h('span', { class: 'iconpick__face', style: `color:${account.color}`, html: iconSvg(key) }),
+    h('span', { class: 'sr-only' }, label));
+  return h('fieldset', { class: 'iconpick field--wide', id },
+    h('legend', {}, 'Ikona konta'),
+    h('div', { class: 'iconpick__list' }, option('', 'Automatyczna', auto), iconChoices().map(([key, label]) => option(key, label, key))));
+}
+
 /** Glowing indicator: green when paid, red when not. Never color-only: the row also says it in words. */
 export function paidDot(paid) {
   return h('span', { class: `paid-dot ${paid ? 'is-paid' : 'is-unpaid'}`, 'aria-hidden': 'true' });
@@ -64,7 +82,7 @@ export function miniBar(fraction, color, level = 'ok') {
 export function accountCard(account, balance, used = true, fill = null) {
   const status = !used && balance === 0 ? 'empty' : accountStatus(balance, account.threshold);
   return h('article', { class: `acc-card acc-card--${status}`, 'data-account': account.id, title: LOCATIONS[account.location], style: `--ac:${account.color}` },
-    h('span', { class: 'acc-card__dot', 'aria-hidden': 'true' }),
+    accountIcon(account),
     h('h3', { class: 'acc-card__name' }, account.name),
     status === 'low' || status === 'negative' ? h('span', { class: `badge badge--${status} acc-card__badge`, title: STATUS_LABEL[status] }, STATUS_ICON[status]) : null,
     h('span', { class: 'acc-card__balance', 'data-cents': balance }, formatMoney(balance)),
@@ -84,9 +102,9 @@ export function emptyState(text, action) {
 export function chipGroup({ legend, id, name, options, value, onchange, error }) {
   return h('fieldset', { class: 'chips', id, 'aria-describedby': `${id}-err`, 'aria-invalid': error ? 'true' : null },
     h('legend', {}, legend),
-    h('div', { class: 'chips__list' }, options.map(([v, label, color]) => h('label', { class: `chip${v === value ? ' is-active' : ''}` },
+    h('div', { class: 'chips__list' }, options.map(([v, label, color, item]) => h('label', { class: `chip${v === value ? ' is-active' : ''}` },
       h('input', { type: 'radio', name, value: v, checked: v === value, onchange: () => onchange(v) }),
-      color ? h('span', { class: 'acc-card__dot', style: `background:${color};color:${color}`, 'aria-hidden': 'true' }) : null,
+      item ? accountIcon({ ...item, color }, 'sm') : color ? h('span', { class: 'acc-card__dot', style: `background:${color};color:${color}`, 'aria-hidden': 'true' }) : null,
       label))),
     h('p', { class: 'field__error', id: `${id}-err`, role: error ? 'alert' : null }, error || ''));
 }

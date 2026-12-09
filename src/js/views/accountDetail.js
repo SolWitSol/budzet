@@ -3,6 +3,7 @@ import { formatMoney } from '../core/money.js';
 import { formatDate, todayISO } from '../core/dates.js';
 import { SET_BALANCE, ROTATING_TARGETS, targetInfo } from '../core/model.js';
 import { accountBalances, rotatingBalance } from '../core/calc.js';
+import { accountIcon } from '../ui/icons.js';
 import { section, emptyState } from './common.js';
 
 // "Konta" → tap an account → every entry that touched it.
@@ -48,7 +49,7 @@ export function accountDetail(ctx, id) {
   return h('div', { class: 'stack' },
     h('button', { type: 'button', class: 'btn btn--small', id: 'account-back', onclick: () => { ui.accountId = null; rerender(); } }, '‹ Wszystkie konta'),
     h('section', { class: 'card card--hero', style: `--ac:${info.color}` },
-      h('div', { class: 'hero' }, h('span', { class: 'hero__label' }, `${info.name} · ${balanceLabel}`),
+      h('div', { class: 'hero' }, h('span', { class: 'hero__label' }, accountIcon(real || { id, name: info.name, color: info.color }), ` ${info.name} · ${balanceLabel}`),
         h('span', { class: `hero__value${balance < 0 ? ' is-neg' : ''}`, id: 'account-balance', 'data-cents': balance }, formatMoney(balance))),
       real && real.opening ? h('p', { class: 'muted' }, `Saldo początkowe: ${formatMoney(real.opening)}`) : null,
       rot ? h('p', { class: 'muted' }, 'Pula + wpłaty − zapłacone kartą w tym miesiącu. Pulę ustawisz w „Ustaw salda kont”.') : null),

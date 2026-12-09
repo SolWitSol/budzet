@@ -1,0 +1,60 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createDefaultState, normalizeState } from '../src/js/core/model.js';
+import { iconKeyFor, isIconKey, iconChoices, iconSvg } from '../src/js/ui/iconset.js';
+import { cleanSvg, buildIcons } from '../tools/import-icons.mjs';
+
+const clone = (x) => JSON.parse(JSON.stringify(x));
+
+test('every default account has an icon and every icon is single-colour (currentColor, no hardcoded fill)', () => {
+  const s = createDefaultState();
+  for (const a of s.accounts) assert.ok(isIconKey(iconKeyFor(a)), a.id);
+  assert.equal(iconKeyFor({ id: 'acc_car' }), 'car');
+  assert.equal(iconKeyFor({ id: 'whatever' }), 'wallet');
+  for (const [key] of iconChoices()) {
+    const svg = iconSvg(key);
+    assert.match(svg, /currentColor/, key);
+    assert.doesNotMatch(svg, /#[0-9a-f]{3,6}|rgb\(/i, key);
+  }
+});
+
+test('an own choice wins, an unknown key falls back to the default', () => {
+  assert.equal(iconKeyFor({ id: 'acc_car', icon: 'heart' }), 'heart');
+  assert.equal(iconKeyFor({ id: 'acc_car', icon: 'nie-ma-takiej' }), 'car');
+});
+
+test('the icon is stored only when it is a safe key, and old data (version 4) still loads', () => {
+  const s = createDefaultState();
+  s.accounts[0].icon = 'heart';
+  s.accounts[1].icon = '<script>';
+  const n = normalizeState(clone(s));
+  assert.equal(n.accounts[0].icon, 'heart');
+  assert.equal('icon' in n.accounts[1], false);
+  const old = clone(createDefaultState());
+  old.version = 4;
+  assert.equal(normalizeState(old).version, 5);
+});
+
+test('SVG import: colours become currentColor, scripts and images are refused', () => {
+  const ok = cleanSvg('<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48"><title>x</title><path d="M1 1h4" fill="#ff0000" stroke="none"/><circle cx="5" cy="5" r="2" fill="none" stroke="#000" onclick="alert(1)"/></svg>');
+  assert.match(ok, /^<svg viewBox="0 0 48 48"/);
+  assert.doesNotMatch(ok, /#ff0000|#000|onclick|xmlns/);
+  assert.match(ok, /fill="currentColor"/);
+  assert.throws(() => cleanSvg('<svg viewBox="0 0 1 1"><script>x</script></svg>'), /script/);
+  assert.throws(() => cleanSvg('<svg viewBox="0 0 1 1"><image href="a.png"/></svg>'), /image/);
+  assert.throws(() => cleanSvg('<svg viewBox="0 0 1 1"><path d="M0 0" fill="url(#g)"/></svg>'), /gradient/);
+  assert.throws(() => cleanSvg('<svg><path d="M0 0"/></svg>'), /viewBox/);
+});
+
+test('import takes the file name as the icon name and an account with that name gets it automatically', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ico-'));
+  writeFileSync(join(dir, 'Żółw.svg'), '<svg viewBox="0 0 24 24"><path d="M2 2h20"/></svg>');
+  writeFileSync(join(dir, 'zepsute.svg'), '<svg viewBox="0 0 24 24"><text>a</text></svg>');
+  const { icons, problems } = buildIcons(dir);
+  assert.deepEqual(Object.keys(icons), ['zolw']);
+  assert.equal(icons.zolw.label, 'Żółw');
+  assert.equal(problems.length, 1);
+});

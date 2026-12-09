@@ -99,3 +99,8 @@
 ## Arkusz i „Do zapłaty”
 - Arkusz był rozjechany, bo tabela miała klasę `.sheet`, która w `mobile.css` oznacza okno wpisu z klawiaturą (`display:flex`). Tabela ma teraz klasy `year-sheet*`. W arkuszu są też kolumny wpłat na rotacyjne (żeby „Do rozdysponowania” się zgadzało), a komórki sum mają `data-cents`. Test `tests/e2e-audit.mjs` sprawdza, że arkusz jest tabelą i że sumy równają się sumom roku.
 - „Do zapłaty”: po rozwinięciu kwotę każdej pozycji można zmienić (`setDueAmount`): działa dla pozycji z jednym wpisem w miesiącu, status „zapłacone” się nie zmienia; powtarzany wpis ma dalej starą kwotę na kolejne miesiące.
+
+## Arkusz roczny i ikony kont
+- Zakładka „Arkusz” jest tylko do odczytu (bez pól `input`); liczby są sumami z wpisów (`core/grid.js`: `cellValue`), „—” = brak wpisów.
+- Ikony kont: pole opcjonalne `icon` na koncie (schemat v5). `ui/iconset.js` – ikony wbudowane (currentColor, kolor ustawia konto), `ui/icons-custom.js` – generowane z `src/icons/*.svg` przez `tools/import-icons.mjs` (nazwa pliku = nazwa konta ⇒ ikona automatyczna). Wybór ikony: edycja konta (`iconPicker` w `views/common.js`). Instrukcja dla użytkownika: ICONY.md.
+- Naprawiono osierocony `@media (pointer: coarse) {` w components.css, który zawężał późniejsze style do urządzeń dotykowych.
