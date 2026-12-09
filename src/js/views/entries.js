@@ -22,7 +22,7 @@ export function describeTarget(state, t) {
   switch (t.type) {
     case 'income': return t.person;
     case 'deposit': return `→ ${acc(t.accountId)}`;
-    case 'spend': return `${acc(t.accountId)}${subName(state.accounts, t.accountId, t.subId)} →${t.card === 'none' ? ' · nie z karty' : t.card ? ` 💳 ${t.card}` : ''}`;
+    case 'spend': return `${acc(t.accountId)}${subName(state.accounts, t.accountId, t.subId)} →${t.card === 'none' ? ' · poza budżetem' : t.card ? ` 💳 ${t.card}` : ''}`;
     case 'expense': return `${state.categories.find((c) => c.id === t.categoryId)?.name ?? '?'}${subName(state.categories, t.categoryId, t.subId)}`;
     case 'transfer': return `${acc(t.accountId)} → ${acc(t.toAccountId)}`;
     case SET_BALANCE: return `${acc(t.accountId)} = saldo`;

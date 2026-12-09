@@ -106,3 +106,5 @@
 - Naprawiono osierocony `@media (pointer: coarse) {` w components.css, który zawężał późniejsze style do urządzeń dotykowych.
 - Własne ikony użytkownika (16 SVG) leżą w `src/icons/`, import: `node tools/import-icons.mjs`. Konta złożone mają dwie ikony obok siebie (`OWN_BY_ID` w `ui/iconset.js`: rotacyjne+Adam/Ada, wolne środki+Adam/Ada); Adam ING tylko własna ikona. Kafelki startowe są kwadratowe (ikona na środku, nazwa pod spodem).
 - Pola `input[type=text]` mają globalnie `width:100%` (components.css) – własne wąskie pola (np. `.due .due__input`) muszą mieć selektor co najmniej tak samo szczegółowy.
+- „Nie z karty” → „Poza budżetem” (nazwa w UI; w danych nadal `card: 'none'`, więc istniejące wpisy i sumy bez zmian, brak migracji). Wybór wymaga opisu: `entryProblem`, pole opisu w arkuszu wpisu i formularzu, a w „do wyjaśnienia” (`cardStats`) wiersz sam prosi o opis (`assignCard(state, id, card, note)`). Księgowo nic się nie zmienia: to nadal wydatek z konta wirtualnego, tylko nie z karty rotacyjnej.
+- Kafelki przychodu: ikona „przychód” + Adam/Ada (`person_Adam`/`person_Ada` w `OWN_BY_ID`).

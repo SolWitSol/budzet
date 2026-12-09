@@ -4,6 +4,7 @@ import { isValidDate, isValidMonth } from './dates.js';
 // Older files still load; older app versions refuse newer data instead of stripping the new fields.
 export const SCHEMA_VERSION = 5;
 export const CARDS = ['Adam', 'Ada'];
+export const CARD_NONE_LABEL = 'Poza budżetem'; // what the user sees for CARD_NONE
 export const CARD_NONE = 'none'; // explicitly "not paid with a rotating card" (so the entry is not listed as unexplained)
 export const DEFAULT_POOL = 200000; // what a rotating account is topped up to every month (grosze)
 
@@ -186,7 +187,7 @@ export function entryProblem(tx, state) {
   const base = validateTransaction(tx, state);
   if (base) return base;
   const cat = tx.type === 'expense' ? state.categories.find((c) => c.id === tx.categoryId) : null;
-  if (cat?.special === 'outside' && !String(tx.note || '').trim()) return 'Przy wydatku poza budżetem opis jest obowiązkowy.';
+  if ((cat?.special === 'outside' || tx.card === CARD_NONE) && !String(tx.note || '').trim()) return 'Przy wydatku poza budżetem opis jest obowiązkowy.';
   return null;
 }
 

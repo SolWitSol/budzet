@@ -1,7 +1,7 @@
 import { h, openDialog, toast } from '../ui/dom.js';
 import { formatMoney } from '../core/money.js';
 import { todayISO, isValidDate, formatDate, monthKey } from '../core/dates.js';
-import { cleanTransaction, entryProblem, newId, SPECIAL_TARGETS, ROTATING_TARGETS, isSpecialTarget, isRotatingTarget, CARDS, CARD_NONE } from '../core/model.js';
+import { cleanTransaction, entryProblem, newId, SPECIAL_TARGETS, ROTATING_TARGETS, isSpecialTarget, isRotatingTarget, CARDS, CARD_NONE, CARD_NONE_LABEL } from '../core/model.js';
 import { accountBalances, accountStatus, monthStats, limitStatus } from '../core/calc.js';
 import { makeRecurring } from '../core/recurring.js';
 import { keypadPress, displayAmount, keypadCents } from '../core/keypad.js';
@@ -90,7 +90,8 @@ export function openEntrySheet({ kind, target }) {
   const state = getState();
   const parent = kind === 'spend' ? state.accounts.find((a) => a.id === target) : kind === 'expense' ? state.categories.find((c) => c.id === target) : null;
   const subs = parent?.subs || [];
-  const needsNote = (kind === 'expense' && parent?.special === 'outside');
+  const outsideExpense = kind === 'expense' && parent?.special === 'outside';
+  let needsNote = outsideExpense; // "Poza budżetem" (category or card choice) always needs a description
   const v = { amount: '', date: todayISO(), note: '', subId: parent?.defaultSub || '', card: '', repeat: false, showDate: false, showNote: false };
   const info = describe(state, kind, target, () => (isValidDate(v.date) ? v.date : todayISO()));
 
@@ -126,9 +127,17 @@ export function openEntrySheet({ kind, target }) {
       const cardRow = (kind === 'spend' && parent && parent.location !== 'own') || (kind === 'expense' && parent?.special === 'outside') ? h('div', { class: 'subchips cardchips', role: 'group', 'aria-label': 'Zapłacono z konta rotacyjnego', id: 'sheet-cards' }) : null;
       const drawCards = () => cardRow?.replaceChildren(h('span', { class: 'cardchips__label' }, '💳 Rotacyjne:'), ...[...CARDS, CARD_NONE].map((c) => h('button', {
         type: 'button', class: 'subchip', 'data-card': c, 'aria-pressed': v.card === c ? 'true' : 'false',
-        onclick: () => { v.card = v.card === c ? '' : c; drawCards(); },
-      }, c === CARD_NONE ? 'Nie z karty' : c)));
+        onclick: () => { v.card = v.card === c ? '' : c; drawCards(); requireNote(outsideExpense || v.card === CARD_NONE); },
+      }, c === CARD_NONE ? CARD_NONE_LABEL : c)));
       drawCards();
+      function requireNote(on) {
+        needsNote = on;
+        noteInput.required = on;
+        noteInput.setAttribute('aria-required', on ? 'true' : 'false');
+        noteInput.placeholder = on ? 'Opis (obowiązkowy)' : 'Opis (opcjonalnie)';
+        if (on) noteBox.hidden = false;
+        noteBtn.hidden = on;
+      }
 
       function refresh() {
         const cents = keypadCents(v.amount);

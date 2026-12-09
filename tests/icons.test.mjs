@@ -68,7 +68,8 @@ test('own icons: pairs for rotating and free-funds accounts, Adam ING gets only 
   assert.deepEqual(keys({ id: 'acc_food', name: 'Jedzenie' }), ['jedzenie-agd']);
   assert.deepEqual(keys({ id: 'cat_outside', name: 'Poza budżetem' }), ['poza-budzetem']);
   assert.deepEqual(keys({ id: 'x1', name: 'Zdrowie' }), ['zdrowie']);
-  assert.deepEqual(keys({ id: 'person_Ada', name: 'Ada' }), ['ada']);
+  assert.deepEqual(keys({ id: 'person_Ada', name: 'Ada' }), ['przychod', 'ada']);
+  assert.deepEqual(keys({ id: 'person_Adam', name: 'Adam' }), ['przychod', 'adam']);
   assert.deepEqual(keys({ id: 'acc_car', name: 'Auto', icon: 'heart' }), ['heart']);
   const s = createDefaultState();
   for (const a of s.accounts) for (const k of keys(a)) assert.ok(isIconKey(k), `${a.name}: ${k}`);

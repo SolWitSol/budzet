@@ -39,6 +39,7 @@ const OWN_BY_ID = {
   acc_food: ['jedzenie-agd'], acc_free_adam: ['wolne-srodki', 'adam'], acc_free_ada: ['wolne-srodki', 'ada'],
   '@rot_adam': ['rotacyjne', 'adam'], '@rot_ada': ['rotacyjne', 'ada'],
   '@savings': ['oszczednosci-adam-oko'], '@ing': ['adam-ing'], '@zr': ['zelazna-rezerwa'],
+  person_Adam: ['przychod', 'adam'], person_Ada: ['przychod', 'ada'], // income tiles
   cat_loans: ['kredyty'], cat_media: ['media'], cat_outside: ['poza-budzetem'],
 };
 // Fallbacks (built-in icons) when no own icon exists.

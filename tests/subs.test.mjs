@@ -344,8 +344,11 @@ test('reports run from the 10th to the 9th; spending without a card is "unexplai
   assert.equal(rep.cards[0].total, 1000);
   const beforeSpending = monthStats(s, '2026-12').spending;
   const [first, second] = rep.unexplained.map((r) => r.tx.id);
+  assert.equal(assignCard(s, first, 'none'), false); // „Poza budżetem” needs a description
+  assert.equal(assignCard(s, first, 'none', '   '), false);
+  assert.equal(s.transactions.find((t) => t.id === first).card, undefined);
   assert.ok(assignCard(s, first, 'Ada'));
-  assert.ok(assignCard(s, second, 'none'));
+  assert.ok(assignCard(s, second, 'none')); // already has a description (x)
   assert.ok(!assignCard(s, second, 'Ktoś') && !assignCard(s, 'nope', 'Ada'));
   rep = periodReport(s, '2026-12');
   assert.equal(rep.unexplained.length, 0);

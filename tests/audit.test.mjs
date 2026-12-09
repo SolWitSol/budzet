@@ -215,7 +215,7 @@ test('card tags and "none" change no money anywhere', () => {
   const before = snapshot();
   for (const t of s.transactions.filter((x) => canBeCardPayment(s, x))) assert.ok(assignCard(s, t.id, 'Ada'));
   assert.equal(snapshot(), before);
-  for (const t of s.transactions.filter((x) => canBeCardPayment(s, x))) assert.ok(assignCard(s, t.id, 'none'));
+  for (const t of s.transactions.filter((x) => canBeCardPayment(s, x))) assert.ok(assignCard(s, t.id, 'none', 'opis'));
   assert.equal(snapshot(), before);
 });
 

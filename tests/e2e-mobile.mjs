@@ -334,10 +334,17 @@ await step('Rotacyjne Adam/Ada: wpłaty i wybór przy wydatku z konta wirtualneg
   await goAdd(page, 'spend');
   await page.click('#tile-spend-acc_car');
   await page.waitForSelector('#sheet-cards');
-  assert.equal(await page.locator('#sheet-cards [data-card]').count(), 3); // Adam, Ada, Nie z karty
+  assert.equal(await page.locator('#sheet-cards [data-card]').count(), 3); // Adam, Ada, Poza budżetem
+  assert.equal((await page.locator('#sheet-cards [data-card="none"]').textContent()).trim(), 'Poza budżetem');
+  await page.click('#sheet-cards [data-card="none"]'); // needs a description: the field shows up and saving is refused without it
+  assert.equal(await page.locator('#sheet-note').isVisible(), true);
+  for (const k of ['2', '5']) await page.click(`.key[data-key="${k}"]`);
+  await page.click('#sheet-save');
+  assert.match(await page.locator('#sheet-error').textContent(), /opis jest obowiązkowy/);
+  assert.equal(await page.locator('#entry-sheet').count(), 1);
+  await page.click('#sheet-cards [data-card="none"]'); // tap again clears it; the description is optional again
   await page.click('#sheet-cards [data-card="Adam"]');
   assert.equal(await page.locator('#sheet-cards [data-card="Adam"]').getAttribute('aria-pressed'), 'true');
-  for (const k of ['2', '5']) await page.click(`.key[data-key="${k}"]`);
   await page.click('#sheet-save');
   await page.waitForSelector('#entry-sheet', { state: 'detached' });
   await goAdd(page, 'spend');
@@ -345,7 +352,7 @@ await step('Rotacyjne Adam/Ada: wpłaty i wybór przy wydatku z konta wirtualneg
   assert.equal(await page.locator('#sheet-cards').count(), 0);
   await page.keyboard.press('Escape');
   await page.click('#tile-expense-outside');
-  assert.equal(await page.locator('#sheet-cards [data-card]').count(), 3); // Adam, Ada, Nie z karty
+  assert.equal(await page.locator('#sheet-cards [data-card]').count(), 3); // Adam, Ada, Poza budżetem
   await page.click('#sheet-cards [data-card="Ada"]');
   await page.click('.key[data-key="4"]');
   await page.fill('#sheet-note', 'prezent');
@@ -372,6 +379,9 @@ await step('Rotacyjne Adam/Ada: wpłaty i wybór przy wydatku z konta wirtualneg
   const n = await rows.count();
   assert.ok(n >= 1, 'wpisy bez karty są do wyjaśnienia');
   await rows.first().locator('[data-assign="none"]').click();
+  assert.equal(await page.locator('#unexplained .unx__row').count(), n, 'bez opisu wpis zostaje na liście');
+  await rows.first().locator('.unx__note').fill('prezent dla mamy');
+  await rows.first().locator('[data-assign-save]').click();
   assert.equal(await page.locator('#unexplained .unx__row').count(), n - 1);
   assert.match(await page.locator('#cards-period').inputValue(), /^\d{4}-\d{2}$/);
 });

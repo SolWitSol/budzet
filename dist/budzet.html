@@ -817,6 +817,7 @@ input[type="email"], input[type="number"] { min-height: var(--tap); }
 .account-history__amount.is-pos { color: var(--c-good, #4ade80); }
 .account-history__amount.is-neg { color: var(--c-bad, #f87171); }
 .tile__name, .tile__sub { flex: none; }
+.unx__btns input.unx__note { flex: 1 1 10rem; width: auto; min-width: 0; }
 
 </style>
 </head>
@@ -1167,6 +1168,7 @@ const { isValidDate, isValidMonth } = __modules['core/dates.js'];
 // Older files still load; older app versions refuse newer data instead of stripping the new fields.
 const SCHEMA_VERSION = 5;
 const CARDS = ['Adam', 'Ada'];
+const CARD_NONE_LABEL = 'Poza budżetem'; // what the user sees for CARD_NONE
 const CARD_NONE = 'none'; // explicitly "not paid with a rotating card" (so the entry is not listed as unexplained)
 const DEFAULT_POOL = 200000; // what a rotating account is topped up to every month (grosze)
 
@@ -1349,7 +1351,7 @@ function entryProblem(tx, state) {
   const base = validateTransaction(tx, state);
   if (base) return base;
   const cat = tx.type === 'expense' ? state.categories.find((c) => c.id === tx.categoryId) : null;
-  if (cat?.special === 'outside' && !String(tx.note || '').trim()) return 'Przy wydatku poza budżetem opis jest obowiązkowy.';
+  if ((cat?.special === 'outside' || tx.card === CARD_NONE) && !String(tx.note || '').trim()) return 'Przy wydatku poza budżetem opis jest obowiązkowy.';
   return null;
 }
 
@@ -1640,7 +1642,7 @@ function nextColor(state) {
 }
 const nextAccountColor = nextColor;
 
-return { SCHEMA_VERSION, CARDS, CARD_NONE, DEFAULT_POOL, LOCATIONS, isPhysical, SPECIAL_TARGETS, isSpecialTarget, ROTATING_TARGETS, isRotatingTarget, targetInfo, TX_TYPES, SET_BALANCE, SET_BALANCE_LABEL, PEOPLE, CURRENCIES, SNAPSHOT_FIELDS, DEFAULT_THRESHOLD, newId, PALETTE, ACCOUNT_COLORS, createDefaultState, validateTransaction, entryProblem, cleanTransaction, normalizeState, sortByOrder, validateAccountInput, validateCategoryInput, accountUsage, categoryUsage, canDeleteAccount, canDeleteCategory, nextColor, nextAccountColor };
+return { SCHEMA_VERSION, CARDS, CARD_NONE_LABEL, CARD_NONE, DEFAULT_POOL, LOCATIONS, isPhysical, SPECIAL_TARGETS, isSpecialTarget, ROTATING_TARGETS, isRotatingTarget, targetInfo, TX_TYPES, SET_BALANCE, SET_BALANCE_LABEL, PEOPLE, CURRENCIES, SNAPSHOT_FIELDS, DEFAULT_THRESHOLD, newId, PALETTE, ACCOUNT_COLORS, createDefaultState, validateTransaction, entryProblem, cleanTransaction, normalizeState, sortByOrder, validateAccountInput, validateCategoryInput, accountUsage, categoryUsage, canDeleteAccount, canDeleteCategory, nextColor, nextAccountColor };
 })();
 
 // ---- core/recurring.js ----
@@ -1728,7 +1730,7 @@ const CUSTOM_ICONS = {
   },
   "kredyty": {
     "label": "Kredyty",
-    "svg": "<svg viewBox=\"0 0 24 24\" fill=\"currentColor\" stroke=\"none\" aria-hidden=\"true\" focusable=\"false\"><path fill=\"currentColor\" d=\"M2 20h20v2H2zm2-8h2v7H4zm5 0h2v7H9zm4 0h2v7h-2zm5 0h2v7h-2zM2 7l10-5l10 5v4H2zm2 1.236V9h16v-.764l-8-4zM12 8a1 1 0 1 1 0-2a1 1 0 0 1 0 2\"/></svg>"
+    "svg": "<svg viewBox=\"0 0 512 512\" fill=\"currentColor\" stroke=\"none\" aria-hidden=\"true\" focusable=\"false\"><g><path d=\"M162.969,480.609c-0.688-0.703-1.406-1.313-2.094-1.828c-0.719-0.5-1.75-1.125-3.094-1.813\r\n\t\tc5.641-3.141,8.469-7.969,8.469-14.5c0-2.875-0.5-5.469-1.5-7.781s-2.406-4.281-4.219-5.906c-1.828-1.625-4.063-2.891-6.688-3.781\r\n\t\tc-2.625-0.906-5.531-1.344-8.719-1.344h-27.469V512h28.625c3.188,0,6.094-0.469,8.688-1.391s4.781-2.234,6.625-3.938\r\n\t\tc1.813-1.703,3.203-3.734,4.156-6.141c0.969-2.406,1.453-5.109,1.453-8.125c0-2.422-0.328-4.594-1.016-6.516\r\n\t\tC165.516,483.969,164.438,482.219,162.969,480.609z M131,455.563h13.063c2.75,0,4.906,0.688,6.484,2.094\r\n\t\tc1.563,1.406,2.359,3.344,2.359,5.766c0,2.438-0.797,4.359-2.359,5.766c-1.578,1.406-3.734,2.109-6.484,2.109H131V455.563z\r\n\t\t M151.453,497.844c-1.609,1.5-3.766,2.25-6.516,2.25H131v-16.797h13.938c2.75,0,4.906,0.734,6.516,2.203s2.391,3.531,2.391,6.156\r\n\t\tS153.063,496.344,151.453,497.844z\"/><path d=\"M207.813,443.656L182.938,512h13.922L201,499.906h24.281L229.313,512h13.906l-24.953-68.344H207.813z\r\n\t\t M204.734,488.672l8.641-24.859l8.344,24.859H204.734z\"/><polygon points=\"300.25,485.5 273.188,443.656 261.281,443.656 261.281,512 274.625,512 274.625,470.047 301.688,512 \r\n\t\t313.594,512 313.594,443.656 300.25,443.656 \t\"/><polygon points=\"392.703,443.656 376.469,443.656 352.375,473.406 352.375,443.656 339.031,443.656 339.031,512 \r\n\t\t352.375,512 352.375,491.453 361.219,480.906 378.781,512 394.344,512 370.047,470.813 \t\"/><polygon points=\"256,0 64,69.344 64,109.344 80,109.344 80,121.344 432,121.344 432,109.344 448,109.344 448,69.344 \t\r\n\t\t\"/><polygon points=\"432,357.344 80,357.344 80,389.344 64,389.344 64,421.344 448,421.344 448,389.344 432,389.344 \t\"/><polygon points=\"344,325.344 344,341.344 408,341.344 408,325.344 400,325.344 400,153.344 408,153.344 408,137.344 \r\n\t\t344,137.344 344,153.344 352,153.344 352,325.344 \t\"/><polygon points=\"224,325.344 224,341.344 288,341.344 288,325.344 280,325.344 280,153.344 288,153.344 288,137.344 \r\n\t\t224,137.344 224,153.344 232,153.344 232,325.344 \t\"/><polygon points=\"104,325.344 104,341.344 168,341.344 168,325.344 160,325.344 160,153.344 168,153.344 168,137.344 \r\n\t\t104,137.344 104,153.344 112,153.344 112,325.344 \t\"/></g></svg>"
   },
   "media": {
     "label": "Media",
@@ -1736,7 +1738,7 @@ const CUSTOM_ICONS = {
   },
   "poza-budzetem": {
     "label": "Poza budżetem",
-    "svg": "<svg viewBox=\"0 0 24 24\" fill=\"currentColor\" stroke=\"none\" aria-hidden=\"true\" focusable=\"false\"><g fill=\"none\" stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"1.5\"><path d=\"M19.512 12.157q.028-.218.045-.437q.016-.218.021-.438q.006-.219-.001-.438q-.006-.22-.023-.438q-.017-.219-.046-.437q-.029-.217-.069-.433t-.091-.429t-.112-.424q-.062-.211-.135-.418t-.156-.41t-.177-.401q-.094-.199-.197-.392t-.218-.381q-.113-.188-.236-.369q-.123-.182-.256-.357q-.132-.175-.273-.343t-.291-.329t-.307-.313q-.158-.152-.324-.296q-.165-.144-.338-.28q-.172-.135-.352-.262q-.179-.126-.365-.243q-.185-.117-.377-.224q-.191-.107-.388-.205q-.196-.097-.398-.184q-.201-.087-.407-.163t-.415-.142t-.422-.121t-.427-.098t-.432-.077q-.217-.032-.436-.054q-.218-.021-.437-.031q-.221-.01-.442-.009t-.441.014t-.44.037t-.438.06t-.434.082q-.216.047-.429.105t-.423.127t-.416.149t-.407.17t-.398.191t-.388.212t-.376.231q-.185.121-.364.251q-.178.13-.35.269t-.335.287t-.321.304q-.156.157-.304.321t-.287.335t-.269.35t-.251.364t-.231.376t-.212.388q-.1.196-.191.398q-.09.201-.17.407t-.149.416t-.127.423t-.105.429t-.082.434t-.06.438t-.037.44t-.014.441q-.001.221.009.442q.01.22.032.44t.054.438q.033.219.077.435q.045.217.1.43q.056.214.122.425q.067.21.144.417t.165.41q.088.202.187.4q.098.198.207.39q.108.193.227.379q.118.187.246.367t.265.353t.283.339t.3.324t.317.308t.332.291t.347.273q.177.132.36.255q.184.123.374.236q.189.113.385.216q.195.103.396.196q.2.093.405.175q.205.083.414.154q.209.072.422.132q.212.061.427.11q.216.05.433.088q.218.038.437.065t.439.042t.442.019t.441-.003q.221-.008.441-.027t.439-.049q-.033-.137-.06-.276q-.027-.138-.048-.278q-.02-.139-.034-.28q-.014-.14-.021-.281t-.008-.282t.006-.282t.019-.281t.032-.28t.045-.279t.058-.276t.071-.273t.084-.269t.096-.265t.109-.26t.121-.255t.132-.249t.144-.243q.075-.119.156-.235q.08-.116.166-.228t.177-.219t.187-.212q.096-.103.197-.202q.1-.098.206-.192t.214-.183q.11-.089.224-.173q.113-.083.231-.162q.117-.078.238-.15q.121-.073.245-.14t.252-.127q.127-.061.257-.116t.262-.104t.267-.091\"/><path d=\"M12.75 8.75C12.5 8 11.9 7.5 11 7.5c-1.05 0-1.75.6-1.75 1.5c0 1.6 3.5.9 3.5 3c0 .9-.75 1.5-1.75 1.5c-.9 0-1.55-.4-1.75-1M11 6.25V7.5m0 6v1.25m7-.25v7m-3-3l3 3l3-3\"/></g></svg>"
+    "svg": "<svg viewBox=\"0 0 16 16\" fill=\"currentColor\" stroke=\"none\" aria-hidden=\"true\" focusable=\"false\"><path fill=\"currentColor\" d=\"M8 0l2 3h-1v2h-2v-2h-1l2-3z\"></path><path fill=\"currentColor\" d=\"M15 7v8h-14v-8h14zM16 6h-16v10h16v-10z\"></path><path fill=\"currentColor\" d=\"M8 8c1.657 0 3 1.343 3 3s-1.343 3-3 3h5v-1h1v-4h-1v-1h-5z\"></path><path fill=\"currentColor\" d=\"M5 11c0-1.657 1.343-3 3-3h-5v1h-1v4h1v1h5c-1.657 0-3-1.343-3-3z\"></path></svg>"
   },
   "randki": {
     "label": "Randki",
@@ -1766,6 +1768,10 @@ const CUSTOM_ICONS = {
     "label": "oszczędności adam oko",
     "svg": "<svg viewBox=\"0 0 24 24\" fill=\"currentColor\" stroke=\"none\" aria-hidden=\"true\" focusable=\"false\"><g fill=\"none\" stroke=\"currentColor\" stroke-linejoin=\"round\" stroke-miterlimit=\"10\"><path stroke-linecap=\"round\" d=\"m5.5 11l-.5-.5L7 7L4.5 8L2 7l2 3.5l-3.5 5v3l2.5 2h.5m-1-10H6m11.5.5l.5-.5L16 7l2.5 1L21 7l-2 3.5l3.5 5v3l-2.5 2h-.5m1-10H17m-4.5 4h-2l-.5 1l.5 1h2l.5 1l-.5 1h-2m1-4v-1m0 6v-1\"/><path d=\"m11.5 4l2 1.5L16 4l-2.5 5.5l4 5v5l-4 2h-4l-4-2v-5l4-5L7 4l2.5 1.5z\"/><path stroke-linecap=\"round\" d=\"M15.5 9.5h-8\"/></g></svg>"
   },
+  "przychod": {
+    "label": "przychód",
+    "svg": "<svg viewBox=\"0 0 32 32\" fill=\"currentColor\" stroke=\"none\" aria-hidden=\"true\" focusable=\"false\"><g><g><g><path d=\"M32,22.327c0-1.705-1.387-3.093-3.092-3.093c-0.637,0-1.227,0.199-1.717,0.528h-0.002c0,0.003-0.002,0.003-0.002,0.005\r\n\t\t\t\tc-0.207,0.142-0.398,0.301-0.566,0.485l0.008,0.008c-0.641,0.576-1.666,1.543-2.41,2.423c-0.16-0.412-0.404-0.787-0.717-1.093\r\n\t\t\t\tc-3.053-2.688-6.723-3.78-10.93-3.78c-1.377,0-2.705,0.149-3.961,0.424c-0.037-0.457-0.063-0.735-0.063-0.735H0.359\r\n\t\t\t\tc0,0-0.359,2.998-0.359,6.694c0,3.697,0.359,6.694,0.359,6.694h8.189c0,0,0.072-0.78,0.15-1.893\r\n\t\t\t\tc1.219-0.205,2.465,0.116,3.908,1.012c1.828,1.195,4.08,1.902,6.518,1.902c2.472,0,4.594-0.729,6.36-1.955l0.002,0.002\r\n\t\t\t\tc0.019-0.015,0.041-0.031,0.068-0.052c0.5-0.353,0.973-0.741,1.413-1.168c0.347-0.354,0.814-0.807,1.519-1.495\r\n\t\t\t\tc2.361-2.32,2.652-2.781,2.652-2.781s-0.007,0.002-0.009,0.002C31.668,23.909,32,23.159,32,22.327z M30.121,23.54\r\n\t\t\t\tc-0.414,0.41-2.166,2.215-2.639,2.678c-1.229,1.207-1.801,1.771-2.072,2.084l-0.004-0.006c-0.188,0.168-0.385,0.322-0.586,0.47\r\n\t\t\t\tc-1.584,1.071-3.557,1.711-5.695,1.711c-2.158,0-4.146-0.647-5.736-1.735h-0.012c-1.375-0.841-2.988-1.354-4.584-1.197\r\n\t\t\t\tc0.063-1.103,0.115-2.312,0.115-3.349c0-1.44-0.1-3.211-0.193-4.567c1.215-0.274,2.512-0.428,3.857-0.428\r\n\t\t\t\tc4.12,0,7.762,1.362,9.995,3.495c0.263,0.293,0.429,0.679,0.429,1.101c0,0.916-0.744,1.658-1.658,1.658\r\n\t\t\t\tc-0.035,0-0.067-0.009-0.103-0.011l-0.004,0.021c-0.854-0.03-2.188-0.389-4.442-1.25l-0.513,1.34\r\n\t\t\t\tc2.384,0.91,3.953,1.318,5.066,1.347v-0.01c1.395-0.005,2.572-0.933,2.955-2.201v0.002c0.482-0.801,2.287-2.472,3.312-3.383\r\n\t\t\t\tl0.002,0.002c0.011-0.011,0.021-0.019,0.027-0.026c0.19-0.171,0.354-0.313,0.473-0.416c0.216-0.136,0.44-0.193,0.798-0.193\r\n\t\t\t\tc0.914,0,1.655,0.744,1.655,1.656C30.564,22.786,30.363,23.219,30.121,23.54z\"/><path d=\"M21.973,18.611c5.105,0,9.26-4.153,9.26-9.259s-4.152-9.26-9.26-9.26c-5.106,0-9.26,4.154-9.26,9.26\r\n\t\t\t\tS16.865,18.611,21.973,18.611z M21.973,1.706c4.215,0,7.646,3.432,7.646,7.646c0,4.214-3.432,7.646-7.646,7.646\r\n\t\t\t\tc-4.217,0-7.646-3.432-7.646-7.646C14.327,5.137,17.756,1.706,21.973,1.706z\"/><path d=\"M19.545,9.04c0.197,0.23,0.48,0.441,0.848,0.637c0.365,0.193,0.855,0.338,1.467,0.43\r\n\t\t\t\tc0.174,0.029,0.348,0.066,0.521,0.115c0.178,0.045,0.338,0.109,0.486,0.188c0.146,0.08,0.268,0.176,0.361,0.287\r\n\t\t\t\tc0.094,0.109,0.141,0.242,0.141,0.393c0,0.18-0.09,0.324-0.27,0.438c-0.184,0.111-0.406,0.166-0.682,0.166\r\n\t\t\t\tc-0.209,0-0.396-0.016-0.559-0.049c-0.158-0.031-0.309-0.082-0.439-0.15c-0.132-0.068-0.262-0.154-0.389-0.26\r\n\t\t\t\tc-0.125-0.104-0.254-0.227-0.385-0.371h-1.51v2.266h1.51v-0.338c0.072,0.037,0.146,0.072,0.225,0.104\r\n\t\t\t\tc0.072,0.033,0.15,0.066,0.229,0.102v0.885h1.51v-0.681c0.324-0.021,0.625-0.09,0.9-0.205c0.277-0.113,0.518-0.266,0.719-0.453\r\n\t\t\t\tc0.201-0.186,0.359-0.404,0.475-0.652s0.174-0.516,0.174-0.803c0-0.15-0.025-0.346-0.082-0.588\r\n\t\t\t\tc-0.053-0.24-0.178-0.486-0.371-0.734c-0.191-0.248-0.477-0.477-0.846-0.689c-0.371-0.213-0.869-0.365-1.494-0.459\r\n\t\t\t\tc-1.008-0.15-1.51-0.459-1.51-0.926c0-0.166,0.078-0.32,0.24-0.465c0.162-0.143,0.396-0.215,0.695-0.215\r\n\t\t\t\tc0.209,0,0.391,0.018,0.545,0.053c0.154,0.037,0.297,0.09,0.426,0.156c0.129,0.068,0.252,0.154,0.367,0.26\r\n\t\t\t\tc0.115,0.104,0.232,0.225,0.355,0.361h1.52V5.577h-1.508V5.9c-0.18-0.109-0.383-0.195-0.605-0.26V4.82H21.1v0.713\r\n\t\t\t\tc-0.295,0.043-0.564,0.129-0.812,0.254s-0.463,0.283-0.646,0.475c-0.185,0.189-0.326,0.408-0.427,0.652\r\n\t\t\t\tc-0.103,0.244-0.151,0.502-0.151,0.777c0,0.186,0.031,0.4,0.092,0.641C19.219,8.572,19.348,8.81,19.545,9.04z\"/></g></g></g></svg>"
+  },
   "rotacyjne": {
     "label": "rotacyjne",
     "svg": "<svg viewBox=\"0 0 24 24\" fill=\"currentColor\" stroke=\"none\" aria-hidden=\"true\" focusable=\"false\"><g fill=\"none\"><path stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"1.5\" d=\"M18.23 9.24V7.72c0-1.38 0-2.08-.33-2.57a2 2 0 0 0-.57-.58c-.5-.33-1.2-.33-2.58-.33M5.68 14.7v1.56c0 1.34 0 2 .3 2.5a2 2 0 0 0 .63.62c.5.31 1.16.31 2.5.31\"/><path stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"1.5\" d=\"M20.85 7.96c-1.07 1.07-1.61 1.6-2.26 1.7a2 2 0 0 1-.6 0c-.65-.1-1.19-.63-2.26-1.7M3.06 15.98c1.07-1.08 1.6-1.62 2.26-1.71a2 2 0 0 1 .6 0c.65.1 1.19.63 2.26 1.7\"/><path fill=\"currentColor\" d=\"M2.71 7.2c0-1.75 1.93-.8 4.31-.8s4.3-.9 4.3.8c0 1.22-1.92 2.22-4.3 2.22s-4.3-1-4.3-2.23m9.98 11.38c0-1.74 1.92-.79 4.3-.79s4.3-.9 4.3.8c0 1.22-1.92 2.22-4.3 2.22s-4.3-1-4.3-2.23\" opacity=\".2\"/><ellipse cx=\"7.02\" cy=\"4.85\" stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"1.5\" rx=\"4.31\" ry=\"1.97\"/><ellipse cx=\"17\" cy=\"16.23\" stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"1.5\" rx=\"4.31\" ry=\"1.97\"/><path stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"1.5\" d=\"M11.33 7.5c0 1.24-1.93 2.24-4.31 2.24s-4.3-1-4.3-2.24M21.3 18.89c0 1.23-1.92 2.23-4.3 2.23s-4.3-1-4.3-2.23M11.33 4.96V7.5m9.97 8.84v2.55M2.71 4.96v2.6m9.99 8.78v2.6\"/></g></svg>"
@@ -1776,7 +1782,7 @@ const CUSTOM_ICONS = {
   },
   "zelazna-rezerwa": {
     "label": "żelazna rezerwa",
-    "svg": "<svg viewBox=\"0 0 24 24\" fill=\"currentColor\" stroke=\"none\" aria-hidden=\"true\" focusable=\"false\"><path fill=\"currentColor\" d=\"M4 4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2v1h2v-1h11v1h2v-1a2 2 0 0 0 2-2v-1h1v-2h-1V9h1V7h-1V6a2 2 0 0 0-2-2zm0 2h15v11H4zm9.5 1.5a4 4 0 0 0-4 4a4 4 0 0 0 4 4a4 4 0 0 0 4-4a4 4 0 0 0-4-4M5 9v5h2V9zm8.5.5a2 2 0 0 1 2 2a2 2 0 0 1-2 2a2 2 0 0 1-2-2a2 2 0 0 1 2-2\"/></svg>"
+    "svg": "<svg viewBox=\"0 0 442 442\" fill=\"currentColor\" stroke=\"none\" aria-hidden=\"true\" focusable=\"false\"><g><path d=\"M432,0H10C4.477,0,0,4.478,0,10v422c0,5.522,4.477,10,10,10h422c5.523,0,10-4.478,10-10V10C442,4.478,437.523,0,432,0z\r\n\t\t M422,422H20V20h402V422z\"/><path d=\"M273.901,148.188c-0.202-0.147-0.411-0.275-0.62-0.404C258.534,137.224,240.481,131,221,131s-37.534,6.224-52.281,16.784\r\n\t\tc-0.209,0.129-0.418,0.258-0.62,0.404c-0.22,0.16-0.424,0.332-0.627,0.506C145.359,165.108,131,191.408,131,221\r\n\t\tc0,49.626,40.374,90,90,90s90-40.374,90-90c0-29.592-14.359-55.892-36.472-72.306C274.325,148.521,274.121,148.348,273.901,148.188\r\n\t\tz M221,251c-16.542,0-30-13.458-30-30s13.458-30,30-30s30,13.458,30,30S237.542,251,221,251z M253.618,159.092l-11.923,16.411\r\n\t\tC235.384,172.62,228.38,171,221,171s-14.384,1.62-20.695,4.502l-11.923-16.411C198.129,153.935,209.226,151,221,151\r\n\t\tS243.871,153.935,253.618,159.092z M172.216,170.868l11.914,16.399C175.981,196.166,171,208.011,171,221\r\n\t\tc0,1.903,0.117,3.777,0.325,5.625l-19.293,6.269C151.366,229.026,151,225.056,151,221C151,201.359,159.143,183.593,172.216,170.868\r\n\t\tz M158.218,251.914l19.303-6.272c7.024,12.344,19.14,21.429,33.479,24.352v20.281C187.799,286.94,168.243,272.191,158.218,251.914z\r\n\t\t M231,290.274v-20.281c14.339-2.923,26.456-12.008,33.479-24.352l19.303,6.272C273.757,272.191,254.201,286.94,231,290.274z\r\n\t\t M291,221c0,4.056-0.366,8.026-1.032,11.895l-19.293-6.269c0.208-1.848,0.325-3.723,0.325-5.625\r\n\t\tc0-12.989-4.981-24.834-13.13-33.733l11.914-16.399C282.857,183.593,291,201.359,291,221z\"/><path d=\"M50,349.997V382c0,5.522,4.477,10,10,10h322c5.523,0,10-4.478,10-10V154.111c0-5.522-4.477-10-10-10s-10,4.478-10,10V372\r\n\t\tH70v-22.003c9.387-3.926,16-13.202,16-23.997v-50c0-10.795-6.613-20.071-16-23.997v-62.005c9.387-3.926,16-13.203,16-23.997v-50\r\n\t\tc0-10.795-6.613-20.071-16-23.997V70h302v50c0,5.522,4.477,10,10,10s10-4.478,10-10V60c0-5.522-4.477-10-10-10H60\r\n\t\tc-5.523,0-10,4.478-10,10v32.003C40.613,95.929,34,105.205,34,116v50c0,10.795,6.613,20.071,16,23.997v62.005\r\n\t\tc-9.387,3.926-16,13.203-16,23.997v50C34,336.795,40.613,346.071,50,349.997z M66,276v50c0,3.309-2.691,6-6,6s-6-2.691-6-6v-50\r\n\t\tc0-3.309,2.691-6,6-6S66,272.691,66,276z M54,166v-50c0-3.309,2.691-6,6-6s6,2.691,6,6v50c0,3.309-2.691,6-6,6S54,169.309,54,166z\"/></g></svg>"
   }
 };
 
@@ -1825,6 +1831,7 @@ const OWN_BY_ID = {
   acc_food: ['jedzenie-agd'], acc_free_adam: ['wolne-srodki', 'adam'], acc_free_ada: ['wolne-srodki', 'ada'],
   '@rot_adam': ['rotacyjne', 'adam'], '@rot_ada': ['rotacyjne', 'ada'],
   '@savings': ['oszczednosci-adam-oko'], '@ing': ['adam-ing'], '@zr': ['zelazna-rezerwa'],
+  person_Adam: ['przychod', 'adam'], person_Ada: ['przychod', 'ada'], // income tiles
   cat_loans: ['kredyty'], cat_media: ['media'], cat_outside: ['poza-budzetem'],
 };
 // Fallbacks (built-in icons) when no own icon exists.
@@ -2381,10 +2388,16 @@ function periodReport(state, key) {
   return { key, from, to, cards, unexplained, unexplainedTotal: unexplained.reduce((s, r) => s + r.tx.amount, 0), notFromCard: inPeriod.filter((t) => t.card === CARD_NONE).length };
 }
 
-/** Sets who paid an entry (a card name or CARD_NONE). Returns false when the entry does not exist. */
-function assignCard(state, txId, card) {
+/**
+ * Sets who paid an entry (a card name or CARD_NONE = "Poza budżetem"). Returns false when the entry does not exist,
+ * or when "Poza budżetem" is chosen and the entry has no description (and none is given).
+ */
+function assignCard(state, txId, card, note = '') {
   const t = state.transactions.find((x) => x.id === txId);
   if (!t || !(CARDS.includes(card) || card === CARD_NONE)) return false;
+  const text = String(note || '').trim().slice(0, 200);
+  if (card === CARD_NONE && !text && !String(t.note || '').trim()) return false;
+  if (text) t.note = t.note ? `${t.note} · ${text}` : text;
   t.card = card;
   return true;
 }
@@ -2829,7 +2842,7 @@ const { h, field, toast } = __modules['ui/dom.js'];
 const { parseAmount, centsToInput, formatMoney } = __modules['core/money.js'];
 const { todayISO, isValidDate, monthKey, monthLabel } = __modules['core/dates.js'];
 const { monthStats } = __modules['core/calc.js'];
-const { TX_TYPES, PEOPLE, entryProblem, cleanTransaction, newId, SPECIAL_TARGETS, ROTATING_TARGETS, targetInfo, CARDS, CARD_NONE } = __modules['core/model.js'];
+const { TX_TYPES, PEOPLE, entryProblem, cleanTransaction, newId, SPECIAL_TARGETS, ROTATING_TARGETS, targetInfo, CARDS, CARD_NONE, CARD_NONE_LABEL } = __modules['core/model.js'];
 const { update, getState } = __modules['store.js'];
 const { getPref } = __modules['prefs.js'];
 const { activeAccounts, activeCategories, chipGroup } = __modules['views/common.js'];
@@ -2873,7 +2886,7 @@ function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultType = 'sp
       h('div', { class: 'form-grid' },
         field({ label: 'Data', id: `${idPrefix}-date`, error: errors.date, input: h('input', { type: 'date', value: values.date, required: true, oninput: (e) => { values.date = e.target.value; updateAvail(); } }) }),
         field({ label: 'Kwota (zł)', id: `${idPrefix}-amount`, error: errors.amount, input: h('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', placeholder: 'np. 250,00', value: values.amountText, required: true, oninput: (e) => { values.amountText = e.target.value; updateAvail(); } }) }),
-        field({ label: values.type === 'expense' && state.categories.find((c) => c.id === values.categoryId)?.special === 'outside' ? 'Opis (obowiązkowy)' : 'Opis (opcjonalnie)', id: `${idPrefix}-note`, input: h('input', { type: 'text', maxlength: 200, placeholder: values.type === 'spend' ? 'np. paliwo, naprawa' : '', value: values.note, oninput: (e) => { values.note = e.target.value; } }) })),
+        field({ label: (values.type === 'expense' && state.categories.find((c) => c.id === values.categoryId)?.special === 'outside') || values.card === CARD_NONE ? 'Opis (obowiązkowy)' : 'Opis (opcjonalnie)', id: `${idPrefix}-note`, input: h('input', { type: 'text', maxlength: 200, placeholder: values.type === 'spend' ? 'np. paliwo, naprawa' : '', value: values.note, oninput: (e) => { values.note = e.target.value; } }) })),
       availEl,
       errors.form ? h('p', { class: 'form-error', role: 'alert' }, errors.form) : null,
       h('div', { class: 'form-actions' },
@@ -2894,7 +2907,7 @@ function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultType = 'sp
     const acc = values.type === 'spend' ? state.accounts.find((a) => a.id === values.accountId) : null;
     const outside = values.type === 'expense' && state.categories.find((c) => c.id === values.categoryId)?.special === 'outside';
     if (!outside && (!acc || acc.location === 'own')) return [];
-    return [chipGroup({ legend: 'Zapłacono z konta rotacyjnego (bez wyboru = do wyjaśnienia)', id: `${p}-card`, name: `${p}-card`, options: [['', 'brak'], ...CARDS.map((c) => [c, c]), [CARD_NONE, 'Nie z karty']], value: values.card || '', onchange: (x) => { values.card = x; render(); } })];
+    return [chipGroup({ legend: 'Zapłacono z konta rotacyjnego (bez wyboru = do wyjaśnienia)', id: `${p}-card`, name: `${p}-card`, options: [['', 'brak'], ...CARDS.map((c) => [c, c]), [CARD_NONE, `${CARD_NONE_LABEL} (opis obowiązkowy)`]], value: values.card || '', onchange: (x) => { values.card = x; render(); } })];
   };
 
   // Re-render after picking a chip and keep keyboard focus on the chosen option.
@@ -3972,7 +3985,7 @@ __modules['views/entrySheet.js'] = (() => {
 const { h, openDialog, toast } = __modules['ui/dom.js'];
 const { formatMoney } = __modules['core/money.js'];
 const { todayISO, isValidDate, formatDate, monthKey } = __modules['core/dates.js'];
-const { cleanTransaction, entryProblem, newId, SPECIAL_TARGETS, ROTATING_TARGETS, isSpecialTarget, isRotatingTarget, CARDS, CARD_NONE } = __modules['core/model.js'];
+const { cleanTransaction, entryProblem, newId, SPECIAL_TARGETS, ROTATING_TARGETS, isSpecialTarget, isRotatingTarget, CARDS, CARD_NONE, CARD_NONE_LABEL } = __modules['core/model.js'];
 const { accountBalances, accountStatus, monthStats, limitStatus } = __modules['core/calc.js'];
 const { makeRecurring } = __modules['core/recurring.js'];
 const { keypadPress, displayAmount, keypadCents } = __modules['core/keypad.js'];
@@ -4060,7 +4073,8 @@ function openEntrySheet({ kind, target }) {
   const state = getState();
   const parent = kind === 'spend' ? state.accounts.find((a) => a.id === target) : kind === 'expense' ? state.categories.find((c) => c.id === target) : null;
   const subs = parent?.subs || [];
-  const needsNote = (kind === 'expense' && parent?.special === 'outside');
+  const outsideExpense = kind === 'expense' && parent?.special === 'outside';
+  let needsNote = outsideExpense; // "Poza budżetem" (category or card choice) always needs a description
   const v = { amount: '', date: todayISO(), note: '', subId: parent?.defaultSub || '', card: '', repeat: false, showDate: false, showNote: false };
   const info = describe(state, kind, target, () => (isValidDate(v.date) ? v.date : todayISO()));
 
@@ -4096,9 +4110,17 @@ function openEntrySheet({ kind, target }) {
       const cardRow = (kind === 'spend' && parent && parent.location !== 'own') || (kind === 'expense' && parent?.special === 'outside') ? h('div', { class: 'subchips cardchips', role: 'group', 'aria-label': 'Zapłacono z konta rotacyjnego', id: 'sheet-cards' }) : null;
       const drawCards = () => cardRow?.replaceChildren(h('span', { class: 'cardchips__label' }, '💳 Rotacyjne:'), ...[...CARDS, CARD_NONE].map((c) => h('button', {
         type: 'button', class: 'subchip', 'data-card': c, 'aria-pressed': v.card === c ? 'true' : 'false',
-        onclick: () => { v.card = v.card === c ? '' : c; drawCards(); },
-      }, c === CARD_NONE ? 'Nie z karty' : c)));
+        onclick: () => { v.card = v.card === c ? '' : c; drawCards(); requireNote(outsideExpense || v.card === CARD_NONE); },
+      }, c === CARD_NONE ? CARD_NONE_LABEL : c)));
       drawCards();
+      function requireNote(on) {
+        needsNote = on;
+        noteInput.required = on;
+        noteInput.setAttribute('aria-required', on ? 'true' : 'false');
+        noteInput.placeholder = on ? 'Opis (obowiązkowy)' : 'Opis (opcjonalnie)';
+        if (on) noteBox.hidden = false;
+        noteBtn.hidden = on;
+      }
 
       function refresh() {
         const cents = keypadCents(v.amount);
@@ -4207,7 +4229,7 @@ function describeTarget(state, t) {
   switch (t.type) {
     case 'income': return t.person;
     case 'deposit': return `→ ${acc(t.accountId)}`;
-    case 'spend': return `${acc(t.accountId)}${subName(state.accounts, t.accountId, t.subId)} →${t.card === 'none' ? ' · nie z karty' : t.card ? ` 💳 ${t.card}` : ''}`;
+    case 'spend': return `${acc(t.accountId)}${subName(state.accounts, t.accountId, t.subId)} →${t.card === 'none' ? ' · poza budżetem' : t.card ? ` 💳 ${t.card}` : ''}`;
     case 'expense': return `${state.categories.find((c) => c.id === t.categoryId)?.name ?? '?'}${subName(state.categories, t.categoryId, t.subId)}`;
     case 'transfer': return `${acc(t.accountId)} → ${acc(t.toAccountId)}`;
     case SET_BALANCE: return `${acc(t.accountId)} = saldo`;
@@ -5374,7 +5396,7 @@ __modules['views/cardStats.js'] = (() => {
 const { h, select, toast } = __modules['ui/dom.js'];
 const { formatMoney } = __modules['core/money.js'];
 const { formatDate } = __modules['core/dates.js'];
-const { CARDS, CARD_NONE } = __modules['core/model.js'];
+const { CARDS, CARD_NONE, CARD_NONE_LABEL } = __modules['core/model.js'];
 const { periodKeys, periodKey, periodLabel, periodReport, assignCard } = __modules['core/report.js'];
 const { update } = __modules['store.js'];
 const { section } = __modules['views/common.js'];
@@ -5385,7 +5407,20 @@ function cardStatsSection({ state, ui, rerender, today }) {
   const keys = periodKeys(state, today);
   const key = keys.includes(ui.stats.cardPeriod) ? ui.stats.cardPeriod : periodKey(today);
   const report = periodReport(state, key);
-  const assign = (id, card) => { update((s) => { assignCard(s, id, card); }); toast(card === CARD_NONE ? 'Oznaczono: nie z karty.' : `Przypisano do karty: ${card}.`, 'success'); };
+  const assign = (id, card, note = '') => {
+    let ok = false;
+    update((s) => { ok = assignCard(s, id, card, note); });
+    toast(!ok ? 'Podaj opis wydatku poza budżetem.' : card === CARD_NONE ? `Oznaczono: ${CARD_NONE_LABEL.toLowerCase()}.` : `Przypisano do karty: ${card}.`, ok ? 'success' : 'error');
+  };
+  // "Poza budżetem" needs a description: ask for it right in the row when the entry has none.
+  const askOutside = (row, tx) => {
+    if (tx.note) { assign(tx.id, CARD_NONE); return; }
+    const input = h('input', { type: 'text', class: 'unx__note', maxlength: 200, placeholder: 'Opis (obowiązkowy)', 'aria-label': 'Opis wydatku poza budżetem', required: true, 'aria-required': 'true' });
+    const save = () => { if (!input.value.trim()) { input.focus(); toast('Podaj opis wydatku poza budżetem.', 'error'); return; } assign(tx.id, CARD_NONE, input.value); };
+    input.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); save(); } });
+    row.querySelector('.unx__btns').replaceChildren(input, h('button', { type: 'button', class: 'btn btn--small btn--primary', 'data-assign-save': CARD_NONE, onclick: save }, 'Zapisz'));
+    input.focus();
+  };
   return section('Raport rotacyjnych (od 10. do 9.)',
     h('div', { class: 'filters' }, h('label', { for: 'cards-period' }, 'Okres'),
       select(keys.map((k) => [k, periodLabel(k)]), key, { id: 'cards-period', onchange: (e) => { ui.stats.cardPeriod = e.target.value; rerender(); } })),
@@ -5396,12 +5431,12 @@ function cardStatsSection({ state, ui, rerender, today }) {
     h('div', { class: `cardstats__card cardstats__unexplained${report.unexplained.length ? ' is-open' : ''}`, id: 'unexplained' },
       h('div', { class: 'cardstats__head' }, h('strong', {}, 'Wydano, ale nie wiadomo skąd'), h('strong', { 'data-cents': report.unexplainedTotal }, formatMoney(report.unexplainedTotal))),
       report.unexplained.length
-        ? h('div', {}, h('p', { class: 'muted' }, 'Wydatki bez oznaczenia, czy zapłacono kartą rotacyjną. Wybierz kartę albo „Nie z karty”, a wpis zniknie z tej listy.'),
+        ? h('div', {}, h('p', { class: 'muted' }, 'Wydatki bez oznaczenia, czy zapłacono kartą rotacyjną. Wybierz kartę albo „Poza budżetem” (wymaga opisu), a wpis zniknie z tej listy.'),
           h('ul', { class: 'unx' }, report.unexplained.map((r) => h('li', { class: 'unx__row', 'data-tx': r.tx.id },
             h('div', { class: 'unx__what' }, h('span', {}, `${formatDate(r.tx.date)} · ${r.label}${r.tx.note ? ` · ${r.tx.note}` : ''}`), h('strong', {}, formatMoney(r.tx.amount))),
             h('div', { class: 'unx__btns', role: 'group', 'aria-label': 'Czym zapłacono' },
               ...CARDS.map((c) => h('button', { type: 'button', class: 'btn btn--small', 'data-assign': c, onclick: () => assign(r.tx.id, c) }, `💳 ${c}`)),
-              h('button', { type: 'button', class: 'btn btn--small', 'data-assign': CARD_NONE, onclick: () => assign(r.tx.id, CARD_NONE) }, 'Nie z karty'))))))
+              h('button', { type: 'button', class: 'btn btn--small', 'data-assign': CARD_NONE, onclick: (ev) => askOutside(ev.currentTarget.closest('.unx__row'), r.tx) }, CARD_NONE_LABEL))))))
         : h('p', { class: 'muted' }, 'Wszystko wyjaśnione.')));
 }
 

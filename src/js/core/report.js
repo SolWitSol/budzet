@@ -62,10 +62,16 @@ export function periodReport(state, key) {
   return { key, from, to, cards, unexplained, unexplainedTotal: unexplained.reduce((s, r) => s + r.tx.amount, 0), notFromCard: inPeriod.filter((t) => t.card === CARD_NONE).length };
 }
 
-/** Sets who paid an entry (a card name or CARD_NONE). Returns false when the entry does not exist. */
-export function assignCard(state, txId, card) {
+/**
+ * Sets who paid an entry (a card name or CARD_NONE = "Poza budżetem"). Returns false when the entry does not exist,
+ * or when "Poza budżetem" is chosen and the entry has no description (and none is given).
+ */
+export function assignCard(state, txId, card, note = '') {
   const t = state.transactions.find((x) => x.id === txId);
   if (!t || !(CARDS.includes(card) || card === CARD_NONE)) return false;
+  const text = String(note || '').trim().slice(0, 200);
+  if (card === CARD_NONE && !text && !String(t.note || '').trim()) return false;
+  if (text) t.note = t.note ? `${t.note} · ${text}` : text;
   t.card = card;
   return true;
 }

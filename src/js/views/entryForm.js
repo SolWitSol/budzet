@@ -2,7 +2,7 @@ import { h, field, toast } from '../ui/dom.js';
 import { parseAmount, centsToInput, formatMoney } from '../core/money.js';
 import { todayISO, isValidDate, monthKey, monthLabel } from '../core/dates.js';
 import { monthStats } from '../core/calc.js';
-import { TX_TYPES, PEOPLE, entryProblem, cleanTransaction, newId, SPECIAL_TARGETS, ROTATING_TARGETS, targetInfo, CARDS, CARD_NONE } from '../core/model.js';
+import { TX_TYPES, PEOPLE, entryProblem, cleanTransaction, newId, SPECIAL_TARGETS, ROTATING_TARGETS, targetInfo, CARDS, CARD_NONE, CARD_NONE_LABEL } from '../core/model.js';
 import { update, getState } from '../store.js';
 import { getPref } from '../prefs.js';
 import { activeAccounts, activeCategories, chipGroup } from './common.js';
@@ -47,7 +47,7 @@ export function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultTyp
       h('div', { class: 'form-grid' },
         field({ label: 'Data', id: `${idPrefix}-date`, error: errors.date, input: h('input', { type: 'date', value: values.date, required: true, oninput: (e) => { values.date = e.target.value; updateAvail(); } }) }),
         field({ label: 'Kwota (zł)', id: `${idPrefix}-amount`, error: errors.amount, input: h('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', placeholder: 'np. 250,00', value: values.amountText, required: true, oninput: (e) => { values.amountText = e.target.value; updateAvail(); } }) }),
-        field({ label: values.type === 'expense' && state.categories.find((c) => c.id === values.categoryId)?.special === 'outside' ? 'Opis (obowiązkowy)' : 'Opis (opcjonalnie)', id: `${idPrefix}-note`, input: h('input', { type: 'text', maxlength: 200, placeholder: values.type === 'spend' ? 'np. paliwo, naprawa' : '', value: values.note, oninput: (e) => { values.note = e.target.value; } }) })),
+        field({ label: (values.type === 'expense' && state.categories.find((c) => c.id === values.categoryId)?.special === 'outside') || values.card === CARD_NONE ? 'Opis (obowiązkowy)' : 'Opis (opcjonalnie)', id: `${idPrefix}-note`, input: h('input', { type: 'text', maxlength: 200, placeholder: values.type === 'spend' ? 'np. paliwo, naprawa' : '', value: values.note, oninput: (e) => { values.note = e.target.value; } }) })),
       availEl,
       errors.form ? h('p', { class: 'form-error', role: 'alert' }, errors.form) : null,
       h('div', { class: 'form-actions' },
@@ -68,7 +68,7 @@ export function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultTyp
     const acc = values.type === 'spend' ? state.accounts.find((a) => a.id === values.accountId) : null;
     const outside = values.type === 'expense' && state.categories.find((c) => c.id === values.categoryId)?.special === 'outside';
     if (!outside && (!acc || acc.location === 'own')) return [];
-    return [chipGroup({ legend: 'Zapłacono z konta rotacyjnego (bez wyboru = do wyjaśnienia)', id: `${p}-card`, name: `${p}-card`, options: [['', 'brak'], ...CARDS.map((c) => [c, c]), [CARD_NONE, 'Nie z karty']], value: values.card || '', onchange: (x) => { values.card = x; render(); } })];
+    return [chipGroup({ legend: 'Zapłacono z konta rotacyjnego (bez wyboru = do wyjaśnienia)', id: `${p}-card`, name: `${p}-card`, options: [['', 'brak'], ...CARDS.map((c) => [c, c]), [CARD_NONE, `${CARD_NONE_LABEL} (opis obowiązkowy)`]], value: values.card || '', onchange: (x) => { values.card = x; render(); } })];
   };
 
   // Re-render after picking a chip and keep keyboard focus on the chosen option.
