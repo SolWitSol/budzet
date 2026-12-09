@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pl" data-build="web" data-version="9da87d9e4a1e">
+<html lang="pl" data-build="web" data-version="44e026e27441">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -881,6 +881,33 @@ input[type="email"], input[type="number"] { min-height: var(--tap); }
   #entries-table td.actions { order: 7; flex: 1 1 100%; display: flex; gap: var(--sp-2); justify-content: flex-end; }
   #entries-table td.actions .btn { min-height: var(--tap); }
 }
+
+/* ---- "Konta i kategorie": compact collapsible rows ---- */
+.fold-list { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-3); }
+.fold { border: 1px solid var(--c-border); border-radius: var(--radius-md); background: var(--c-surface); }
+.fold.is-archived { opacity: 0.75; background: var(--c-surface-2); }
+.fold__sum { display: flex; align-items: center; gap: var(--sp-3); min-height: 3rem; padding: var(--sp-1) var(--sp-3); cursor: pointer; list-style: none; }
+.fold__sum::-webkit-details-marker { display: none; }
+.fold__sum::after { content: "▾"; color: var(--c-muted); flex: none; transition: transform 0.15s; }
+.fold[open] > .fold__sum::after { transform: rotate(180deg); }
+.fold[open] > .fold__sum { border-bottom: 1px solid var(--c-border); }
+.fold__sum:focus-visible { outline: 2px solid var(--c-info); outline-offset: -2px; border-radius: var(--radius-md); }
+.fold__name { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; font-weight: 600; overflow-wrap: anywhere; }
+.fold__name .badge { margin-left: var(--sp-2); }
+.fold__sub { font-weight: 400; font-size: var(--fs-sm); color: var(--c-muted); }
+.fold__val { flex: none; font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+.fold__body { padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-3); }
+.fold__body > .row-form, .fold__body > .cat-row { border: 0; padding: 0; }
+.fold--add { border-style: dashed; margin-top: var(--sp-3); }
+.fold--add > .fold__sum { border: 0; padding: var(--sp-1) 0; justify-content: center; }
+.fold--add > .fold__sum::after { content: none; }
+.fold--add[open] > .fold__sum { border-bottom: 1px solid var(--c-border); }
+.fold__add { width: 100%; justify-content: center; }
+.fold--add .row-form--new, .fold--add .cat-row--new { border: 0; padding: 0; margin: 0; }
+@media (max-width: 480px) { .fold__sum { gap: var(--sp-2); padding-inline: var(--sp-2); } .fold__body { padding: var(--sp-2); } }
+.card--flush { padding: 0; }
+.card--flush > .fold { border: 0; background: none; }
+.fold--panel > .fold__sum { font-size: var(--fs-lg, 1.125rem); }
 
 </style>
 </head>

@@ -178,7 +178,7 @@ await step('Podkategorie, „zapłacone” i własna kolejność synchronizują 
   await A.page.evaluate(() => { location.hash = 'fixed'; });
   await A.page.click('.paid-row[data-item="cat_media/sub_rent"]');
   await waitStatus(A.page, /Zsynchronizowano/);
-  await A.page.evaluate(() => { location.hash = 'manage'; });
+  await A.page.evaluate(() => { location.hash = 'manage'; }); await A.page.waitForTimeout(60); await A.page.evaluate(() => { document.querySelectorAll('details.fold').forEach((d) => { d.open = true; }); });
   await A.page.fill('[data-subs="acc_health"] [data-sub-new]', 'Dentysta');
   await A.page.press('[data-subs="acc_health"] [data-sub-new]', 'Enter');
   await A.page.locator('form[data-account="acc_car"] [data-move="up"]').click();

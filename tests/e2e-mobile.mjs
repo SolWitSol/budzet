@@ -48,7 +48,7 @@ async function enter(page, tile, amount, { opts } = {}) {
   await page.waitForSelector('#entry-sheet', { state: 'detached' });
 }
 const nav = (page, name) => page.locator('nav.tabs').getByRole('link', { name, exact: true }).click();
-const go = async (page, hash) => { await page.evaluate((h) => { location.hash = h; }, hash); await page.waitForTimeout(40); };
+const go = async (page, hash) => { await page.evaluate((h) => { location.hash = h; }, hash); await page.waitForTimeout(40); if (hash === 'manage') { await page.evaluate(() => { document.querySelectorAll('details.fold').forEach((d) => { d.open = true; }); }); await page.waitForTimeout(30); } };
 const goAdd = async (page, type = 'spend') => { await go(page, 'add'); await page.click(`#add-type-${type}`); };
 const cents = async (page, sel) => Number(await page.locator(sel).first().getAttribute('data-cents'));
 const bal = async (page, id) => { await go(page, 'accounts'); return Number(await page.locator(`.acc-card[data-account="${id}"] .acc-card__balance`).getAttribute('data-cents')); };
@@ -415,7 +415,7 @@ await step('Usuwanie konta: wybór co z saldem, saldo przenosi się, historia zo
   await enter(page, '.tile[data-kind="deposit"]:has-text("Basen")', '300');
   const health0 = await bal(page, 'acc_health');
   await go(page, 'manage');
-  await page.locator('.row-form:has-text("Basen")').getByRole('button', { name: 'Usuń' }).click();
+  await page.locator('[data-acct-row]:has-text("Basen")').getByRole('button', { name: 'Usuń' }).click();
   assert.match(await page.locator('#delete-account-dialog').textContent(), /Saldo konta: 300,00/);
   await page.click('#del-confirm');
   assert.match(await page.locator('#delete-account-form .form-error').textContent(), /Wybierz/);

@@ -6,7 +6,6 @@ import { ROTATING_TARGETS } from '../core/model.js';
 import { applyBalanceSettings } from '../core/bulk.js';
 import { update, getState } from '../store.js';
 import { accountIcon } from '../ui/icons.js';
-import { section } from './common.js';
 
 // "Set current balances": corrects every virtual account at once without fake income or expenses.
 
@@ -82,5 +81,5 @@ export function setBalancesSection(ui, rerender) {
     toast(`Ustawiono saldo ${result.count} ${result.count === 1 ? 'konta' : 'kont'} na ${formatDate(form.querySelector('#sb-date').value)}.`, 'success');
   });
 
-  return section('Ustaw salda kont wirtualnych', form);
+  return form;
 }

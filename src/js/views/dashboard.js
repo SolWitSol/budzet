@@ -67,7 +67,7 @@ export function renderAccountsOverview(ctx) {
       h('div', { class: 'acc-grid', id: 'account-list' }, virtual.map(card)),
       h('div', { class: 'form-actions' },
         h('button', { type: 'button', class: 'btn btn--small', id: 'transfer-btn', onclick: () => transferDialog() }, '⇄ Przelew między kontami'),
-        h('button', { type: 'button', class: 'btn btn--small', id: 'go-set-balances', onclick: () => go('manage') }, 'Ustaw salda · usuń konta'))),
+        h('button', { type: 'button', class: 'btn btn--small', id: 'go-set-balances', onclick: () => { (ui.manageOpen ||= new Set()).add('set-balances'); go('manage'); } }, 'Ustaw salda · usuń konta'))),
     physical.length ? section('Konta fizyczne (osobne)',
       h('p', { class: 'muted' }, 'Prawdziwe, osobne konta – liczą się do „Razem do dyspozycji” osobno, nie są częścią OKO ani ING.'),
       h('div', { class: 'acc-grid', id: 'physical-list' }, physical.map(card))) : null,

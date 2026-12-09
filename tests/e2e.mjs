@@ -44,7 +44,7 @@ const cents = async (selector) => Number(await page.locator(selector).first().ge
 const totalNow = async () => (await cents('#total-now')) - (await cents('#kpi-rotating .kpi__value')); // without the rotating accounts' pool
 // Screens by their menu/page names. Bottom menu: Dodaj, Konta, Statystyki, Więcej; the rest (also Arkusz)  open from "Więcej".
 const ROUTES = { Pulpit: 'accounts', Konta: 'accounts', Dodaj: 'add', Wpisy: 'entries', 'Salda i waluty': 'balances', 'Konta i kategorie': 'manage', Statystyki: 'stats', 'Podsumowanie roku': 'summary', 'Plik i kopie': 'data', Arkusz: 'sheet', 'Wiele wpisów': 'bulk', Ustawienia: 'settings' };
-const tab = async (name) => { await page.evaluate((h) => { location.hash = h; }, ROUTES[name]); await page.waitForSelector(`#main`); await page.waitForTimeout(30); };
+const tab = async (name) => { await page.evaluate((h) => { location.hash = h; }, ROUTES[name]); await page.waitForSelector(`#main`); await page.waitForTimeout(30); if (ROUTES[name] === 'manage') { await page.evaluate(() => { document.querySelectorAll('details.fold').forEach((d) => { d.open = true; }); }); await page.waitForTimeout(30); } };
 const kpiByLabel = (label) => page.locator('.kpi', { has: page.locator('.kpi__label', { hasText: new RegExp(`^${label}$`) }) }).locator('.kpi__value');
 const kpiCents = async (label) => Number(await kpiByLabel(label).first().getAttribute('data-cents'));
 const accBalance = async (id) => Number(await page.locator(`.acc-card[data-account="${id}"] .acc-card__balance`).getAttribute('data-cents'));
@@ -288,16 +288,16 @@ await step('Konta: dodanie, zmiana lokalizacji, blokada usunięcia, archiwizacja
 await step('Konta: ikona w kolorze konta, zmiana ikony i koloru, ikona idzie za kolorem', async () => {
   await tab('Konta i kategorie');
   const auto = page.locator('form[data-account="acc_car"]');
-  const iconColor = () => auto.locator('.row-form__head .acc-icon').evaluate((el) => getComputedStyle(el).color);
+  const iconColor = () => page.locator('[data-acct-row="acc_car"] > summary .acc-icon').evaluate((el) => getComputedStyle(el).color);
   const before = await iconColor();
-  assert.equal(await auto.locator('.row-form__head .acc-icon svg').count(), 1);
+  assert.equal(await page.locator('[data-acct-row="acc_car"] > summary .acc-icon svg').count(), 1);
   assert.equal(await auto.locator('.iconpick__list').isVisible(), false, 'wybór ikony jest domyślnie zwinięty');
   await auto.locator('.iconpick__summary').click();
   await auto.locator('.iconpick__opt[title="Serce"]').click();
   await auto.locator('.swatch').nth(3).click();
   await auto.getByRole('button', { name: 'Zapisz' }).click();
   const again = page.locator('form[data-account="acc_car"]');
-  const after = await again.locator('.row-form__head .acc-icon').evaluate((el) => getComputedStyle(el).color);
+  const after = await page.locator('[data-acct-row="acc_car"] > summary .acc-icon').evaluate((el) => getComputedStyle(el).color);
   assert.notEqual(after, before, 'kolor ikony zmienił się razem z kolorem konta');
   assert.equal(await again.locator('.iconpick__opt input[value="heart"]').isChecked(), true);
   await tab('Pulpit');
@@ -341,12 +341,12 @@ await step('Konta: usuwanie z oknem potwierdzenia, historia zostaje, przywracani
   // Wakacje (opening 1000, own): deleting needs an explicit choice about the balance
   const totalBefore = await (async () => { await tab('Pulpit'); return totalNow(); })();
   await tab('Konta i kategorie');
-  await page.locator('form[data-account="' + await page.locator('.row-form', { hasText: 'Wakacje' }).first().getAttribute('data-account') + '"]').getByRole('button', { name: 'Usuń' }).click();
+  await page.locator('form[data-account="' + await page.locator('[data-acct-row]', { hasText: 'Wakacje' }).first().getAttribute('data-acct-row') + '"]').getByRole('button', { name: 'Usuń' }).click();
   await page.locator('#del-confirm').click();
   assert.match(await page.locator('#delete-account-form .form-error').textContent(), /Wybierz/);
   await page.selectOption('#del-move', '@none');
   await page.locator('#del-confirm').click();
-  assert.equal(await page.locator('.row-form', { hasText: 'Wakacje' }).count(), 0);
+  assert.equal(await page.locator('[data-acct-row]', { hasText: 'Wakacje' }).count(), 0);
   assert.match(await page.locator('#deleted-accounts summary').textContent(), /Usunięte konta \(1\)/);
   await tab('Pulpit');
   assert.equal(await totalNow(), totalBefore - 100000); // the physical account no longer counts
@@ -359,21 +359,21 @@ await step('Konta: usuwanie z oknem potwierdzenia, historia zostaje, przywracani
   assert.equal(await totalNow(), totalBefore);
   // zero it and delete again – balance 0 needs no choice
   await tab('Konta i kategorie');
-  const wak = page.locator('.row-form', { hasText: 'Wakacje' }).first();
+  const wak = page.locator('[data-acct-row]', { hasText: 'Wakacje' }).first();
   await wak.locator('input[name="opening"]').fill('0');
   await wak.getByRole('button', { name: 'Zapisz' }).click();
-  await page.locator('.row-form', { hasText: 'Wakacje' }).first().getByRole('button', { name: 'Usuń' }).click();
+  await page.locator('[data-acct-row]', { hasText: 'Wakacje' }).first().getByRole('button', { name: 'Usuń' }).click();
   await page.locator('#del-confirm').click();
-  assert.equal(await page.locator('.row-form', { hasText: 'Wakacje' }).count(), 0);
+  assert.equal(await page.locator('[data-acct-row]', { hasText: 'Wakacje' }).count(), 0);
 });
 
 await step('Kategorie: dodanie, zmiana nazwy, oznaczenie kredytu, usunięcie', async () => {
   await tab('Konta i kategorie');
   await page.fill('#cat-new-name', 'Internet');
   await page.getByRole('button', { name: 'Dodaj kategorię' }).click();
-  const catNames = () => page.locator('.stack--tight form.cat-row input[name="name"]').evaluateAll((els) => els.map((e) => e.value));
+  const catNames = () => page.locator('.fold-list form.cat-row input[name="name"]').evaluateAll((els) => els.map((e) => e.value));
   assert.equal((await catNames()).at(-1), 'Internet');
-  const row = page.locator('.stack--tight form.cat-row').last();
+  const row = page.locator('.fold-list form.cat-row').last();
   await row.locator('input[name="name"]').fill('Internet światłowód');
   await row.getByRole('button', { name: 'Zapisz' }).click();
   assert.equal((await catNames()).at(-1), 'Internet światłowód');
@@ -381,12 +381,12 @@ await step('Kategorie: dodanie, zmiana nazwy, oznaczenie kredytu, usunięcie', a
   await tab('Statystyki');
   assert.equal(await kpiCents('Kredyty ogółem'), 100000);
   await tab('Konta i kategorie');
-  await page.locator('.stack--tight form.cat-row').last().getByRole('button', { name: 'Usuń' }).click();
+  await page.locator('.fold-list form.cat-row').last().getByRole('button', { name: 'Usuń' }).click();
   await page.locator('dialog').getByRole('button', { name: 'Usuń' }).click();
   assert.ok(!(await catNames()).includes('Internet światłowód'));
   // a category in use cannot be deleted
-  await page.locator('.stack--tight form.cat-row', { has: page.locator('#cat-cat_loans-name') }).getByRole('button', { name: 'Usuń' }).click();
-  assert.match(await page.locator('.stack--tight form.cat-row', { has: page.locator('#cat-cat_loans-name') }).locator('.form-error').textContent(), /zarchiwizuj/);
+  await page.locator('.fold-list form.cat-row', { has: page.locator('#cat-cat_loans-name') }).getByRole('button', { name: 'Usuń' }).click();
+  assert.match(await page.locator('.fold-list form.cat-row', { has: page.locator('#cat-cat_loans-name') }).locator('.form-error').textContent(), /zarchiwizuj/);
 });
 
 await step('Zakupy z kont wirtualnych widoczne w statystykach, bez podwójnego liczenia', async () => {

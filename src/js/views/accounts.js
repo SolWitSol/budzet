@@ -11,6 +11,26 @@ import { subsEditor, mover } from './subsEditor.js';
 import { restoreAccount } from '../core/accounts.js';
 
 const LOCATION_OPTS = Object.entries(LOCATIONS);
+const LOCATION_SHORT = { oko: 'na OKO', ing: 'na ING', own: 'osobne' };
+
+// Collapsible block whose open/closed state survives re-renders (kept in ui.manageOpen, keyed by `key`).
+function fold(ui, key, { cls = '', id, attrs = {}, summary, open = false }, ...body) {
+  ui.manageOpen ||= new Set();
+  const el = h('details', { class: `fold ${cls}`.trim(), ...(id ? { id } : {}), ...attrs },
+    h('summary', { class: 'fold__sum' }, summary), h('div', { class: 'fold__body' }, ...body));
+  el.open = ui.manageOpen.has(key) || open;
+  el.addEventListener('toggle', () => { if (el.open) ui.manageOpen.add(key); else ui.manageOpen.delete(key); });
+  return el;
+}
+
+// After adding an item: expand its new row and bring it into view (the form sits far from the list).
+function revealAfterAdd(ui, key, selector) {
+  ui.manageOpen ||= new Set();
+  ui.manageOpen.add(key);
+  ui.manageOpen.delete('new-account');
+  ui.manageOpen.delete('new-category');
+  window.requestAnimationFrame(() => window.document.querySelector(selector)?.scrollIntoView({ block: 'center', behavior: 'smooth' }));
+}
 
 function readAccountForm(form) {
   const data = new FormData(form);
@@ -41,14 +61,14 @@ function accountFields(prefix, a) {
   ];
 }
 
-function accountRow(state, a, balance, groupIds) {
+function accountRow(ctx, a, balance, groupIds) {
+  const { state, ui } = ctx;
   const usage = accountUsage(state, a.id);
   const errEl = h('p', { class: 'form-error', role: 'alert' });
   const form = h('form', { class: `row-form${a.archived ? ' is-archived' : ''}`, 'data-account': a.id, novalidate: true },
     h('div', { class: 'row-form__head' },
-      accountIcon(a),
-      h('strong', {}, a.name), mover(state, 'account', a.id, a.name, groupIds), a.archived ? h('span', { class: 'badge badge--info' }, 'zarchiwizowane') : null,
-      h('span', { class: 'row-form__meta' }, `saldo ${formatMoney(balance)} · wpisów: ${usage}`)),
+      mover(state, 'account', a.id, a.name, groupIds),
+      h('span', { class: 'row-form__meta' }, `wpisów: ${usage}`)),
     h('div', { class: 'form-grid' }, accountFields(`acc-${a.id}`, a)),
     errEl,
     h('div', { class: 'form-actions' },
@@ -70,10 +90,14 @@ function accountRow(state, a, balance, groupIds) {
     });
     toast('Zapisano konto.', 'success');
   });
-  return h('div', { class: 'row-wrap' }, form, subsEditor(a, 'account'));
+  return fold(ui, `acc:${a.id}`, {
+    cls: `fold--row${a.archived ? ' is-archived' : ''}`, attrs: { 'data-acct-row': a.id },
+    summary: [accountIcon(a), h('span', { class: 'fold__name' }, a.name, a.archived ? h('span', { class: 'badge badge--info' }, 'archiwum') : null, h('small', { class: 'fold__sub' }, LOCATION_SHORT[a.location] || '')), h('span', { class: `fold__val${balance < 0 ? ' is-neg' : ''}` }, formatMoney(balance))],
+  }, form, subsEditor(a, 'account'));
 }
 
-function newAccountForm(state) {
+function newAccountForm(ctx) {
+  const { state, ui } = ctx;
   const blank = { name: '', location: 'oko', opening: 0, threshold: DEFAULT_THRESHOLD, color: nextAccountColor(state) };
   const errEl = h('p', { class: 'form-error', role: 'alert' });
   const form = h('form', { class: 'row-form row-form--new', id: 'new-account', novalidate: true },
@@ -84,8 +108,10 @@ function newAccountForm(state) {
     const { value, error } = readAccountForm(form);
     const err = error || validateAccountInput(value, state);
     if (err) { errEl.textContent = err; return; }
+    const id = newId('acc');
+    revealAfterAdd(ui, `acc:${id}`, `[data-acct-row="${id}"]`);
     update((s) => {
-      const acc = { id: newId('acc'), archived: false, deleted: false, subs: [], defaultSub: null, ...value };
+      const acc = { id, archived: false, deleted: false, subs: [], defaultSub: null, ...value };
       if (!acc.icon) delete acc.icon;
       s.accounts.push(acc);
     });
@@ -94,11 +120,11 @@ function newAccountForm(state) {
   return form;
 }
 
-function categoryRow(state, c, groupIds) {
+function categoryRow(ctx, c, groupIds) {
+  const { state, ui } = ctx;
   const usage = categoryUsage(state, c.id);
   const errEl = h('p', { class: 'form-error', role: 'alert' });
   const form = h('form', { class: `cat-row${c.archived ? ' is-archived' : ''}`, 'data-category': c.id, novalidate: true },
-    accountIcon(c),
     h('label', { class: 'sr-only', for: `cat-${c.id}-name` }, 'Nazwa kategorii'),
     h('input', { id: `cat-${c.id}-name`, name: 'name', type: 'text', maxlength: 40, value: c.name }),
     h('label', { class: 'cat-row__limit' }, h('span', {}, 'Limit (zł/mies.)'), h('input', { name: 'limit', type: 'text', inputmode: 'decimal', placeholder: 'brak', 'aria-label': `Limit miesięczny: ${c.name}`, value: c.limit ? centsToInput(c.limit) : '' })),
@@ -129,10 +155,14 @@ function categoryRow(state, c, groupIds) {
     });
     toast('Zapisano kategorię.', 'success');
   });
-  return h('div', { class: 'row-wrap' }, form, subsEditor(c, 'category'));
+  return fold(ui, `cat:${c.id}`, {
+    cls: `fold--row${c.archived ? ' is-archived' : ''}`, attrs: { 'data-cat-row': c.id },
+    summary: [accountIcon(c), h('span', { class: 'fold__name' }, c.name, c.archived ? h('span', { class: 'badge badge--info' }, 'archiwum') : null, c.loan ? h('small', { class: 'fold__sub' }, 'kredyt') : null), h('span', { class: 'fold__val' }, c.limit ? `limit ${formatMoney(c.limit)}` : '')],
+  }, form, subsEditor(c, 'category'));
 }
 
-function newCategoryForm(state) {
+function newCategoryForm(ctx) {
+  const { state, ui } = ctx;
   const errEl = h('p', { class: 'form-error', role: 'alert' });
   const form = h('form', { class: 'cat-row cat-row--new', id: 'new-category', novalidate: true },
     h('label', { class: 'sr-only', for: 'cat-new-name' }, 'Nazwa nowej kategorii'),
@@ -150,7 +180,9 @@ function newCategoryForm(state) {
     const limit = parseAmount(data.get('limit'));
     const err = validateCategoryInput({ name }, state) || (limit.ok ? null : `Limit: ${limit.error}`);
     if (err) { errEl.textContent = err; return; }
-    update((s) => { s.categories.push({ id: newId('cat'), name, loan: data.get('loan') === 'on', archived: false, track: true, special: null, subs: [], defaultSub: null, color: String(data.get('color')), limit: limit.value || 0, ...(data.get('icon') ? { icon: String(data.get('icon')) } : {}) }); });
+    const id = newId('cat');
+    revealAfterAdd(ui, `cat:${id}`, `[data-cat-row="${id}"]`);
+    update((s) => { s.categories.push({ id, name, loan: data.get('loan') === 'on', archived: false, track: true, special: null, subs: [], defaultSub: null, color: String(data.get('color')), limit: limit.value || 0, ...(data.get('icon') ? { icon: String(data.get('icon')) } : {}) }); });
     toast(`Dodano kategorię „${name}”.`, 'success');
   });
   return form;
@@ -161,15 +193,19 @@ export function renderAccounts(ctx) {
   const balances = accountBalances(state, today);
   const live = state.accounts.filter((a) => !a.deleted);
   const removed = state.accounts.filter((a) => a.deleted);
+  const virtual = live.filter((a) => !isPhysical(a));
+  const physical = live.filter(isPhysical);
+  const rows = (list) => list.map((a) => accountRow(ctx, a, balances.get(a.id), list.map((x) => x.id)));
+  const addBox = (key, id, label, form) => fold(ui, key, { cls: 'fold--add', id, summary: h('span', { class: 'btn btn--primary fold__add' }, `+ ${label}`) }, form);
   return h('div', { class: 'stack' },
-    setBalancesSection(ui, rerender),
-    section('Konta wirtualne',
-      h('p', { class: 'muted' }, 'Konta „na OKO” to podział pieniędzy leżących na koncie OKO Adam – odejmują się od oszczędności. Konta „na ING” są już wliczone w saldo Adam ING.'),
-      live.filter((a) => !isPhysical(a)).map((a, _i, list) => accountRow(state, a, balances.get(a.id), list.map((x) => x.id)))),
-    section('Konta fizyczne (osobne)',
-      h('p', { class: 'muted' }, 'Prawdziwe, osobne konta (np. Żarcie). Ich saldo dodaje się do „Razem do dyspozycji” i nie jest częścią OKO ani oszczędności.'),
-      live.filter(isPhysical).map((a, _i, list) => accountRow(state, a, balances.get(a.id), list.map((x) => x.id)))),
-    section('Nowe konto', newAccountForm(state)),
+    h('section', { class: 'card card--flush' }, fold(ui, 'set-balances', { cls: 'fold--panel', id: 'set-balances-box', summary: h('span', { class: 'fold__name' }, 'Ustaw salda kont wirtualnych', h('small', { class: 'fold__sub' }, 'poprawia salda bez wpisów przychodów i wydatków')) }, setBalancesSection(ui, rerender))),
+    section(`Konta wirtualne (${virtual.length})`,
+      h('p', { class: 'muted' }, 'Na OKO – podział pieniędzy z konta OKO Adam (odejmują się od oszczędności). Na ING – już wliczone w saldo Adam ING. Dotknij konta, aby je edytować.'),
+      addBox('new-account', 'new-account-box', 'Dodaj konto', newAccountForm(ctx)),
+      h('div', { class: 'fold-list' }, rows(virtual))),
+    physical.length ? section(`Konta fizyczne (${physical.length})`,
+      h('p', { class: 'muted' }, 'Prawdziwe, osobne konta (np. Żarcie). Ich saldo dodaje się do „Razem do dyspozycji”.'),
+      h('div', { class: 'fold-list' }, rows(physical))) : null,
     removed.length ? h('section', { class: 'card' }, h('details', { class: 'details', id: 'deleted-accounts' },
       h('summary', {}, `Usunięte konta (${removed.length})`),
       h('ul', { class: 'plain-list' }, removed.map((a) => h('li', { class: 'deleted-row', 'data-deleted-account': a.id },
@@ -179,8 +215,8 @@ export function renderAccounts(ctx) {
           update((x) => { problem = restoreAccount(x, a.id); });
           toast(problem || 'Przywrócono konto.', problem ? 'error' : 'success');
         } }, 'Przywróć')))))) : null,
-    section('Kategorie wydatków stałych (poza kontami)',
-      h('p', { class: 'muted' }, 'Zaznacz „kredyt”, aby kategoria liczyła się do sumy „Kredyty ogółem”.'),
-      h('div', { class: 'stack stack--tight' }, state.categories.map((c, _i, list) => categoryRow(state, c, list.map((x) => x.id)))),
-      newCategoryForm(state)));
+    section(`Kategorie wydatków stałych (${state.categories.length})`,
+      h('p', { class: 'muted' }, 'Kategorie poza kontami. Zaznacz „kredyt”, aby liczyła się do „Kredyty ogółem”.'),
+      addBox('new-category', 'new-category-box', 'Dodaj kategorię', newCategoryForm(ctx)),
+      h('div', { class: 'fold-list' }, state.categories.map((c, _i, list) => categoryRow(ctx, c, list.map((x) => x.id))))));
 }
