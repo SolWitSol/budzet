@@ -2,7 +2,7 @@ import { h, select, toast } from '../ui/dom.js';
 import { formatMoney } from '../core/money.js';
 import { formatDate } from '../core/dates.js';
 import { CARDS, CARD_NONE, CARD_NONE_LABEL } from '../core/model.js';
-import { periodKeys, periodKey, periodLabel, periodReport, assignCard } from '../core/report.js';
+import { periodKeys, periodKey, periodLabel, periodDays, reportDay, periodReport, assignCard } from '../core/report.js';
 import { update } from '../store.js';
 import { section } from './common.js';
 
@@ -11,7 +11,8 @@ import { section } from './common.js';
 
 export function cardStatsSection({ state, ui, rerender, today }) {
   const keys = periodKeys(state, today);
-  const key = keys.includes(ui.stats.cardPeriod) ? ui.stats.cardPeriod : periodKey(today);
+  const day = reportDay(state);
+  const key = keys.includes(ui.stats.cardPeriod) ? ui.stats.cardPeriod : periodKey(today, day);
   const report = periodReport(state, key);
   const assign = (id, card, note = '') => {
     let ok = false;
@@ -27,9 +28,9 @@ export function cardStatsSection({ state, ui, rerender, today }) {
     row.querySelector('.unx__btns').replaceChildren(input, h('button', { type: 'button', class: 'btn btn--small btn--primary', 'data-assign-save': CARD_NONE, onclick: save }, 'Zapisz'));
     input.focus();
   };
-  return section('Raport rotacyjnych (od 10. do 9.)',
+  return section(`Raport rotacyjnych (${periodDays(day)})`,
     h('div', { class: 'filters' }, h('label', { for: 'cards-period' }, 'Okres'),
-      select(keys.map((k) => [k, periodLabel(k)]), key, { id: 'cards-period', onchange: (e) => { ui.stats.cardPeriod = e.target.value; rerender(); } })),
+      select(keys.map((k) => [k, periodLabel(k, day)]), key, { id: 'cards-period', onchange: (e) => { ui.stats.cardPeriod = e.target.value; rerender(); } })),
     h('p', { class: 'muted' }, 'Tyle wydano kartą rotacyjną z kont wirtualnych i „Poza budżetem”. Przelej tę kwotę z kont wirtualnych na konto rotacyjne.'),
     h('div', { class: 'cardstats', id: 'card-stats' }, report.cards.map((d) => h('div', { class: 'cardstats__card', 'data-card': d.card },
       h('div', { class: 'cardstats__head' }, h('strong', {}, `Rotacyjne ${d.card}`), h('strong', { class: 'cardstats__total', 'data-cents': d.total }, formatMoney(d.total))),

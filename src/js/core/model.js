@@ -2,7 +2,7 @@ import { isValidDate, isValidMonth } from './dates.js';
 
 // 2 = sub-categories, 3 = (withdrawn) rotating accounts, 4 = `card` tag on spend entries (paid from a rotating card of Adam / Ada).
 // Older files still load; older app versions refuse newer data instead of stripping the new fields.
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 export const CARDS = ['Adam', 'Ada'];
 export const CARD_NONE_LABEL = 'Poza budżetem'; // what the user sees for CARD_NONE
 export const CARD_NONE = 'none'; // explicitly "not paid with a rotating card" (so the entry is not listed as unexplained)
@@ -126,7 +126,7 @@ export function createDefaultState() {
       USD: { mode: 'auto', manual: null, fetched: null, fetchedDate: null },
       EUR: { mode: 'auto', manual: null, fetched: null, fetchedDate: null },
     },
-    settings: { migrations: { ownAccounts: true, subcategories: true, subsRepair: true, rotating: true, rotatingRemoved: true }, rotatingPool: { Adam: DEFAULT_POOL, Ada: DEFAULT_POOL } },
+    settings: { migrations: { ownAccounts: true, subcategories: true, subsRepair: true, rotating: true, rotatingRemoved: true }, rotatingPool: { Adam: DEFAULT_POOL, Ada: DEFAULT_POOL }, reportDay: 10 },
   };
 }
 
@@ -219,7 +219,7 @@ export function cleanTransaction(tx) {
  */
 export function normalizeState(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) fail('Plik nie zawiera danych budżetu.');
-  if (![1, 2, 3, 4, 5, SCHEMA_VERSION].includes(input.version)) fail(`Nieobsługiwana wersja danych (${String(input.version)}).`);
+  if (![1, 2, 3, 4, 5, 6, SCHEMA_VERSION].includes(input.version)) fail(`Nieobsługiwana wersja danych (${String(input.version)}).`);
   const s = createDefaultState();
 
   if (!Array.isArray(input.accounts)) fail('Brak listy kont.');
@@ -357,7 +357,8 @@ function migrate(state, settings) {
   }
   const pool = settings && typeof settings.rotatingPool === 'object' && settings.rotatingPool ? settings.rotatingPool : {};
   const rotatingPool = Object.fromEntries(CARDS.map((c) => [c, isInt(pool[c]) && pool[c] >= 0 ? pool[c] : DEFAULT_POOL]));
-  return { migrations: done, rotatingPool };
+  const reportDay = Number.isInteger(settings?.reportDay) && settings.reportDay >= 1 && settings.reportDay <= 28 ? settings.reportDay : 10;
+  return { migrations: done, rotatingPool, reportDay };
 }
 
 /**

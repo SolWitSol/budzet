@@ -1,4 +1,4 @@
-import { h, toast, confirmDialog } from '../ui/dom.js';
+import { h, toast, confirmDialog, select } from '../ui/dom.js';
 import { formatMoney } from '../core/money.js';
 import { PEOPLE } from '../core/model.js';
 import { describeRecurring } from '../core/recurring.js';
@@ -7,6 +7,7 @@ import { update } from '../store.js';
 import { forceRefresh } from '../update.js';
 import { getPref, setPref, applyTheme } from '../prefs.js';
 import { section, chipGroup } from './common.js';
+import { reportDay, periodDays, MAX_REPORT_DAY } from '../core/report.js';
 
 function downloadReminder() {
   const blob = new Blob([buildReminderIcs()], { type: 'text/calendar;charset=utf-8' });
@@ -26,6 +27,14 @@ export function renderSettings({ state, rerender }) {
       h('p', { class: 'muted' }, 'Wybór dotyczy tylko tego urządzenia. Wpisy dodane stąd będą podpisane tym imieniem.'),
       chipGroup({ legend: 'Kto z niego korzysta', id: 'set-me', name: 'set-me', value: me, options: PEOPLE.map((p) => [p, p]), onchange: (v) => { setPref('me', v); toast(`Wpisy będą podpisane: ${v}.`, 'success'); rerender(); } }),
       chipGroup({ legend: 'Wygląd', id: 'set-theme', name: 'set-theme', value: theme, options: [['dark', 'Ciemny'], ['light', 'Jasny']], onchange: (v) => { setPref('theme', v); applyTheme(v); rerender(); } })),
+    section('Miesiąc rozliczeniowy',
+      h('p', { class: 'muted' }, 'Raporty (wydane z kont wirtualnych, rozliczenie kart rotacyjnych) liczą się od wybranego dnia miesiąca do dnia poprzedzającego go w następnym miesiącu. Zmiana działa wstecz na wszystkie okresy i na salda kont rotacyjnych.'),
+      h('div', { class: 'field' }, h('label', { for: 'set-report-day' }, 'Okres zaczyna się w dniu miesiąca'),
+        select(Array.from({ length: MAX_REPORT_DAY }, (_v, i) => [String(i + 1), `${i + 1}.`]), String(reportDay(state)), { id: 'set-report-day', onchange: (e) => {
+          const day = Number(e.target.value);
+          update((s) => { s.settings.reportDay = day; });
+          toast(`Okres rozliczeniowy: ${periodDays(day)}`, 'success');
+        } }))),
     section('Powtarzane co miesiąc',
       h('p', { class: 'muted' }, 'Dodajesz je przy wpisie przyciskiem „Co miesiąc”. Aplikacja sama doda taki wpis w wybranym dniu każdego miesiąca (przy najbliższym otwarciu, jeśli telefon był wyłączony).'),
       state.recurring.length

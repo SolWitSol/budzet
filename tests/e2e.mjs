@@ -515,6 +515,32 @@ await step('Ustawienie salda kont: zmienia saldo i sumy, nie zmienia przychodów
   assert.equal(await accBalance('acc_car'), before.car);
 });
 
+await step('Statystyki: wydane z kont wirtualnych w okresie, dzień początku okresu zmieniany w Ustawieniach', async () => {
+  await tab('Statystyki');
+  assert.ok(await page.locator('#va-period').isVisible());
+  assert.match(await page.locator('#va-period option').first().textContent(), /^10\./);
+  // every period lists the accounts with their spending; the sum per location equals the sum of the accounts
+  const periods = await page.locator('#va-period option').evaluateAll((els) => els.map((e) => e.value));
+  let seen = 0;
+  for (const p of periods) {
+    await page.selectOption('#va-period', p);
+    const rows = await page.locator('#virtual-spend [data-va] .cardstats__total').evaluateAll((els) => els.map((e) => Number(e.dataset.cents)));
+    if (!rows.length) continue;
+    seen += 1;
+    const oko = Number(await page.locator('#va-total-oko').getAttribute('data-cents'));
+    const ing = (await page.locator('#va-total-ing').count()) ? Number(await page.locator('#va-total-ing').getAttribute('data-cents')) : 0;
+    assert.equal(oko + ing, rows.reduce((a, b) => a + b, 0));
+  }
+  assert.ok(seen >= 1, 'jakiś okres ma wydatki z kont wirtualnych');
+  await tab('Ustawienia');
+  await page.selectOption('#set-report-day', '1');
+  await tab('Statystyki');
+  assert.match(await page.locator('#va-period option').first().textContent(), /^01\./);
+  assert.equal(await page.locator('#cards-period option').first().textContent(), await page.locator('#va-period option').first().textContent());
+  await tab('Ustawienia');
+  await page.selectOption('#set-report-day', '10');
+});
+
 await step('Statystyki: wykresy SVG i tabele danych', async () => {
   await tab('Statystyki');
   assert.ok((await page.locator('.chart svg').count()) >= 3);
@@ -539,7 +565,7 @@ await step('Eksport i import kopii JSON', async () => {
   const path = resolve(SHOTS, 'kopia.json');
   await download.saveAs(path);
   const data = JSON.parse(readFileSync(path, 'utf8'));
-  assert.equal(data.version, 6);
+  assert.equal(data.version, 7);
   const count = data.transactions.length;
   await page.getByRole('button', { name: 'Wyczyść wszystkie dane' }).click();
   await page.locator('dialog').getByRole('button', { name: 'Usuń wszystko' }).click();

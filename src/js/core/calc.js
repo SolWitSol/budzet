@@ -2,7 +2,7 @@ import { convertCents } from './money.js';
 import { lastDayOfMonth, monthKey, monthsOfYear, addDays } from './dates.js';
 import { SNAPSHOT_FIELDS, SET_BALANCE, ROTATING_TARGETS } from './model.js';
 import { effectiveRate } from './fx.js';
-import { periodKey } from './report.js';
+import { periodKey, reportDay } from './report.js';
 
 /** Balance of every virtual account after all transactions dated on or before `uptoDate` (null = all). */
 export function accountBalances(state, uptoDate = null) {
@@ -124,9 +124,10 @@ export function resolveSnapshot(state, key) {
  */
 export function rotatingBalance(state, card, date) {
   const id = Object.keys(ROTATING_TARGETS).find((k) => ROTATING_TARGETS[k].card === card);
+  const day = reportDay(state);
   const cardSpends = state.transactions.filter((t) => t.card === card && (t.type === 'spend' || t.type === 'expense'));
   const spentInPeriod = (period, untilDate, inclusive) => cardSpends
-    .filter((t) => periodKey(t.date) === period && (inclusive ? t.date <= untilDate : t.date < untilDate))
+    .filter((t) => periodKey(t.date, day) === period && (inclusive ? t.date <= untilDate : t.date < untilDate))
     .reduce((s, t) => s + t.amount, 0);
   let base = state.settings.rotatingPool?.[card] ?? 0;
   // A transfer into the rotating account adds to its base, a transfer out of it takes from it (like a deposit / a withdrawal).
@@ -136,9 +137,9 @@ export function rotatingBalance(state, card, date) {
     if (e.type === 'deposit') base += e.amount;
     else if (e.type === 'spend') base -= e.amount; // paid straight from the rotating account (not a card payment tagged on another account)
     else if (e.type === 'transfer') base += e.toAccountId === id ? e.amount : -e.amount;
-    else base = e.amount + spentInPeriod(periodKey(e.date), e.date, false);
+    else base = e.amount + spentInPeriod(periodKey(e.date, day), e.date, false);
   }
-  return base - spentInPeriod(periodKey(date), date, true);
+  return base - spentInPeriod(periodKey(date, day), date, true);
 }
 
 /**

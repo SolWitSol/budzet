@@ -1,7 +1,7 @@
 import { h, confirmDialog, toast } from '../ui/dom.js';
 import { formatMoney, formatShort } from '../core/money.js';
 import { monthKey, monthLabel, formatDate, addMonths } from '../core/dates.js';
-import { REPORT_DAY, periodKey, periodLabel, periodReport } from '../core/report.js';
+import { reportDay, periodKey, periodLabel, periodReport } from '../core/report.js';
 import { PEOPLE, SPECIAL_TARGETS, ROTATING_TARGETS, accountUsage } from '../core/model.js';
 import { position, monthStats, accountBalances, accountFill, limitStatus, accountStatus, recentEntries, rotatingBalance } from '../core/calc.js';
 import { paidSummary, dueItems, setPaid, setDueAmount } from '../core/subs.js';
@@ -122,12 +122,12 @@ function notice(ctx) {
       small('Później', () => { setPref('remindDismissed', monthKey(today)); rerender(); }));
   }
   // From the 10th: the report of the period that has just ended (10th – 9th) is ready.
-  if (Number(today.slice(8, 10)) >= REPORT_DAY) {
-    const key = addMonths(periodKey(today), -1);
+  if (Number(today.slice(8, 10)) >= reportDay(state)) {
+    const key = addMonths(periodKey(today, reportDay(state)), -1);
     const rep = periodReport(state, key);
     const toMove = rep.cards.filter((c) => c.total > 0).map((c) => `${c.card} ${formatMoney(c.total)}`).join(', ');
     if ((toMove || rep.unexplained.length) && getPref('reportDismissed') !== key) {
-      return bar('report-banner', `Raport ${periodLabel(key)}: ${toMove ? `do przelania ${toMove}` : 'brak wydatków z kart'}${rep.unexplained.length ? ` · do wyjaśnienia: ${rep.unexplained.length} (${formatMoney(rep.unexplainedTotal)})` : ''}.`, 'info',
+      return bar('report-banner', `Raport ${periodLabel(key, reportDay(state))}: ${toMove ? `do przelania ${toMove}` : 'brak wydatków z kart'}${rep.unexplained.length ? ` · do wyjaśnienia: ${rep.unexplained.length} (${formatMoney(rep.unexplainedTotal)})` : ''}.`, 'info',
         small('Zobacz', () => { ui.stats.cardPeriod = key; go('stats'); }, ' btn--primary', 'report-open'), small('Później', () => { setPref('reportDismissed', key); rerender(); }, '', 'report-later'));
     }
   }
