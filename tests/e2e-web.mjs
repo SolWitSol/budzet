@@ -111,7 +111,7 @@ async function device(email, { sw = 'block' } = {}) {
   return { context, page };
 }
 
-const ROUTES = { Pulpit: 'accounts', Konta: 'accounts', Wpisy: 'entries', 'Plik i kopie': 'data' };
+const ROUTES = { Pulpit: 'accounts', Konta: 'accounts', Wpisy: 'entries', 'Plik i kopie': 'data', Ustawienia: 'settings' };
 const tab = async (page, name) => { await page.evaluate((h) => { location.hash = h; }, ROUTES[name]); await page.waitForTimeout(40); };
 const cloudData = () => JSON.parse(cloud.doc.data);
 // Tile → on-screen keypad → Zapisz (the phone flow).
@@ -342,6 +342,24 @@ await step('PWA: manifest, service worker i otwarcie bez internetu', async () =>
   await page.reload();
   await page.waitForSelector('#total-now');
   assert.equal(Number(await page.locator('#kpi-month-income .kpi__value').getAttribute('data-cents')), 700);
+  await context.close();
+});
+
+await step('Powiadomienia: włączenie w Ustawieniach, powiadomienie testowe przez service worker, wyłączenie', async () => {
+  const { context, page } = await device('n@gmail.com', { sw: 'allow' });
+  await context.grantPermissions(['notifications'], { origin: new URL(BASE).origin });
+  await page.goto(BASE);
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await tab(page, 'Ustawienia');
+  assert.equal(await page.locator('#notify-test').count(), 0, 'domyślnie wyłączone');
+  await page.locator('#set-notify .chip', { hasText: 'Włączone' }).click();
+  await page.waitForSelector('#notify-test');
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('budzet-domowy:prefs')).notify), true);
+  await page.click('#notify-test');
+  await page.waitForFunction(async () => (await (await navigator.serviceWorker.ready).getNotifications()).length >= 1);
+  await page.locator('#set-notify .chip', { hasText: 'Wyłączone' }).click();
+  await page.waitForFunction(() => !document.querySelector('#notify-test'));
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('budzet-domowy:prefs')).notify), false);
   await context.close();
 });
 

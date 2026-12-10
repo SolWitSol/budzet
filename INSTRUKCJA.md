@@ -117,6 +117,13 @@ Po każdej zmianie pliku (np. config.js) strona odświeża się sama w ciągu 1�
 ### Instalacja na telefonie (ikona jak zwykła aplikacja)
 - **Android (Chrome):** otwórz adres → menu **⋮** → **Zainstaluj aplikację** albo **Dodaj do ekranu głównego**.
 - **iPhone (Safari):** otwórz adres → **Udostępnij** (kwadrat ze strzałką) → **Do ekranu początkowego** → **Dodaj**.
+- Adres aplikacji: https://solwitsol.github.io/budzet/ (GitHub Pages, HTTPS). Po instalacji aplikacja otwiera się bez paska przeglądarki i działa także bez internetu; po zmianie wersji sama się odświeża przy otwarciu.
+
+### Powiadomienia
+- Włączasz je osobno na każdym telefonie: **Więcej → Ustawienia → Powiadomienia → Włączone** (telefon zapyta o zgodę), przycisk „Wyślij powiadomienie testowe” sprawdza, czy działają.
+- Aplikacja przypomina o opłatach stałych do zapłaty (z wpisaną kwotą, jeszcze nieodznaczonych) i ostrzega, gdy saldo konta spadnie do progu ostrzeżenia lub niżej. Raz dziennie dla danej sprawy.
+- To powiadomienia lokalne, bez serwera: pojawiają się, gdy otworzysz aplikację albo jest otwarta w tle (sprawdza co 10 minut). Strona bez własnego serwera nie obudzi zamkniętej aplikacji – do tego służy przypomnienie z kalendarza (Ustawienia).
+- **iPhone:** powiadomienia działają dopiero po dodaniu aplikacji do ekranu początkowego (iOS 16.4 lub nowszy) i otwarciu jej z ikony. **Android:** wystarczy Chrome; jeśli zablokowano powiadomienia dla strony, odblokuj je w ustawieniach witryny.
   Jeśli logowanie z ikony na ekranie nie zadziała, zaloguj się raz w zwykłym Safari, a potem otwórz aplikację z ikony.
 
 ---

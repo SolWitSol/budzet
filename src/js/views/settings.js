@@ -7,6 +7,8 @@ import { update } from '../store.js';
 import { forceRefresh } from '../update.js';
 import { getPref, setPref, applyTheme } from '../prefs.js';
 import { section, chipGroup } from './common.js';
+import { notificationsSupported, notificationsOn, enableNotifications, disableNotifications, showNotification, checkNotifications } from '../notify.js';
+import { todayISO } from '../core/dates.js';
 import { reportDay, periodDays, MAX_REPORT_DAY } from '../core/report.js';
 
 function downloadReminder() {
@@ -35,6 +37,15 @@ export function renderSettings({ state, rerender }) {
           update((s) => { s.settings.reportDay = day; });
           toast(`Okres rozliczeniowy: ${periodDays(day)}`, 'success');
         } }))),
+    section('Powiadomienia',
+      h('p', { class: 'muted' }, 'Aplikacja przypomni o opłatach do zapłaty (z wpisaną kwotą, jeszcze nieodznaczonych) i ostrzeże, gdy saldo konta spadnie do progu ostrzeżenia lub poniżej. Raz dziennie dla danej sprawy. To powiadomienia lokalne: pojawiają się, gdy otworzysz aplikację lub gdy jest otwarta w tle. Przy zamkniętej aplikacji użyj przypomnienia z kalendarza poniżej.'),
+      notificationsSupported()
+        ? [chipGroup({ legend: 'Powiadomienia na tym urządzeniu', id: 'set-notify', name: 'set-notify', value: notificationsOn() ? 'on' : 'off', options: [['off', 'Wyłączone'], ['on', 'Włączone']], onchange: async (v) => {
+          if (v === 'on') { const r = await enableNotifications(); toast(r.message, r.ok ? 'success' : 'error'); if (r.ok) checkNotifications(state, todayISO()); } else { disableNotifications(); toast('Powiadomienia wyłączone na tym urządzeniu.', 'info'); }
+          rerender();
+        } }),
+        notificationsOn() ? h('div', { class: 'form-actions' }, h('button', { type: 'button', class: 'btn', id: 'notify-test', onclick: async () => { const ok = await showNotification('Budżet domowy', 'Tak będą wyglądać powiadomienia.', 'test'); toast(ok ? 'Wysłano powiadomienie testowe.' : 'Nie udało się pokazać powiadomienia.', ok ? 'success' : 'error'); } }, 'Wyślij powiadomienie testowe')) : null]
+        : h('p', { class: 'banner banner--warn' }, 'Ta przeglądarka nie obsługuje powiadomień. Na iPhonie działają dopiero po dodaniu aplikacji do ekranu początkowego (iOS 16.4 lub nowszy).')),
     section('Powtarzane co miesiąc',
       h('p', { class: 'muted' }, 'Dodajesz je przy wpisie przyciskiem „Co miesiąc”. Aplikacja sama doda taki wpis w wybranym dniu każdego miesiąca (przy najbliższym otwarciu, jeśli telefon był wyłączony).'),
       state.recurring.length

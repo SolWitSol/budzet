@@ -23,6 +23,7 @@ import { renderSummary } from './views/summary.js';
 import { renderFixed } from './views/fixed.js';
 import { renderData } from './views/data.js';
 import { forceRefresh } from './update.js';
+import { checkNotifications } from './notify.js';
 import { initCloud, cloudEnabled, cloudStatusText, cloud } from './cloud/cloud.js';
 
 // Bottom menu (phone) / top tabs (computer).
@@ -238,7 +239,10 @@ async function start() {
 
   applyTheme();
   addDueRecurring();
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') addDueRecurring(); });
+  const runNotifyCheck = () => checkNotifications(getState(), todayISO());
+  setTimeout(runNotifyCheck, 1500);
+  window.setInterval(runNotifyCheck, 10 * 60 * 1000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { addDueRecurring(); runNotifyCheck(); } });
 
   const hash = ALIASES[location.hash.slice(1)] || location.hash.slice(1);
   if (isRoute(hash)) ui.tab = hash;

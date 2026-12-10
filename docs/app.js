@@ -3910,6 +3910,89 @@ async function forceRefresh() {
 return { forceRefresh };
 })();
 
+// ---- core/alerts.js ----
+__modules['core/alerts.js'] = (() => {
+const { monthKey } = __modules['core/dates.js'];
+const { formatMoney } = __modules['core/money.js'];
+const { accountStatus, accountBalances } = __modules['core/calc.js'];
+const { dueItems } = __modules['core/subs.js'];
+const { accountUsage } = __modules['core/model.js'];
+/**
+ * Things worth a phone notification today: fixed costs that are due (an amount entered, not yet marked paid) and accounts whose
+ * balance fell to / below their alarm threshold. `key` makes a notification fire once per day for the same situation.
+ */
+function pendingAlerts(state, today) {
+  const out = [];
+  const due = dueItems(state, monthKey(today));
+  if (due.length) {
+    const sum = due.reduce((s, x) => s + x.amount, 0);
+    out.push({ key: `due|${today}`, tag: 'due', title: 'Opłaty do zapłaty', body: `${due.length} ${due.length === 1 ? 'pozycja' : 'pozycji'} na ${formatMoney(sum)}: ${due.slice(0, 3).map((x) => x.label).join(', ')}${due.length > 3 ? '…' : ''}` });
+  }
+  const balances = accountBalances(state, today);
+  for (const a of state.accounts) {
+    if (a.deleted || a.archived || (a.opening === 0 && accountUsage(state, a.id) === 0)) continue;
+    const bal = balances.get(a.id);
+    const status = accountStatus(bal, a.threshold);
+    if (status === 'ok') continue;
+    out.push({ key: `bal|${a.id}|${status}|${today}`, tag: `bal-${a.id}`, title: status === 'negative' ? `Konto „${a.name}” na minusie` : `Konto „${a.name}” – mało pieniędzy`, body: `Saldo: ${formatMoney(bal)}${a.threshold ? ` (próg ostrzeżenia ${formatMoney(a.threshold)})` : ''}` });
+  }
+  return out;
+}
+
+return { pendingAlerts };
+})();
+
+// ---- notify.js ----
+__modules['notify.js'] = (() => {
+const { getPref, setPref } = __modules['prefs.js'];
+const { pendingAlerts } = __modules['core/alerts.js'];
+// Local notifications only (no server, no push): they appear when the app is opened or while it stays open.
+// A phone cannot be woken by a static web page; for a reminder with the app closed use the calendar event in Ustawienia.
+
+const notificationsSupported = () => 'Notification' in window;
+const notificationsOn = () => notificationsSupported() && getPref('notify') === true && window.Notification.permission === 'granted';
+
+/** Asks the browser for permission (must run from a tap) and remembers the choice on this device. */
+async function enableNotifications() {
+  if (!notificationsSupported()) return { ok: false, message: 'Ta przeglądarka nie obsługuje powiadomień. Na iPhonie dodaj najpierw aplikację do ekranu początkowego.' };
+  const permission = window.Notification.permission === 'granted' ? 'granted' : await window.Notification.requestPermission();
+  if (permission !== 'granted') {
+    setPref('notify', false);
+    return { ok: false, message: permission === 'denied' ? 'Powiadomienia są zablokowane w ustawieniach przeglądarki/telefonu dla tej strony.' : 'Nie zezwolono na powiadomienia.' };
+  }
+  setPref('notify', true);
+  return { ok: true, message: 'Powiadomienia włączone na tym urządzeniu.' };
+}
+
+function disableNotifications() { setPref('notify', false); }
+
+/** Shows a notification through the service worker when there is one (needed on phones), otherwise directly. */
+async function showNotification(title, body, tag = undefined) {
+  const options = { body, tag, lang: 'pl', icon: 'icons/icon-192.png', badge: 'icons/icon-192.png' };
+  try {
+    const reg = await navigator.serviceWorker?.getRegistration?.();
+    if (reg?.showNotification) { await reg.showNotification(title, options); return true; }
+    new window.Notification(title, options);
+    return true;
+  } catch { return false; }
+}
+
+/** Shows what is due today and was not shown yet (once per day per situation). Safe to call often. */
+async function checkNotifications(state, today) {
+  if (!notificationsOn()) return 0;
+  const sent = new Set(getPref('notified', []));
+  let shown = 0;
+  for (const a of pendingAlerts(state, today)) {
+    if (sent.has(a.key)) continue;
+    if (await showNotification(a.title, a.body, a.tag)) { sent.add(a.key); shown += 1; }
+  }
+  if (shown) setPref('notified', [...sent].slice(-60));
+  return shown;
+}
+
+return { notificationsSupported, notificationsOn, enableNotifications, disableNotifications, showNotification, checkNotifications };
+})();
+
 // ---- views/settings.js ----
 __modules['views/settings.js'] = (() => {
 const { h, toast, confirmDialog, select } = __modules['ui/dom.js'];
@@ -3921,6 +4004,8 @@ const { update } = __modules['store.js'];
 const { forceRefresh } = __modules['update.js'];
 const { getPref, setPref, applyTheme } = __modules['prefs.js'];
 const { section, chipGroup } = __modules['views/common.js'];
+const { notificationsSupported, notificationsOn, enableNotifications, disableNotifications, showNotification, checkNotifications } = __modules['notify.js'];
+const { todayISO } = __modules['core/dates.js'];
 const { reportDay, periodDays, MAX_REPORT_DAY } = __modules['core/report.js'];
 function downloadReminder() {
   const blob = new Blob([buildReminderIcs()], { type: 'text/calendar;charset=utf-8' });
@@ -3948,6 +4033,15 @@ function renderSettings({ state, rerender }) {
           update((s) => { s.settings.reportDay = day; });
           toast(`Okres rozliczeniowy: ${periodDays(day)}`, 'success');
         } }))),
+    section('Powiadomienia',
+      h('p', { class: 'muted' }, 'Aplikacja przypomni o opłatach do zapłaty (z wpisaną kwotą, jeszcze nieodznaczonych) i ostrzeże, gdy saldo konta spadnie do progu ostrzeżenia lub poniżej. Raz dziennie dla danej sprawy. To powiadomienia lokalne: pojawiają się, gdy otworzysz aplikację lub gdy jest otwarta w tle. Przy zamkniętej aplikacji użyj przypomnienia z kalendarza poniżej.'),
+      notificationsSupported()
+        ? [chipGroup({ legend: 'Powiadomienia na tym urządzeniu', id: 'set-notify', name: 'set-notify', value: notificationsOn() ? 'on' : 'off', options: [['off', 'Wyłączone'], ['on', 'Włączone']], onchange: async (v) => {
+          if (v === 'on') { const r = await enableNotifications(); toast(r.message, r.ok ? 'success' : 'error'); if (r.ok) checkNotifications(state, todayISO()); } else { disableNotifications(); toast('Powiadomienia wyłączone na tym urządzeniu.', 'info'); }
+          rerender();
+        } }),
+        notificationsOn() ? h('div', { class: 'form-actions' }, h('button', { type: 'button', class: 'btn', id: 'notify-test', onclick: async () => { const ok = await showNotification('Budżet domowy', 'Tak będą wyglądać powiadomienia.', 'test'); toast(ok ? 'Wysłano powiadomienie testowe.' : 'Nie udało się pokazać powiadomienia.', ok ? 'success' : 'error'); } }, 'Wyślij powiadomienie testowe')) : null]
+        : h('p', { class: 'banner banner--warn' }, 'Ta przeglądarka nie obsługuje powiadomień. Na iPhonie działają dopiero po dodaniu aplikacji do ekranu początkowego (iOS 16.4 lub nowszy).')),
     section('Powtarzane co miesiąc',
       h('p', { class: 'muted' }, 'Dodajesz je przy wpisie przyciskiem „Co miesiąc”. Aplikacja sama doda taki wpis w wybranym dniu każdego miesiąca (przy najbliższym otwarciu, jeśli telefon był wyłączony).'),
       state.recurring.length
@@ -5420,6 +5514,7 @@ const { renderSummary } = __modules['views/summary.js'];
 const { renderFixed } = __modules['views/fixed.js'];
 const { renderData } = __modules['views/data.js'];
 const { forceRefresh } = __modules['update.js'];
+const { checkNotifications } = __modules['notify.js'];
 const { initCloud, cloudEnabled, cloudStatusText, cloud } = __modules['cloud/cloud.js'];
 // Bottom menu (phone) / top tabs (computer).
 const NAV = [
@@ -5634,7 +5729,10 @@ async function start() {
 
   applyTheme();
   addDueRecurring();
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') addDueRecurring(); });
+  const runNotifyCheck = () => checkNotifications(getState(), todayISO());
+  setTimeout(runNotifyCheck, 1500);
+  window.setInterval(runNotifyCheck, 10 * 60 * 1000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { addDueRecurring(); runNotifyCheck(); } });
 
   const hash = ALIASES[location.hash.slice(1)] || location.hash.slice(1);
   if (isRoute(hash)) ui.tab = hash;

@@ -45,3 +45,12 @@ self.addEventListener('fetch', (event) => {
   if (url.origin === self.location.origin) event.respondWith(networkFirst(request));
   else if (SDK_RE.test(request.url)) event.respondWith(cacheFirst(request));
 });
+
+// Tapping a notification brings the app to the front (or opens it).
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+    const open = list.find((c) => 'focus' in c);
+    return open ? open.focus() : self.clients.openWindow('./');
+  }));
+});
