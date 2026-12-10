@@ -25,9 +25,11 @@ export const isPhysical = (account) => account.location === 'own';
  */
 export const SPECIAL_TARGETS = {
   '@savings': { name: 'Oszczędności (OKO Adam)', color: '#a3e635' },
-  '@ing': { name: 'Adam ING', color: '#60a5fa' },
+  '@ing': { name: 'Adam ING', color: '#60a5fa', saving: false }, // an everyday account in another bank, not savings
   '@zr': { name: 'Żelazna rezerwa (ŻR)', color: '#facc15' },
 };
+/** Pools that count as money set aside (savings, iron reserve). Adam ING is a normal account in another bank, so it is not one of them. */
+export const SAVINGS_TARGETS = Object.keys(SPECIAL_TARGETS).filter((id) => SPECIAL_TARGETS[id].saving !== false);
 export const isSpecialTarget = (id) => Object.hasOwn(SPECIAL_TARGETS, id);
 
 /** Rotating accounts: physical accounts that only receive deposits; their balance is worked out in calc.js (rotatingBalance). */

@@ -359,3 +359,14 @@ input[type="email"], input[type="number"] { min-height: var(--tap); }
 .card--flush { padding: 0; }
 .card--flush > .fold { border: 0; background: none; }
 .fold--panel > .fold__sum { font-size: var(--fs-lg, 1.125rem); }
+
+/* An item with no entry this month: nothing is owed, so it is neutral instead of red. */
+.paid-dot.is-idle { background: var(--c-muted); opacity: 0.55; }
+.paid-row.is-idle { border-color: var(--c-border); }
+.paid-row.is-idle .paid-row__state { color: var(--c-muted); }
+
+/* "Ostatnie wpisy" is a button to the full history (Więcej → Wpisy). */
+.recent__open { display: inline-flex; align-items: center; gap: var(--sp-2); min-height: 44px; padding: 0 var(--sp-2); margin-left: calc(var(--sp-2) * -1); background: none; border: 0; border-radius: var(--radius-sm); color: inherit; font: inherit; cursor: pointer; }
+.recent__open:hover { background: var(--c-surface-2); }
+.recent__open:focus-visible { outline: 2px solid var(--c-info); outline-offset: 2px; }
+.recent__open-more { font-size: var(--fs-sm); font-weight: 400; color: var(--c-info); }

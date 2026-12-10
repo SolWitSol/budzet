@@ -77,7 +77,7 @@ function categoryTiles(state, month) {
   });
 }
 
-function recentSection(state, ui, rerender) {
+function recentSection(state, ui, rerender, go) {
   const me = getPref('me');
   const onlyMine = Boolean(me) && ui.onlyMine;
   const list = recentEntries(state, { count: 5, by: onlyMine ? me : null });
@@ -85,7 +85,7 @@ function recentSection(state, ui, rerender) {
   const sign = { income: '+', deposit: '−', spend: '−', expense: '−', transfer: '' };
   return h('section', { class: 'recent', 'aria-labelledby': 'recent-title' },
     h('div', { class: 'recent__head' },
-      h('h2', { id: 'recent-title', class: 'section-title' }, 'Ostatnie wpisy'),
+      h('h2', { id: 'recent-title', class: 'section-title' }, h('button', { type: 'button', class: 'recent__open', id: 'recent-open', 'aria-label': 'Ostatnie wpisy – otwórz pełną historię transakcji', onclick: () => go('entries') }, 'Ostatnie wpisy', h('span', { class: 'recent__open-more', 'aria-hidden': 'true' }, 'cała historia ›'))),
       me ? h('label', { class: 'chipbtn chipbtn--check' }, h('input', { type: 'checkbox', id: 'only-mine', checked: onlyMine, onchange: (e) => { ui.onlyMine = e.target.checked; rerender(); } }), h('span', {}, 'Tylko moje')) : null),
     list.length
       ? h('ul', { class: 'recent__list', id: 'recent-list' }, list.map((t) => h('li', { class: 'recent__row', 'data-id': t.id, style: `--tc:${colorOf(t)}` },
@@ -238,5 +238,5 @@ export function renderStart(ctx) {
     h('div', { class: 'segmented segmented--tabs', role: 'group', 'aria-label': 'Rodzaj wpisu' },
       TYPES.map(([id, label]) => h('button', { type: 'button', class: `segmented__opt${type === id ? ' is-active' : ''}`, id: `add-type-${id}`, 'aria-pressed': type === id ? 'true' : 'false', onclick: () => { ui.addType = id; rerender(); } }, label))),
     ...groups,
-    recentSection(state, ui, rerender));
+    recentSection(state, ui, rerender, go));
 }

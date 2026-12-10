@@ -1,4 +1,4 @@
-import { targetInfo, SPECIAL_TARGETS } from '../core/model.js';
+import { targetInfo, SPECIAL_TARGETS, SAVINGS_TARGETS } from '../core/model.js';
 import { h, select } from '../ui/dom.js';
 import { formatMoney } from '../core/money.js';
 import { monthKey, monthsOfYear, lastDayOfMonth, MONTH_SHORT } from '../core/dates.js';
@@ -41,7 +41,8 @@ export function renderStats(ctx) {
       ...[...totals.spendByAccount].map(([id, v]) => { const a = targetInfo(state, id); return { label: a.name, value: v, color: a.color ?? C.category }; }),
     ];
   // Savings: money put aside from the shared income (already part of "wpłaty na konta", never of "faktycznie wydane").
-  const savingsKeys = Object.keys(SPECIAL_TARGETS);
+  const savingsKeys = SAVINGS_TARGETS;
+  const ingKeys = Object.keys(SPECIAL_TARGETS).filter((id) => !savingsKeys.includes(id)); // everyday accounts in other banks
   const savedBy = (id) => totals.depositsByAccount.get(id) || 0;
   const savedTotal = savingsKeys.reduce((sum, id) => sum + savedBy(id), 0);
   const savingsKnown = positions.map((p) => (p && p.hasSnapshot ? p.savings : null)).filter((v) => v !== null);
@@ -67,8 +68,9 @@ export function renderStats(ctx) {
     cardStatsSection({ state, ui, rerender, today }),
     section('Oszczędności',
       h('div', { class: 'kpi-grid', id: 'stats-savings' },
-        kpi('Odłożone z przychodów', savedTotal, { id: 'stats-saved', kind: 'deposit', hint: 'wpłaty na oszczędności, ING i ŻR – wliczone w „wpłaty na konta”, nie w „faktycznie wydane”' }),
+        kpi('Odłożone z przychodów', savedTotal, { id: 'stats-saved', kind: 'deposit', hint: 'wpłaty na oszczędności i ŻR – wliczone w „wpłaty na konta”, nie w „faktycznie wydane”' }),
         ...savingsKeys.map((id) => kpi(SPECIAL_TARGETS[id].name, savedBy(id), { id: `stats-saved-${id.slice(1)}`, kind: 'deposit' })),
+        ...ingKeys.map((id) => kpi(`Wpłaty na ${SPECIAL_TARGETS[id].name}`, savedBy(id), { id: `stats-saved-${id.slice(1)}`, kind: 'deposit', hint: 'zwykłe konto w innym banku – to nie oszczędności' })),
         savingsEnd === null ? null : kpi('Stan oszczędności (OKO)', savingsEnd, { id: 'stats-savings-now', hint: 'z ostatnich wpisanych sald w tym roku' }),
         savingsGrowth === null ? null : kpi('Przyrost oszczędności w roku', savingsGrowth, { id: 'stats-savings-growth', hint: 'różnica stanu między pierwszym a ostatnim wpisanym saldem' })),
       savedTotal || savingsEnd !== null ? null : h('p', { class: 'muted' }, 'Brak odłożonych kwot i sald w tym roku.'),

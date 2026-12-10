@@ -186,6 +186,16 @@ await step('Przelew między kontami z okna na liście kont (bez osobnego ekranu)
   await page.keyboard.press('Escape');
 });
 
+await step('Ostatnie wpisy: przycisk prowadzi do pełnej historii, min. 44 px, działa z klawiatury', async () => {
+  await go(page, 'add');
+  const btn = page.locator('#recent-open');
+  assert.ok((await btn.boundingBox()).height >= 44);
+  await btn.focus();
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('#entries-table');
+  assert.equal(await page.evaluate(() => location.hash), '#entries');
+});
+
 await step('Ostatnie wpisy: tylko 5, edycja i usuwanie, filtr „tylko moje”', async () => {
   await go(page, 'add');
   assert.equal(await page.locator('#recent-list .recent__row').count(), 5);
@@ -314,7 +324,7 @@ await step('Wpłata z przychodów na oszczędności, ING i ŻR: zmniejsza „do 
   // statistics: separate "Oszczędności" block with the same amounts, not added to spending
   await go(page, 'stats');
   await page.selectOption('#stats-year', '2026');
-  assert.equal(await cents(page, '#stats-saved .kpi__value'), 130000);
+  assert.equal(await cents(page, '#stats-saved .kpi__value'), 110000);
   assert.equal(await cents(page, '#stats-saved-savings .kpi__value'), 100000);
   assert.equal(await cents(page, '#stats-saved-ing .kpi__value'), 20000);
   assert.equal(await cents(page, '#stats-saved-zr .kpi__value'), 10000);

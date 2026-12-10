@@ -73,7 +73,7 @@ export function renderAccountsOverview(ctx) {
       h('div', { class: 'acc-grid', id: 'physical-list' }, physical.map(card))) : null,
     section('Konta rotacyjne',
       h('div', { class: 'acc-grid', id: 'rotating-list' }, Object.entries(ROTATING_TARGETS).map(([id, t]) => targetCard(id, t, rotatingBalance(state, t.card, today))))),
-    section('Oszczędności (odłożone z przychodów)',
+    section('Wpłaty na oszczędności, ŻR i konto ING',
       h('div', { class: 'acc-grid', id: 'savings-list' }, deposited.map((x) => targetCard(x.id, x, state.transactions.filter((t) => t.type === 'deposit' && t.accountId === x.id).reduce((s, t) => s + t.amount, 0))))),
     h('section', { class: 'card' },
       h('details', { class: 'details', id: 'month-details', open: true },

@@ -903,6 +903,17 @@ input[type="email"], input[type="number"] { min-height: var(--tap); }
 .card--flush > .fold { border: 0; background: none; }
 .fold--panel > .fold__sum { font-size: var(--fs-lg, 1.125rem); }
 
+/* An item with no entry this month: nothing is owed, so it is neutral instead of red. */
+.paid-dot.is-idle { background: var(--c-muted); opacity: 0.55; }
+.paid-row.is-idle { border-color: var(--c-border); }
+.paid-row.is-idle .paid-row__state { color: var(--c-muted); }
+
+/* "Ostatnie wpisy" is a button to the full history (Więcej → Wpisy). */
+.recent__open { display: inline-flex; align-items: center; gap: var(--sp-2); min-height: 44px; padding: 0 var(--sp-2); margin-left: calc(var(--sp-2) * -1); background: none; border: 0; border-radius: var(--radius-sm); color: inherit; font: inherit; cursor: pointer; }
+.recent__open:hover { background: var(--c-surface-2); }
+.recent__open:focus-visible { outline: 2px solid var(--c-info); outline-offset: 2px; }
+.recent__open-more { font-size: var(--fs-sm); font-weight: 400; color: var(--c-info); }
+
 </style>
 </head>
 <body>
@@ -1273,9 +1284,11 @@ const isPhysical = (account) => account.location === 'own';
  */
 const SPECIAL_TARGETS = {
   '@savings': { name: 'Oszczędności (OKO Adam)', color: '#a3e635' },
-  '@ing': { name: 'Adam ING', color: '#60a5fa' },
+  '@ing': { name: 'Adam ING', color: '#60a5fa', saving: false }, // an everyday account in another bank, not savings
   '@zr': { name: 'Żelazna rezerwa (ŻR)', color: '#facc15' },
 };
+/** Pools that count as money set aside (savings, iron reserve). Adam ING is a normal account in another bank, so it is not one of them. */
+const SAVINGS_TARGETS = Object.keys(SPECIAL_TARGETS).filter((id) => SPECIAL_TARGETS[id].saving !== false);
 const isSpecialTarget = (id) => Object.hasOwn(SPECIAL_TARGETS, id);
 
 /** Rotating accounts: physical accounts that only receive deposits; their balance is worked out in calc.js (rotatingBalance). */
@@ -1735,7 +1748,7 @@ function nextColor(state) {
 }
 const nextAccountColor = nextColor;
 
-return { SCHEMA_VERSION, CARDS, CARD_NONE_LABEL, CARD_NONE, DEFAULT_POOL, LOCATIONS, isPhysical, SPECIAL_TARGETS, isSpecialTarget, ROTATING_TARGETS, isRotatingTarget, targetInfo, TX_TYPES, SET_BALANCE, SET_BALANCE_LABEL, PEOPLE, CURRENCIES, SNAPSHOT_FIELDS, DEFAULT_THRESHOLD, newId, PALETTE, ACCOUNT_COLORS, createDefaultState, validateTransaction, entryProblem, cleanTransaction, normalizeState, sortByOrder, validateAccountInput, validateCategoryInput, accountUsage, categoryUsage, canDeleteAccount, canDeleteCategory, nextColor, nextAccountColor };
+return { SCHEMA_VERSION, CARDS, CARD_NONE_LABEL, CARD_NONE, DEFAULT_POOL, LOCATIONS, isPhysical, SPECIAL_TARGETS, SAVINGS_TARGETS, isSpecialTarget, ROTATING_TARGETS, isRotatingTarget, targetInfo, TX_TYPES, SET_BALANCE, SET_BALANCE_LABEL, PEOPLE, CURRENCIES, SNAPSHOT_FIELDS, DEFAULT_THRESHOLD, newId, PALETTE, ACCOUNT_COLORS, createDefaultState, validateTransaction, entryProblem, cleanTransaction, normalizeState, sortByOrder, validateAccountInput, validateCategoryInput, accountUsage, categoryUsage, canDeleteAccount, canDeleteCategory, nextColor, nextAccountColor };
 })();
 
 // ---- core/recurring.js ----
@@ -2870,8 +2883,8 @@ function iconPicker({ account, id = 'icon', name = 'icon' }) {
 }
 
 /** Glowing indicator: green when paid, red when not. Never color-only: the row also says it in words. */
-function paidDot(paid) {
-  return h('span', { class: `paid-dot ${paid ? 'is-paid' : 'is-unpaid'}`, 'aria-hidden': 'true' });
+function paidDot(paid, idle = false) {
+  return h('span', { class: `paid-dot ${idle ? 'is-idle' : paid ? 'is-paid' : 'is-unpaid'}`, 'aria-hidden': 'true' });
 }
 
 /** Thin progress bar in a given color (width = fraction 0..1). */
@@ -3458,7 +3471,7 @@ function renderAccountsOverview(ctx) {
       h('div', { class: 'acc-grid', id: 'physical-list' }, physical.map(card))) : null,
     section('Konta rotacyjne',
       h('div', { class: 'acc-grid', id: 'rotating-list' }, Object.entries(ROTATING_TARGETS).map(([id, t]) => targetCard(id, t, rotatingBalance(state, t.card, today))))),
-    section('Oszczędności (odłożone z przychodów)',
+    section('Wpłaty na oszczędności, ŻR i konto ING',
       h('div', { class: 'acc-grid', id: 'savings-list' }, deposited.map((x) => targetCard(x.id, x, state.transactions.filter((t) => t.type === 'deposit' && t.accountId === x.id).reduce((s, t) => s + t.amount, 0))))),
     h('section', { class: 'card' },
       h('details', { class: 'details', id: 'month-details', open: true },
@@ -3581,15 +3594,26 @@ function setPaid(state, month, categoryId, subId, value) {
   if (value) state.paid[key] = true; else delete state.paid[key];
 }
 
-/** For a category tile: how many tracked items are paid this month. */
+/**
+ * Obligations of a month: tracked items that actually have an amount this month, plus items already marked paid.
+ * An item with no entry this month (e.g. a loan instalment that does not fall in it) is not owed, so it never keeps the dot red.
+ */
+function obligations(state, month) {
+  const bySub = monthStats(state, month).bySub;
+  return paidItems(state)
+    .map((it) => ({ ...it, amount: bySub.get(`${it.categoryId}/${it.subId}`) || 0, paid: isPaid(state, month, it.categoryId, it.subId) }))
+    .filter((it) => it.amount > 0 || it.paid);
+}
+
+/** For a category tile: how many of this month's obligations are paid. total 0 = nothing owed this month. */
 function paidSummary(state, month, categoryId) {
-  const items = paidItems(state).filter((x) => x.categoryId === categoryId);
-  const paid = items.filter((x) => isPaid(state, month, x.categoryId, x.subId)).length;
+  const items = obligations(state, month).filter((x) => x.categoryId === categoryId);
+  const paid = items.filter((x) => x.paid).length;
   return { total: items.length, paid, unpaid: items.length - paid };
 }
 
 function unpaidCount(state, month) {
-  return paidItems(state).filter((x) => !isPaid(state, month, x.categoryId, x.subId)).length;
+  return obligations(state, month).filter((x) => !x.paid).length;
 }
 
 /**
@@ -3613,7 +3637,7 @@ function dueItems(state, month) {
     .filter((it) => it.amount > 0 && !isPaid(state, month, it.categoryId, it.subId));
 }
 
-return { findParent, addSub, renameSub, removeSub, setDefaultSub, moveInList, moveItem, moveSub, paidKey, paidItems, isPaid, setPaid, paidSummary, unpaidCount, setDueAmount, dueItems };
+return { findParent, addSub, renameSub, removeSub, setDefaultSub, moveInList, moveItem, moveSub, paidKey, paidItems, isPaid, setPaid, obligations, paidSummary, unpaidCount, setDueAmount, dueItems };
 })();
 
 // ---- core/reminder.js ----
@@ -4588,7 +4612,7 @@ function categoryTiles(state, month) {
   });
 }
 
-function recentSection(state, ui, rerender) {
+function recentSection(state, ui, rerender, go) {
   const me = getPref('me');
   const onlyMine = Boolean(me) && ui.onlyMine;
   const list = recentEntries(state, { count: 5, by: onlyMine ? me : null });
@@ -4596,7 +4620,7 @@ function recentSection(state, ui, rerender) {
   const sign = { income: '+', deposit: '−', spend: '−', expense: '−', transfer: '' };
   return h('section', { class: 'recent', 'aria-labelledby': 'recent-title' },
     h('div', { class: 'recent__head' },
-      h('h2', { id: 'recent-title', class: 'section-title' }, 'Ostatnie wpisy'),
+      h('h2', { id: 'recent-title', class: 'section-title' }, h('button', { type: 'button', class: 'recent__open', id: 'recent-open', 'aria-label': 'Ostatnie wpisy – otwórz pełną historię transakcji', onclick: () => go('entries') }, 'Ostatnie wpisy', h('span', { class: 'recent__open-more', 'aria-hidden': 'true' }, 'cała historia ›'))),
       me ? h('label', { class: 'chipbtn chipbtn--check' }, h('input', { type: 'checkbox', id: 'only-mine', checked: onlyMine, onchange: (e) => { ui.onlyMine = e.target.checked; rerender(); } }), h('span', {}, 'Tylko moje')) : null),
     list.length
       ? h('ul', { class: 'recent__list', id: 'recent-list' }, list.map((t) => h('li', { class: 'recent__row', 'data-id': t.id, style: `--tc:${colorOf(t)}` },
@@ -4749,7 +4773,7 @@ function renderStart(ctx) {
     h('div', { class: 'segmented segmented--tabs', role: 'group', 'aria-label': 'Rodzaj wpisu' },
       TYPES.map(([id, label]) => h('button', { type: 'button', class: `segmented__opt${type === id ? ' is-active' : ''}`, id: `add-type-${id}`, 'aria-pressed': type === id ? 'true' : 'false', onclick: () => { ui.addType = id; rerender(); } }, label))),
     ...groups,
-    recentSection(state, ui, rerender));
+    recentSection(state, ui, rerender, go));
 }
 
 return { renderStart };
@@ -5723,7 +5747,7 @@ function periodSpendSection({ state, ui, rerender, today }) {
   return section(`Wydane z kont wirtualnych w okresie (${periodDays(day)})`,
     h('div', { class: 'filters' }, h('label', { for: 'va-period' }, 'Okres'),
       select(keys.map((k) => [k, periodLabel(k, day)]), key, { id: 'va-period', onchange: (e) => { ui.stats.cardPeriod = e.target.value; rerender(); } })),
-    h('p', { class: 'muted' }, 'Tyle wydano z każdego konta wirtualnego. To kwota do przeniesienia z oszczędności na konto rotacyjne przy rozliczeniu. Dzień początku okresu zmienisz w Ustawieniach.'),
+    h('p', { class: 'muted' }, 'Tyle wydano z każdego konta wirtualnego. To kwota do przeniesienia na konto rotacyjne przy rozliczeniu: z oszczędności (konta na OKO) albo z konta Adam ING (konta na ING). Dzień początku okresu zmienisz w Ustawieniach.'),
     rep.accounts.length ? h('div', { class: 'cardstats', id: 'virtual-spend' },
       rep.accounts.map((a) => h('div', { class: 'cardstats__card', 'data-va': a.id },
         h('div', { class: 'cardstats__head' },
@@ -5732,7 +5756,7 @@ function periodSpendSection({ state, ui, rerender, today }) {
         a.rows.length > 1 || a.rows[0]?.label ? h('ul', { class: 'cardstats__list' }, a.rows.map((r) => h('li', {}, h('span', {}, r.label || 'bez podkategorii'), h('span', {}, formatMoney(r.value))))) : null)),
       h('div', { class: 'cardstats__card va__sum' },
         h('div', { class: 'cardstats__head' }, h('strong', {}, 'Razem z kont na OKO (z oszczędności)'), h('strong', { id: 'va-total-oko', 'data-cents': rep.totalOko }, formatMoney(rep.totalOko))),
-        rep.totalIng ? h('div', { class: 'cardstats__head' }, h('strong', {}, 'Razem z kont na ING'), h('strong', { id: 'va-total-ing', 'data-cents': rep.totalIng }, formatMoney(rep.totalIng))) : null))
+        rep.totalIng ? h('div', { class: 'cardstats__head' }, h('strong', {}, 'Razem z kont na ING (z konta Adam ING)'), h('strong', { id: 'va-total-ing', 'data-cents': rep.totalIng }, formatMoney(rep.totalIng))) : null))
       : h('p', { class: 'muted', id: 'virtual-spend-empty' }, 'W tym okresie nie wydano nic z kont wirtualnych.'));
 }
 
@@ -5741,7 +5765,7 @@ return { periodSpendSection };
 
 // ---- views/stats.js ----
 __modules['views/stats.js'] = (() => {
-const { targetInfo, SPECIAL_TARGETS } = __modules['core/model.js'];
+const { targetInfo, SPECIAL_TARGETS, SAVINGS_TARGETS } = __modules['core/model.js'];
 const { h, select } = __modules['ui/dom.js'];
 const { formatMoney } = __modules['core/money.js'];
 const { monthKey, monthsOfYear, lastDayOfMonth, MONTH_SHORT } = __modules['core/dates.js'];
@@ -5783,7 +5807,8 @@ function renderStats(ctx) {
       ...[...totals.spendByAccount].map(([id, v]) => { const a = targetInfo(state, id); return { label: a.name, value: v, color: a.color ?? C.category }; }),
     ];
   // Savings: money put aside from the shared income (already part of "wpłaty na konta", never of "faktycznie wydane").
-  const savingsKeys = Object.keys(SPECIAL_TARGETS);
+  const savingsKeys = SAVINGS_TARGETS;
+  const ingKeys = Object.keys(SPECIAL_TARGETS).filter((id) => !savingsKeys.includes(id)); // everyday accounts in other banks
   const savedBy = (id) => totals.depositsByAccount.get(id) || 0;
   const savedTotal = savingsKeys.reduce((sum, id) => sum + savedBy(id), 0);
   const savingsKnown = positions.map((p) => (p && p.hasSnapshot ? p.savings : null)).filter((v) => v !== null);
@@ -5809,8 +5834,9 @@ function renderStats(ctx) {
     cardStatsSection({ state, ui, rerender, today }),
     section('Oszczędności',
       h('div', { class: 'kpi-grid', id: 'stats-savings' },
-        kpi('Odłożone z przychodów', savedTotal, { id: 'stats-saved', kind: 'deposit', hint: 'wpłaty na oszczędności, ING i ŻR – wliczone w „wpłaty na konta”, nie w „faktycznie wydane”' }),
+        kpi('Odłożone z przychodów', savedTotal, { id: 'stats-saved', kind: 'deposit', hint: 'wpłaty na oszczędności i ŻR – wliczone w „wpłaty na konta”, nie w „faktycznie wydane”' }),
         ...savingsKeys.map((id) => kpi(SPECIAL_TARGETS[id].name, savedBy(id), { id: `stats-saved-${id.slice(1)}`, kind: 'deposit' })),
+        ...ingKeys.map((id) => kpi(`Wpłaty na ${SPECIAL_TARGETS[id].name}`, savedBy(id), { id: `stats-saved-${id.slice(1)}`, kind: 'deposit', hint: 'zwykłe konto w innym banku – to nie oszczędności' })),
         savingsEnd === null ? null : kpi('Stan oszczędności (OKO)', savingsEnd, { id: 'stats-savings-now', hint: 'z ostatnich wpisanych sald w tym roku' }),
         savingsGrowth === null ? null : kpi('Przyrost oszczędności w roku', savingsGrowth, { id: 'stats-savings-growth', hint: 'różnica stanu między pierwszym a ostatnim wpisanym saldem' })),
       savedTotal || savingsEnd !== null ? null : h('p', { class: 'muted' }, 'Brak odłożonych kwot i sald w tym roku.'),
@@ -5866,7 +5892,7 @@ __modules['core/summary.js'] = (() => {
 const { formatMoney, formatPercent } = __modules['core/money.js'];
 const { MONTH_NAMES, monthIndex, todayISO } = __modules['core/dates.js'];
 const { yearStats, position, accountBalances, accountStatus } = __modules['core/calc.js'];
-const { SPECIAL_TARGETS, targetInfo } = __modules['core/model.js'];
+const { SPECIAL_TARGETS, SAVINGS_TARGETS, targetInfo } = __modules['core/model.js'];
 const nameOf = (list, id) => { const x = list.find((y) => y.id === id); return x ? `${x.name}${x.deleted ? ' (usunięte)' : ''}` : 'Nieznane'; };
 const monthName = (key) => MONTH_NAMES[monthIndex(key)];
 
@@ -5989,9 +6015,12 @@ function yearSummary(state, year, today = todayISO()) {
     else if (status === 'low' && bal !== 0 && dep + sp > 0) add('warn', `Konto „${acc.name}” kończy rok blisko zera (${formatMoney(bal)}).`);
   }
 
-  // 6b. Income set aside on savings, Adam ING and the iron reserve
-  const aside = Object.entries(SPECIAL_TARGETS).map(([id, t]) => ({ name: t.name, value: totals.depositsByAccount.get(id) || 0 })).filter((x) => x.value > 0);
+  // 6b. Income set aside on savings and the iron reserve; Adam ING is an everyday account in another bank, so it is reported separately
+  const depositsTo = (ids) => ids.map((id) => ({ name: SPECIAL_TARGETS[id].name, value: totals.depositsByAccount.get(id) || 0 })).filter((x) => x.value > 0);
+  const aside = depositsTo(SAVINGS_TARGETS);
   if (aside.length) add('good', `Odłożone z przychodów: ${aside.map((x) => `${x.name} ${formatMoney(x.value)}`).join(', ')}.`);
+  const other = depositsTo(Object.keys(SPECIAL_TARGETS).filter((id) => !SAVINGS_TARGETS.includes(id)));
+  if (other.length) add('info', `Wpłacone na konta w innych bankach (to nie oszczędności): ${other.map((x) => `${x.name} ${formatMoney(x.value)}`).join(', ')}.`);
 
   // 7. Year-over-year comparison
   const prev = yearStats(state, year - 1).totals;
@@ -6096,7 +6125,7 @@ const { formatMoney } = __modules['core/money.js'];
 const { monthKey, monthLabel, addMonths } = __modules['core/dates.js'];
 const { monthStats } = __modules['core/calc.js'];
 const { update } = __modules['store.js'];
-const { paidItems, isPaid, setPaid, unpaidCount } = __modules['core/subs.js'];
+const { paidItems, isPaid, setPaid, unpaidCount, obligations } = __modules['core/subs.js'];
 const { paidDot } = __modules['views/common.js'];
 // "Stałe wydatki": for every fixed expense (a sub-category, or a category without any) one tap marks it as paid this month.
 
@@ -6107,6 +6136,7 @@ function renderFixed(ctx) {
   const stats = monthStats(state, month);
   const items = paidItems(state);
   const unpaid = unpaidCount(state, month);
+  const owed = obligations(state, month).length;
   const go = (delta) => { ui.fixed.month = addMonths(month, delta); rerender(); };
 
   const byCategory = new Map();
@@ -6119,7 +6149,7 @@ function renderFixed(ctx) {
         h('strong', { id: 'fixed-month' }, monthLabel(month)),
         h('button', { type: 'button', class: 'btn btn--icon', 'aria-label': 'Następny miesiąc', onclick: () => go(1) }, '›')),
       h('p', { class: `fixed-summary ${unpaid ? 'is-unpaid' : 'is-paid'}`, id: 'fixed-summary', role: 'status' },
-        paidDot(unpaid === 0), unpaid ? `Niezapłacone: ${unpaid} z ${items.length}` : items.length ? 'Wszystko zapłacone' : 'Brak stałych wydatków do śledzenia')),
+        paidDot(unpaid === 0), unpaid ? `Niezapłacone: ${unpaid} z ${owed}` : owed ? 'Wszystko zapłacone' : items.length ? 'Brak wpisów do zapłaty w tym miesiącu' : 'Brak stałych wydatków do śledzenia')),
     [...byCategory.values()].map((list) => {
       const cat = list[0].category;
       return h('section', { class: 'card', style: `--tc:${cat.color}` },
@@ -6127,14 +6157,15 @@ function renderFixed(ctx) {
         h('ul', { class: 'paid-list' }, list.map((it) => {
           const paid = isPaid(state, month, it.categoryId, it.subId);
           const spent = stats.bySub.get(`${it.categoryId}/${it.subId}`) || 0;
+          const idle = !paid && !spent; // no entry this month: nothing is owed, so it is neither red nor counted
           return h('li', {}, h('button', {
-            type: 'button', class: `paid-row ${paid ? 'is-paid' : 'is-unpaid'}`, 'data-item': `${it.categoryId}/${it.subId}`, 'aria-pressed': paid ? 'true' : 'false',
+            type: 'button', class: `paid-row ${paid ? 'is-paid' : idle ? 'is-idle' : 'is-unpaid'}`, 'data-item': `${it.categoryId}/${it.subId}`, 'aria-pressed': paid ? 'true' : 'false',
             onclick: () => update((x) => setPaid(x, month, it.categoryId, it.subId, !paid)),
           },
-          paidDot(paid),
+          paidDot(paid, idle),
           h('span', { class: 'paid-row__name' }, it.subId ? cat.subs.find((x) => x.id === it.subId).name : cat.name),
           h('span', { class: 'paid-row__amount' }, spent ? formatMoney(spent) : '–'),
-          h('span', { class: 'paid-row__state' }, paid ? 'Zapłacone' : 'Niezapłacone')));
+          h('span', { class: 'paid-row__state' }, paid ? 'Zapłacone' : idle ? 'Brak wpisu' : 'Niezapłacone')));
         })));
     }),
     h('p', { class: 'muted' }, 'Stuknij wiersz, żeby zmienić. Status zmieniasz tylko sam, jednym stuknięciem – dodanie lub powtórzenie wpisu go nie rusza (nowy wpis jest niezapłacony, chyba że przy dodawaniu wybierzesz „Tak”). Które kategorie są śledzone, ustawisz w „Konta i kategorie”.'));

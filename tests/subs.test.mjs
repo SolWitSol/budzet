@@ -138,12 +138,15 @@ test('paid marks: tracked items, per month, summary and counter, merged between 
   const s = createDefaultState();
   const items = paidItems(s);
   assert.deepEqual(items.map((x) => x.label), ['Kredyty › Rata Adam', 'Kredyty › Rata Ada', 'Kredyty › Rata Medlinker', 'Kredyty › Rata Dacia', 'Media › Czynsz', 'Media › Prąd', 'Media › Play']);
-  assert.equal(unpaidCount(s, '2026-05'), 7);
+  assert.equal(unpaidCount(s, '2026-05'), 0, 'nothing is owed until an entry exists');
+  for (const subId of ['sub_rent', 'sub_power', 'sub_play']) s.transactions.push(tx('expense', '2026-05-05', 1000, { categoryId: 'cat_media', subId }));
+  s.transactions.push(tx('expense', '2026-05-06', 1000, { categoryId: 'cat_loans', subId: s.categories.find((c) => c.id === 'cat_loans').subs[0].id }));
+  assert.equal(unpaidCount(s, '2026-05'), 4);
   setPaid(s, '2026-05', 'cat_media', 'sub_rent', true);
   assert.ok(isPaid(s, '2026-05', 'cat_media', 'sub_rent'));
   assert.ok(!isPaid(s, '2026-06', 'cat_media', 'sub_rent')); // every month starts unpaid
   assert.deepEqual(paidSummary(s, '2026-05', 'cat_media'), { total: 3, paid: 1, unpaid: 2 });
-  assert.equal(unpaidCount(s, '2026-05'), 6);
+  assert.equal(unpaidCount(s, '2026-05'), 3);
   const base = createDefaultState();
   const a = clone(base); const b = clone(base);
   setPaid(a, '2026-05', 'cat_media', 'sub_rent', true);
@@ -170,7 +173,8 @@ test('a recurring fixed cost adds entries by itself but never touches the paid m
   const due = dueRecurring(s, '2026-12-20', 1);
   assert.ok(due.txs.length >= 1);
   assert.deepEqual(s.paid, {});
-  assert.equal(unpaidCount(s, '2026-12'), 7); // still unpaid until the user confirms
+  s.transactions.push(...due.txs);
+  assert.ok(unpaidCount(s, '2026-12') >= 1); // still unpaid until the user confirms
 });
 
 test('"Do zapłaty": only unpaid items that already have an amount, per month', async () => {
@@ -358,4 +362,17 @@ test('reports run from the 10th to the 9th; spending without a card is "unexplai
   assert.ok(!isUnexplained(s, s.transactions.find((t) => t.id === second)));
   assert.equal(normalizeState(JSON.parse(JSON.stringify(s))).transactions.find((t) => t.id === second).card, 'none');
   assert.deepEqual(periodKeys(s, '2027-01-12'), ['2027-01', '2026-12', '2026-11']);
+});
+
+test('loan dot: an instalment with no entry this month is not owed, so paying all that exist makes the category done', () => {
+  const s = createDefaultState();
+  const loans = s.categories.find((c) => c.id === 'cat_loans');
+  const [a, b] = loans.subs; // the other two loans have no entry in this month
+  s.transactions.push(tx('expense', '2026-12-05', 100000, { categoryId: 'cat_loans', subId: a.id }), tx('expense', '2026-12-05', 50000, { categoryId: 'cat_loans', subId: b.id }));
+  assert.deepEqual(paidSummary(s, '2026-12', 'cat_loans'), { total: 2, paid: 0, unpaid: 2 });
+  setPaid(s, '2026-12', 'cat_loans', a.id, true);
+  assert.deepEqual(paidSummary(s, '2026-12', 'cat_loans'), { total: 2, paid: 1, unpaid: 1 });
+  setPaid(s, '2026-12', 'cat_loans', b.id, true);
+  assert.deepEqual(paidSummary(s, '2026-12', 'cat_loans'), { total: 2, paid: 2, unpaid: 0 }); // green, though two other instalments have no entry
+  assert.deepEqual(paidSummary(s, '2027-01', 'cat_loans'), { total: 0, paid: 0, unpaid: 0 }); // a month with nothing owed shows no dot
 });

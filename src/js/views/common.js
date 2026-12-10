@@ -70,8 +70,8 @@ export function iconPicker({ account, id = 'icon', name = 'icon' }) {
 }
 
 /** Glowing indicator: green when paid, red when not. Never color-only: the row also says it in words. */
-export function paidDot(paid) {
-  return h('span', { class: `paid-dot ${paid ? 'is-paid' : 'is-unpaid'}`, 'aria-hidden': 'true' });
+export function paidDot(paid, idle = false) {
+  return h('span', { class: `paid-dot ${idle ? 'is-idle' : paid ? 'is-paid' : 'is-unpaid'}`, 'aria-hidden': 'true' });
 }
 
 /** Thin progress bar in a given color (width = fraction 0..1). */

@@ -103,15 +103,26 @@ export function setPaid(state, month, categoryId, subId, value) {
   if (value) state.paid[key] = true; else delete state.paid[key];
 }
 
-/** For a category tile: how many tracked items are paid this month. */
+/**
+ * Obligations of a month: tracked items that actually have an amount this month, plus items already marked paid.
+ * An item with no entry this month (e.g. a loan instalment that does not fall in it) is not owed, so it never keeps the dot red.
+ */
+export function obligations(state, month) {
+  const bySub = monthStats(state, month).bySub;
+  return paidItems(state)
+    .map((it) => ({ ...it, amount: bySub.get(`${it.categoryId}/${it.subId}`) || 0, paid: isPaid(state, month, it.categoryId, it.subId) }))
+    .filter((it) => it.amount > 0 || it.paid);
+}
+
+/** For a category tile: how many of this month's obligations are paid. total 0 = nothing owed this month. */
 export function paidSummary(state, month, categoryId) {
-  const items = paidItems(state).filter((x) => x.categoryId === categoryId);
-  const paid = items.filter((x) => isPaid(state, month, x.categoryId, x.subId)).length;
+  const items = obligations(state, month).filter((x) => x.categoryId === categoryId);
+  const paid = items.filter((x) => x.paid).length;
   return { total: items.length, paid, unpaid: items.length - paid };
 }
 
 export function unpaidCount(state, month) {
-  return paidItems(state).filter((x) => !isPaid(state, month, x.categoryId, x.subId)).length;
+  return obligations(state, month).filter((x) => !x.paid).length;
 }
 
 /**

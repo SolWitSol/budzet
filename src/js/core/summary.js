@@ -1,7 +1,7 @@
 import { formatMoney, formatPercent } from './money.js';
 import { MONTH_NAMES, monthIndex, todayISO } from './dates.js';
 import { yearStats, position, accountBalances, accountStatus } from './calc.js';
-import { SPECIAL_TARGETS, targetInfo } from './model.js';
+import { SPECIAL_TARGETS, SAVINGS_TARGETS, targetInfo } from './model.js';
 
 const nameOf = (list, id) => { const x = list.find((y) => y.id === id); return x ? `${x.name}${x.deleted ? ' (usunięte)' : ''}` : 'Nieznane'; };
 const monthName = (key) => MONTH_NAMES[monthIndex(key)];
@@ -125,9 +125,12 @@ export function yearSummary(state, year, today = todayISO()) {
     else if (status === 'low' && bal !== 0 && dep + sp > 0) add('warn', `Konto „${acc.name}” kończy rok blisko zera (${formatMoney(bal)}).`);
   }
 
-  // 6b. Income set aside on savings, Adam ING and the iron reserve
-  const aside = Object.entries(SPECIAL_TARGETS).map(([id, t]) => ({ name: t.name, value: totals.depositsByAccount.get(id) || 0 })).filter((x) => x.value > 0);
+  // 6b. Income set aside on savings and the iron reserve; Adam ING is an everyday account in another bank, so it is reported separately
+  const depositsTo = (ids) => ids.map((id) => ({ name: SPECIAL_TARGETS[id].name, value: totals.depositsByAccount.get(id) || 0 })).filter((x) => x.value > 0);
+  const aside = depositsTo(SAVINGS_TARGETS);
   if (aside.length) add('good', `Odłożone z przychodów: ${aside.map((x) => `${x.name} ${formatMoney(x.value)}`).join(', ')}.`);
+  const other = depositsTo(Object.keys(SPECIAL_TARGETS).filter((id) => !SAVINGS_TARGETS.includes(id)));
+  if (other.length) add('info', `Wpłacone na konta w innych bankach (to nie oszczędności): ${other.map((x) => `${x.name} ${formatMoney(x.value)}`).join(', ')}.`);
 
   // 7. Year-over-year comparison
   const prev = yearStats(state, year - 1).totals;
