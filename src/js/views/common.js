@@ -90,6 +90,12 @@ export function accountCard(account, balance, used = true, fill = null) {
     fill ? miniBar(fill.fraction, account.color, status === 'negative' ? 'bad' : status === 'low' ? 'warn' : 'ok') : null);
 }
 
+/**
+ * An account the user hid on the home screen stays hidden only while it is fine: once its balance is at or below its
+ * alarm threshold (or negative) it comes back, so the warning is never lost. Hiding changes nothing in the calculations.
+ */
+export const hiddenOnHome = (account, balance) => account.hidden === true && accountStatus(balance, account.threshold) === 'ok';
+
 export const activeAccounts = (state) => state.accounts.filter((a) => !a.archived && !a.deleted);
 export const virtualAccounts = (state) => activeAccounts(state).filter((a) => !isPhysical(a));
 export const physicalAccounts = (state) => activeAccounts(state).filter(isPhysical);

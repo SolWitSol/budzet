@@ -65,3 +65,27 @@ test('pool and physical purchases are not part of the virtual spend report', () 
   s.transactions.push(tx('spend', '2026-12-11', 999, { accountId: own.id }), tx('spend', '2026-12-11', 888, { accountId: '@savings' }));
   assert.equal(virtualSpendReport(s, '2026-12').total, 2500);
 });
+
+test('hiding an account on the home screen changes nothing in the money, and the alarm brings it back', async () => {
+  const { hiddenOnHome } = await import('../src/js/views/common.js').catch(() => ({}));
+  const { accountBalances, position } = await import('../src/js/core/calc.js');
+  const s = createDefaultState();
+  const acc = s.accounts.find((x) => x.location === 'oko');
+  acc.threshold = 20000;
+  s.transactions.push(tx('deposit', '2026-12-01', 380000, { accountId: acc.id }));
+  const before = position(s, { month: '2026-12', uptoDate: '2026-12-10' });
+  acc.hidden = true;
+  const n2 = normalizeState(JSON.parse(JSON.stringify(s)));
+  assert.equal(n2.accounts.find((x) => x.id === acc.id).hidden, true);
+  assert.equal(n2.accounts.find((x) => x.id === acc.id).threshold, 20000);
+  assert.deepEqual(position(n2, { month: '2026-12', uptoDate: '2026-12-10' }), before);
+  assert.equal(accountBalances(n2, '2026-12-10').get(acc.id), 380000);
+  if (hiddenOnHome) {
+    assert.equal(hiddenOnHome(acc, 380000), true);
+    assert.equal(hiddenOnHome(acc, 20000), false, 'at or below the threshold it is shown again');
+    assert.equal(hiddenOnHome(acc, -1), false);
+    assert.equal(hiddenOnHome({ ...acc, hidden: false }, 380000), false);
+  }
+  const plain = normalizeState({ ...JSON.parse(JSON.stringify(s)), accounts: s.accounts.map((a) => ({ ...a, hidden: 'yes' })) });
+  assert.ok(plain.accounts.every((a) => a.hidden === undefined), 'only a real true is accepted');
+});

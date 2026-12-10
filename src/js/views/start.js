@@ -11,7 +11,7 @@ import { update, getFileHandle, getState } from '../store.js';
 import { supportsFileAccess } from '../storage.js';
 import { getPref, setPref } from '../prefs.js';
 import { cloud, cloudActions, cloudEnabled } from '../cloud/cloud.js';
-import { virtualAccounts, physicalAccounts, activeCategories, miniBar, paidDot } from './common.js';
+import { virtualAccounts, physicalAccounts, activeCategories, miniBar, paidDot, hiddenOnHome } from './common.js';
 import { accountIcon } from '../ui/icons.js';
 import { openEntrySheet } from './entrySheet.js';
 import { editEntryDialog } from './itemDialogs.js';
@@ -48,7 +48,7 @@ function rotatingTiles(state, today, month) {
 
 function accountTiles(state, today, kind, list) {
   const balances = accountBalances(state, today);
-  return list.map((a) => {
+  return list.filter((a) => !hiddenOnHome(a, balances.get(a.id))).map((a) => {
     const bal = balances.get(a.id);
     // A new account that was never used is not a warning just because it is empty.
     const untouched = bal === 0 && a.opening === 0 && accountUsage(state, a.id) === 0;

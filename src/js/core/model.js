@@ -2,7 +2,7 @@ import { isValidDate, isValidMonth } from './dates.js';
 
 // 2 = sub-categories, 3 = (withdrawn) rotating accounts, 4 = `card` tag on spend entries (paid from a rotating card of Adam / Ada).
 // Older files still load; older app versions refuse newer data instead of stripping the new fields.
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 export const CARDS = ['Adam', 'Ada'];
 export const CARD_NONE_LABEL = 'Poza budżetem'; // what the user sees for CARD_NONE
 export const CARD_NONE = 'none'; // explicitly "not paid with a rotating card" (so the entry is not listed as unexplained)
@@ -221,7 +221,7 @@ export function cleanTransaction(tx) {
  */
 export function normalizeState(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) fail('Plik nie zawiera danych budżetu.');
-  if (![1, 2, 3, 4, 5, 6, SCHEMA_VERSION].includes(input.version)) fail(`Nieobsługiwana wersja danych (${String(input.version)}).`);
+  if (![1, 2, 3, 4, 5, 6, 7, SCHEMA_VERSION].includes(input.version)) fail(`Nieobsługiwana wersja danych (${String(input.version)}).`);
   const s = createDefaultState();
 
   if (!Array.isArray(input.accounts)) fail('Brak listy kont.');
@@ -237,6 +237,7 @@ export function normalizeState(input) {
       id: a.id, name: a.name.trim(), location: a.location,
       color: typeof a.color === 'string' && /^#[0-9a-f]{6}$/i.test(a.color) ? a.color : ACCOUNT_COLORS[i % ACCOUNT_COLORS.length],
       opening: a.opening, threshold: a.threshold, archived: a.archived === true, deleted: a.deleted === true,
+      ...(a.hidden === true ? { hidden: true } : {}), // hidden on the home screen only; still counted everywhere
       ...normalizeSubs(a),
       ...(isInt(a.order) ? { order: a.order } : {}),
       ...(typeof a.icon === 'string' && ICON_KEY_RE.test(a.icon) ? { icon: a.icon } : {}),

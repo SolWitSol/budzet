@@ -1261,7 +1261,7 @@ __modules['core/model.js'] = (() => {
 const { isValidDate, isValidMonth } = __modules['core/dates.js'];
 // 2 = sub-categories, 3 = (withdrawn) rotating accounts, 4 = `card` tag on spend entries (paid from a rotating card of Adam / Ada).
 // Older files still load; older app versions refuse newer data instead of stripping the new fields.
-const SCHEMA_VERSION = 7;
+const SCHEMA_VERSION = 8;
 const CARDS = ['Adam', 'Ada'];
 const CARD_NONE_LABEL = 'Poza budżetem'; // what the user sees for CARD_NONE
 const CARD_NONE = 'none'; // explicitly "not paid with a rotating card" (so the entry is not listed as unexplained)
@@ -1480,7 +1480,7 @@ function cleanTransaction(tx) {
  */
 function normalizeState(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) fail('Plik nie zawiera danych budżetu.');
-  if (![1, 2, 3, 4, 5, 6, SCHEMA_VERSION].includes(input.version)) fail(`Nieobsługiwana wersja danych (${String(input.version)}).`);
+  if (![1, 2, 3, 4, 5, 6, 7, SCHEMA_VERSION].includes(input.version)) fail(`Nieobsługiwana wersja danych (${String(input.version)}).`);
   const s = createDefaultState();
 
   if (!Array.isArray(input.accounts)) fail('Brak listy kont.');
@@ -1496,6 +1496,7 @@ function normalizeState(input) {
       id: a.id, name: a.name.trim(), location: a.location,
       color: typeof a.color === 'string' && /^#[0-9a-f]{6}$/i.test(a.color) ? a.color : ACCOUNT_COLORS[i % ACCOUNT_COLORS.length],
       opening: a.opening, threshold: a.threshold, archived: a.archived === true, deleted: a.deleted === true,
+      ...(a.hidden === true ? { hidden: true } : {}), // hidden on the home screen only; still counted everywhere
       ...normalizeSubs(a),
       ...(isInt(a.order) ? { order: a.order } : {}),
       ...(typeof a.icon === 'string' && ICON_KEY_RE.test(a.icon) ? { icon: a.icon } : {}),
@@ -2903,6 +2904,12 @@ function accountCard(account, balance, used = true, fill = null) {
     fill ? miniBar(fill.fraction, account.color, status === 'negative' ? 'bad' : status === 'low' ? 'warn' : 'ok') : null);
 }
 
+/**
+ * An account the user hid on the home screen stays hidden only while it is fine: once its balance is at or below its
+ * alarm threshold (or negative) it comes back, so the warning is never lost. Hiding changes nothing in the calculations.
+ */
+const hiddenOnHome = (account, balance) => account.hidden === true && accountStatus(balance, account.threshold) === 'ok';
+
 const activeAccounts = (state) => state.accounts.filter((a) => !a.archived && !a.deleted);
 const virtualAccounts = (state) => activeAccounts(state).filter((a) => !isPhysical(a));
 const physicalAccounts = (state) => activeAccounts(state).filter(isPhysical);
@@ -2946,7 +2953,7 @@ function chipGroup({ legend, id, name, options, value, onchange, error }) {
     h('p', { class: 'field__error', id: `${id}-err`, role: error ? 'alert' : null }, error || ''));
 }
 
-return { STATUS_LABEL, STATUS_ICON, section, kpi, colorPicker, iconPicker, paidDot, miniBar, accountCard, activeAccounts, virtualAccounts, physicalAccounts, activeCategories, emptyState, endpointGroups, endpointSelect, chipGroup };
+return { STATUS_LABEL, STATUS_ICON, section, kpi, colorPicker, iconPicker, paidDot, miniBar, accountCard, hiddenOnHome, activeAccounts, virtualAccounts, physicalAccounts, activeCategories, emptyState, endpointGroups, endpointSelect, chipGroup };
 })();
 
 // ---- core/accounts.js ----
@@ -3401,7 +3408,7 @@ const { h } = __modules['ui/dom.js'];
 const { formatMoney, formatRate } = __modules['core/money.js'];
 const { monthKey, monthLabel, formatDate } = __modules['core/dates.js'];
 const { position, monthStats, accountStatus, accountFill } = __modules['core/calc.js'];
-const { section, kpi, accountCard } = __modules['views/common.js'];
+const { section, kpi, accountCard, hiddenOnHome } = __modules['views/common.js'];
 const { transferDialog } = __modules['views/itemDialogs.js'];
 const { SPECIAL_TARGETS, ROTATING_TARGETS, isPhysical } = __modules['core/model.js'];
 const { accountDetail } = __modules['views/accountDetail.js'];
@@ -3433,8 +3440,10 @@ function renderAccountsOverview(ctx) {
   const p = position(state, { month, uptoDate: today });
   const m = monthStats(state, month);
   const shown = state.accounts.filter((a) => !a.deleted);
-  const virtual = shown.filter((a) => !isPhysical(a));
-  const physical = shown.filter(isPhysical);
+  const isHidden = (a) => hiddenOnHome(a, p.balances.get(a.id));
+  const virtual = shown.filter((a) => !isPhysical(a) && !isHidden(a));
+  const physical = shown.filter((a) => isPhysical(a) && !isHidden(a));
+  const hidden = shown.filter(isHidden);
   const visible = shown;
   const deposited = Object.entries(SPECIAL_TARGETS).map(([id, t]) => ({ ...t, id, value: m.depositsByAccount.get(id) || 0 }));
   const used = (a) => a.opening !== 0 || state.transactions.some((t) => t.accountId === a.id || t.toAccountId === a.id);
@@ -3463,6 +3472,7 @@ function renderAccountsOverview(ctx) {
     section('Konta wirtualne',
       alerts.length ? h('p', { class: 'banner banner--danger', role: 'status' }, `Uwaga: ${alerts.map((a) => a.name).join(', ')} – kończą się pieniądze lub saldo jest ujemne.`) : null,
       h('div', { class: 'acc-grid', id: 'account-list' }, virtual.map(card)),
+      hidden.length ? h('details', { class: 'details', id: 'hidden-accounts' }, h('summary', {}, `Ukryte konta (${hidden.length})`), h('div', { class: 'acc-grid' }, hidden.map(card))) : null,
       h('div', { class: 'form-actions' },
         h('button', { type: 'button', class: 'btn btn--small', id: 'transfer-btn', onclick: () => transferDialog() }, '⇄ Przelew między kontami'),
         h('button', { type: 'button', class: 'btn btn--small', id: 'go-set-balances', onclick: () => { (ui.manageOpen ||= new Set()).add('set-balances'); go('manage'); } }, 'Ustaw salda · usuń konta'))),
@@ -4547,7 +4557,7 @@ const { update, getFileHandle, getState } = __modules['store.js'];
 const { supportsFileAccess } = __modules['storage.js'];
 const { getPref, setPref } = __modules['prefs.js'];
 const { cloud, cloudActions, cloudEnabled } = __modules['cloud/cloud.js'];
-const { virtualAccounts, physicalAccounts, activeCategories, miniBar, paidDot } = __modules['views/common.js'];
+const { virtualAccounts, physicalAccounts, activeCategories, miniBar, paidDot, hiddenOnHome } = __modules['views/common.js'];
 const { accountIcon } = __modules['ui/icons.js'];
 const { openEntrySheet } = __modules['views/entrySheet.js'];
 const { editEntryDialog } = __modules['views/itemDialogs.js'];
@@ -4583,7 +4593,7 @@ function rotatingTiles(state, today, month) {
 
 function accountTiles(state, today, kind, list) {
   const balances = accountBalances(state, today);
-  return list.map((a) => {
+  return list.filter((a) => !hiddenOnHome(a, balances.get(a.id))).map((a) => {
     const bal = balances.get(a.id);
     // A new account that was never used is not a warning just because it is empty.
     const untouched = bal === 0 && a.opening === 0 && accountUsage(state, a.id) === 0;
@@ -5365,6 +5375,7 @@ function readAccountForm(form) {
       threshold: threshold.value ?? 0,
       color: String(data.get('color') || '#22d3ee'),
       icon: String(data.get('icon') || ''),
+      hidden: data.get('hidden') === 'on',
     },
   };
 }
@@ -5375,6 +5386,8 @@ function accountFields(prefix, a) {
     h('div', { class: 'field' }, h('label', { for: `${prefix}-loc` }, 'Gdzie leżą pieniądze'), select(LOCATION_OPTS, a.location, { id: `${prefix}-loc`, name: 'location' })),
     h('div', { class: 'field' }, h('label', { for: `${prefix}-open` }, 'Saldo początkowe (zł)'), h('input', { id: `${prefix}-open`, name: 'opening', type: 'text', inputmode: 'decimal', value: centsToInput(a.opening) })),
     h('div', { class: 'field' }, h('label', { for: `${prefix}-thr` }, 'Ostrzegaj poniżej (zł)'), h('input', { id: `${prefix}-thr`, name: 'threshold', type: 'text', inputmode: 'decimal', value: centsToInput(a.threshold), 'aria-describedby': `${prefix}-thr-hint` }), h('p', { class: 'field__hint', id: `${prefix}-thr-hint` }, '0 = bez ostrzeżenia (minus i tak będzie czerwony)')),
+    h('div', { class: 'field field--wide' }, h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'hidden', id: `${prefix}-hidden`, checked: a.hidden === true, 'aria-describedby': `${prefix}-hidden-hint` }), 'Ukryj na ekranie głównym'),
+      h('p', { class: 'field__hint', id: `${prefix}-hidden-hint` }, 'Konto nadal liczy się do sum, statystyk i kont wirtualnych. Wróci na ekran, gdy saldo spadnie poniżej progu ostrzeżenia.')),
     colorPicker({ value: a.color, id: `${prefix}-color` }),
     iconPicker({ account: a, id: `${prefix}-icon` }),
   ];
@@ -5406,12 +5419,13 @@ function accountRow(ctx, a, balance, groupIds) {
       const target = s.accounts.find((x) => x.id === a.id);
       Object.assign(target, value);
       if (!value.icon) delete target.icon; // empty = automatic icon
+      if (!value.hidden) delete target.hidden;
     });
     toast('Zapisano konto.', 'success');
   });
   return fold(ui, `acc:${a.id}`, {
     cls: `fold--row${a.archived ? ' is-archived' : ''}`, attrs: { 'data-acct-row': a.id },
-    summary: [accountIcon(a), h('span', { class: 'fold__name' }, a.name, a.archived ? h('span', { class: 'badge badge--info' }, 'archiwum') : null, h('small', { class: 'fold__sub' }, LOCATION_SHORT[a.location] || '')), h('span', { class: `fold__val${balance < 0 ? ' is-neg' : ''}` }, formatMoney(balance))],
+    summary: [accountIcon(a), h('span', { class: 'fold__name' }, a.name, a.archived ? h('span', { class: 'badge badge--info' }, 'archiwum') : null, h('small', { class: 'fold__sub' }, [LOCATION_SHORT[a.location], a.hidden ? 'ukryte na ekranie głównym' : ''].filter(Boolean).join(' · '))), h('span', { class: `fold__val${balance < 0 ? ' is-neg' : ''}` }, formatMoney(balance))],
   }, form, subsEditor(a, 'account'));
 }
 
@@ -5432,6 +5446,7 @@ function newAccountForm(ctx) {
     update((s) => {
       const acc = { id, archived: false, deleted: false, subs: [], defaultSub: null, ...value };
       if (!acc.icon) delete acc.icon;
+      if (!acc.hidden) delete acc.hidden;
       s.accounts.push(acc);
     });
     toast(`Dodano konto „${value.name}”.`, 'success');

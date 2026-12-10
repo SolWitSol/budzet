@@ -46,6 +46,7 @@ function readAccountForm(form) {
       threshold: threshold.value ?? 0,
       color: String(data.get('color') || '#22d3ee'),
       icon: String(data.get('icon') || ''),
+      hidden: data.get('hidden') === 'on',
     },
   };
 }
@@ -56,6 +57,8 @@ function accountFields(prefix, a) {
     h('div', { class: 'field' }, h('label', { for: `${prefix}-loc` }, 'Gdzie leżą pieniądze'), select(LOCATION_OPTS, a.location, { id: `${prefix}-loc`, name: 'location' })),
     h('div', { class: 'field' }, h('label', { for: `${prefix}-open` }, 'Saldo początkowe (zł)'), h('input', { id: `${prefix}-open`, name: 'opening', type: 'text', inputmode: 'decimal', value: centsToInput(a.opening) })),
     h('div', { class: 'field' }, h('label', { for: `${prefix}-thr` }, 'Ostrzegaj poniżej (zł)'), h('input', { id: `${prefix}-thr`, name: 'threshold', type: 'text', inputmode: 'decimal', value: centsToInput(a.threshold), 'aria-describedby': `${prefix}-thr-hint` }), h('p', { class: 'field__hint', id: `${prefix}-thr-hint` }, '0 = bez ostrzeżenia (minus i tak będzie czerwony)')),
+    h('div', { class: 'field field--wide' }, h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'hidden', id: `${prefix}-hidden`, checked: a.hidden === true, 'aria-describedby': `${prefix}-hidden-hint` }), 'Ukryj na ekranie głównym'),
+      h('p', { class: 'field__hint', id: `${prefix}-hidden-hint` }, 'Konto nadal liczy się do sum, statystyk i kont wirtualnych. Wróci na ekran, gdy saldo spadnie poniżej progu ostrzeżenia.')),
     colorPicker({ value: a.color, id: `${prefix}-color` }),
     iconPicker({ account: a, id: `${prefix}-icon` }),
   ];
@@ -87,12 +90,13 @@ function accountRow(ctx, a, balance, groupIds) {
       const target = s.accounts.find((x) => x.id === a.id);
       Object.assign(target, value);
       if (!value.icon) delete target.icon; // empty = automatic icon
+      if (!value.hidden) delete target.hidden;
     });
     toast('Zapisano konto.', 'success');
   });
   return fold(ui, `acc:${a.id}`, {
     cls: `fold--row${a.archived ? ' is-archived' : ''}`, attrs: { 'data-acct-row': a.id },
-    summary: [accountIcon(a), h('span', { class: 'fold__name' }, a.name, a.archived ? h('span', { class: 'badge badge--info' }, 'archiwum') : null, h('small', { class: 'fold__sub' }, LOCATION_SHORT[a.location] || '')), h('span', { class: `fold__val${balance < 0 ? ' is-neg' : ''}` }, formatMoney(balance))],
+    summary: [accountIcon(a), h('span', { class: 'fold__name' }, a.name, a.archived ? h('span', { class: 'badge badge--info' }, 'archiwum') : null, h('small', { class: 'fold__sub' }, [LOCATION_SHORT[a.location], a.hidden ? 'ukryte na ekranie głównym' : ''].filter(Boolean).join(' · '))), h('span', { class: `fold__val${balance < 0 ? ' is-neg' : ''}` }, formatMoney(balance))],
   }, form, subsEditor(a, 'account'));
 }
 
@@ -113,6 +117,7 @@ function newAccountForm(ctx) {
     update((s) => {
       const acc = { id, archived: false, deleted: false, subs: [], defaultSub: null, ...value };
       if (!acc.icon) delete acc.icon;
+      if (!acc.hidden) delete acc.hidden;
       s.accounts.push(acc);
     });
     toast(`Dodano konto „${value.name}”.`, 'success');

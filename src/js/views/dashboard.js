@@ -2,7 +2,7 @@ import { h } from '../ui/dom.js';
 import { formatMoney, formatRate } from '../core/money.js';
 import { monthKey, monthLabel, formatDate } from '../core/dates.js';
 import { position, monthStats, accountStatus, accountFill } from '../core/calc.js';
-import { section, kpi, accountCard } from './common.js';
+import { section, kpi, accountCard, hiddenOnHome } from './common.js';
 import { transferDialog } from './itemDialogs.js';
 import { SPECIAL_TARGETS, ROTATING_TARGETS, isPhysical } from '../core/model.js';
 import { accountDetail } from './accountDetail.js';
@@ -35,8 +35,10 @@ export function renderAccountsOverview(ctx) {
   const p = position(state, { month, uptoDate: today });
   const m = monthStats(state, month);
   const shown = state.accounts.filter((a) => !a.deleted);
-  const virtual = shown.filter((a) => !isPhysical(a));
-  const physical = shown.filter(isPhysical);
+  const isHidden = (a) => hiddenOnHome(a, p.balances.get(a.id));
+  const virtual = shown.filter((a) => !isPhysical(a) && !isHidden(a));
+  const physical = shown.filter((a) => isPhysical(a) && !isHidden(a));
+  const hidden = shown.filter(isHidden);
   const visible = shown;
   const deposited = Object.entries(SPECIAL_TARGETS).map(([id, t]) => ({ ...t, id, value: m.depositsByAccount.get(id) || 0 }));
   const used = (a) => a.opening !== 0 || state.transactions.some((t) => t.accountId === a.id || t.toAccountId === a.id);
@@ -65,6 +67,7 @@ export function renderAccountsOverview(ctx) {
     section('Konta wirtualne',
       alerts.length ? h('p', { class: 'banner banner--danger', role: 'status' }, `Uwaga: ${alerts.map((a) => a.name).join(', ')} – kończą się pieniądze lub saldo jest ujemne.`) : null,
       h('div', { class: 'acc-grid', id: 'account-list' }, virtual.map(card)),
+      hidden.length ? h('details', { class: 'details', id: 'hidden-accounts' }, h('summary', {}, `Ukryte konta (${hidden.length})`), h('div', { class: 'acc-grid' }, hidden.map(card))) : null,
       h('div', { class: 'form-actions' },
         h('button', { type: 'button', class: 'btn btn--small', id: 'transfer-btn', onclick: () => transferDialog() }, '⇄ Przelew między kontami'),
         h('button', { type: 'button', class: 'btn btn--small', id: 'go-set-balances', onclick: () => { (ui.manageOpen ||= new Set()).add('set-balances'); go('manage'); } }, 'Ustaw salda · usuń konta'))),

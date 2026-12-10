@@ -319,6 +319,38 @@ await step('Konta: wartości po zmianie lokalizacji konta Auto', async () => {
   await auto.getByRole('button', { name: 'Zapisz' }).click();
 });
 
+await step('Konta: ukrywanie na ekranie głównym – znika z kafelków i listy, nadal liczy się do sum, alarm je przywraca', async () => {
+  await tab('Pulpit');
+  const total = await totalNow();
+  await tab('Konta i kategorie');
+  const form = page.locator('form[data-account="acc_health"]');
+  const threshold = await form.locator('input[name="threshold"]').inputValue();
+  await form.locator('input[name="hidden"]').check();
+  await form.locator('input[name="threshold"]').fill('0'); // this account is "low" in the test data, and a low account is never hidden
+  await form.getByRole('button', { name: 'Zapisz' }).click();
+  await tab('Dodaj');
+  await page.click('#add-type-spend');
+  assert.equal(await page.locator('#tile-spend-acc_health').count(), 0);
+  assert.equal(await page.locator('#tile-spend-acc_car').count() + await page.locator('#tile-spend-acc_dates').count() > 0, true, 'inne konta zostają');
+  await tab('Pulpit');
+  assert.equal(await page.locator('#account-list .acc-card[data-account="acc_health"]').count(), 0);
+  assert.equal(await page.locator('#hidden-accounts .acc-card[data-account="acc_health"]').count(), 1);
+  assert.equal(await totalNow(), total, 'ukrycie nie zmienia sum');
+  // above its alarm threshold the account is shown again
+  await tab('Konta i kategorie');
+  await page.locator('form[data-account="acc_health"] input[name="threshold"]').fill('999999');
+  await page.locator('form[data-account="acc_health"]').getByRole('button', { name: 'Zapisz' }).click();
+  await tab('Pulpit');
+  assert.equal(await page.locator('#account-list .acc-card[data-account="acc_health"]').count(), 1);
+  assert.equal(await totalNow(), total);
+  // restore
+  await tab('Konta i kategorie');
+  const f2 = page.locator('form[data-account="acc_health"]');
+  await f2.locator('input[name="hidden"]').uncheck();
+  await f2.locator('input[name="threshold"]').fill(threshold);
+  await f2.getByRole('button', { name: 'Zapisz' }).click();
+});
+
 await step('Konta: usuwanie z oknem potwierdzenia, historia zostaje, przywracanie, archiwizacja', async () => {
   await tab('Konta i kategorie');
   // Auto has history: the window explains it and Cancel changes nothing
@@ -565,7 +597,7 @@ await step('Eksport i import kopii JSON', async () => {
   const path = resolve(SHOTS, 'kopia.json');
   await download.saveAs(path);
   const data = JSON.parse(readFileSync(path, 'utf8'));
-  assert.equal(data.version, 7);
+  assert.equal(data.version, 8);
   const count = data.transactions.length;
   await page.getByRole('button', { name: 'Wyczyść wszystkie dane' }).click();
   await page.locator('dialog').getByRole('button', { name: 'Usuń wszystko' }).click();
