@@ -83,13 +83,13 @@ export function openDialog({ title, build, sheet = false, id = null, onClose = n
 }
 
 /** Native confirm dialog replacement built on <dialog>, resolves to true/false. */
-export function confirmDialog(message, confirmLabel = 'Usuń') {
+export function confirmDialog(message, confirmLabel = 'Usuń', tone = 'danger') {
   return new Promise((resolve) => {
     const dlg = h('dialog', { class: 'dialog', 'aria-labelledby': 'dlg-msg' },
       h('p', { id: 'dlg-msg' }, message),
       h('div', { class: 'dialog__actions' },
         h('button', { class: 'btn', type: 'button', onclick: () => close(false) }, 'Anuluj'),
-        h('button', { class: 'btn btn--danger', type: 'button', onclick: () => close(true) }, confirmLabel)));
+        h('button', { class: `btn btn--${tone}`, type: 'button', onclick: () => close(true) }, confirmLabel)));
     function close(result) {
       dlg.close();
       dlg.remove();

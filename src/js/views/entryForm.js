@@ -5,6 +5,8 @@ import { monthStats, accountBalances, rotatingBalance } from '../core/calc.js';
 import { TX_TYPES, PEOPLE, entryProblem, cleanTransaction, newId, SPECIAL_TARGETS, ROTATING_TARGETS, targetInfo, CARDS, CARD_NONE, CARD_NONE_LABEL, SET_BALANCE } from '../core/model.js';
 import { update, getState } from '../store.js';
 import { getPref } from '../prefs.js';
+import { offerPoolSync } from './poolSyncDialog.js';
+import { transferPoolDeltas } from '../core/poolSync.js';
 import { activeAccounts, activeCategories, chipGroup, endpointGroups, endpointSelect } from './common.js';
 
 // Remember the last type/date so adding several entries in a row is quick.
@@ -120,6 +122,11 @@ export function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultTyp
 
   /** Plain-words effect of the chosen transfer (what it changes and what stays a memo). */
   function transferHint(v) {
+    const base = transferHintBase(v);
+    const moves = v.accountId && v.toAccountId && Object.keys(transferPoolDeltas(getState(), { type: 'transfer', amount: 1, accountId: v.accountId, toAccountId: v.toAccountId })).length;
+    return moves ? `${base} Po zapisaniu zaproponuję aktualizację salda banku (OKO / ING / ŻR), żeby „Razem” się zgadzało.` : base;
+  }
+  function transferHintBase(v) {
     if (!v.accountId || !v.toAccountId) return 'Przeniesienie zmienia salda wybranych kont. Oszczędności, ING i ŻR to pule: ich saldo wpisujesz w „Ustaw salda”.';
     const rot = (id) => Object.hasOwn(ROTATING_TARGETS, id);
     const pool = (id) => Object.hasOwn(SPECIAL_TARGETS, id);
@@ -203,6 +210,7 @@ export function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultTyp
       else s.transactions.push(candidate);
     });
     toast(tx ? 'Zapisano zmiany.' : 'Dodano wpis.', 'success');
+    if (!tx && candidate.type === 'transfer') offerPoolSync(candidate);
     if (onDone) onDone();
   });
 

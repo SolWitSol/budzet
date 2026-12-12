@@ -1,4 +1,5 @@
 import { h, openDialog, toast } from '../ui/dom.js';
+import { offerPoolSync } from './poolSyncDialog.js';
 import { parseAmount } from '../core/money.js';
 import { todayISO } from '../core/dates.js';
 import { validateTransaction, cleanTransaction, newId } from '../core/model.js';
@@ -42,6 +43,7 @@ export function transferDialog() {
         const problem = validateTransaction(tx, getState());
         if (problem) { err.textContent = problem; return; }
         update((s) => { s.transactions.push(tx); });
+        offerPoolSync(tx);
         toast('Zapisano przelew.', 'success', { label: 'Cofnij', onclick: () => update((s) => { s.transactions = s.transactions.filter((t) => t.id !== tx.id); }) });
         close();
       });
