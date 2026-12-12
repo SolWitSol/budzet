@@ -1,6 +1,6 @@
 import { h, select, toast } from '../ui/dom.js';
 import { parseAmount, parseRate, centsToInput, formatMoney, formatRate } from '../core/money.js';
-import { monthKey, monthLabel, monthsOfYear, formatDate, addMonths, MONTH_SHORT } from '../core/dates.js';
+import { monthKey, monthLabel, monthsOfYear, formatDate, addMonths, todayISO, MONTH_SHORT } from '../core/dates.js';
 import { CURRENCIES, SNAPSHOT_FIELDS } from '../core/model.js';
 import { effectiveRate } from '../core/fx.js';
 import { position, resolveSnapshot, availableYears } from '../core/calc.js';
@@ -52,6 +52,7 @@ function snapshotForm(state, ui, rerender) {
   const month = ui.balances.month;
   const existing = state.snapshots.find((s) => s.month === month);
   const carried = resolveSnapshot(state, month);
+  const shown = position(state, month === monthKey(todayISO()) ? { month, uptoDate: todayISO() } : { month });
   const errEl = h('p', { class: 'form-error', role: 'alert' });
   const monthOpts = [];
   for (let i = 1; i >= -24; i--) monthOpts.push([addMonths(ui.balances.base, i), monthLabel(addMonths(ui.balances.base, i))]);
@@ -62,9 +63,10 @@ function snapshotForm(state, ui, rerender) {
       const own = existing ? existing[f] : null;
       const c = carried[f];
       const hint = own === null && c.value !== null ? `${FIELD_INFO[f].hint}. Puste = przeniesione z ${monthLabel(c.from)}: ${centsToInput(c.value)}` : FIELD_INFO[f].hint;
+      const live = ['ing', 'oko', 'zr'].includes(f) && c.value !== null && shown[f] !== c.value ? `Wg aplikacji z przelewami od ostatniego zapisu: ${centsToInput(shown[f])}. ` : '';
       return h('div', { class: 'field' }, h('label', { for: `snap-${f}` }, FIELD_INFO[f].label),
         h('input', { id: `snap-${f}`, name: f, type: 'text', inputmode: 'decimal', value: centsToInput(own), placeholder: c.value !== null ? centsToInput(c.value) : '' }),
-        h('p', { class: 'field__hint' }, hint));
+        h('p', { class: 'field__hint' }, `${live}${hint}`));
     })),
     errEl,
     h('div', { class: 'form-actions' },
@@ -76,7 +78,7 @@ function snapshotForm(state, ui, rerender) {
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     const data = new FormData(form);
-    const snap = { month };
+    const snap = { month, at: Date.now() };
     for (const f of SNAPSHOT_FIELDS) {
       const r = parseAmount(data.get(f), { allowNegative: FIELD_INFO[f].negative });
       if (!r.ok) { errEl.textContent = `${FIELD_INFO[f].label}: ${r.error}`; form.querySelector(`[name="${f}"]`).focus(); return; }

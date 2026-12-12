@@ -3,6 +3,7 @@ import { lastDayOfMonth, monthKey, monthsOfYear, addDays } from './dates.js';
 import { SNAPSHOT_FIELDS, SET_BALANCE, ROTATING_TARGETS } from './model.js';
 import { effectiveRate } from './fx.js';
 import { periodKey, reportDay } from './report.js';
+import { poolAdjustment } from './poolSync.js';
 
 /** Balance of every virtual account after all transactions dated on or before `uptoDate` (null = all). */
 export function accountBalances(state, uptoDate = null) {
@@ -105,11 +106,11 @@ function inc(map, key, value) {
  */
 export function resolveSnapshot(state, key) {
   const result = {};
-  for (const f of [...SNAPSHOT_FIELDS, 'usdRate', 'eurRate']) result[f] = { value: null, from: null };
+  for (const f of [...SNAPSHOT_FIELDS, 'usdRate', 'eurRate']) result[f] = { value: null, from: null, at: null };
   for (const sn of state.snapshots) {
     if (sn.month > key) break; // snapshots are kept sorted by month
     for (const f of Object.keys(result)) {
-      if (sn[f] !== null && sn[f] !== undefined) result[f] = { value: sn[f], from: sn.month };
+      if (sn[f] !== null && sn[f] !== undefined) result[f] = { value: sn[f], from: sn.month, at: sn.at ?? null };
     }
   }
   return result;
@@ -154,7 +155,8 @@ export function position(state, { month, uptoDate = null, useSnapshotRates = fal
   // Removed accounts no longer count: a removed virtual account returns its money to the savings, a removed physical one drops out.
   for (const a of state.accounts) if (!a.deleted) sums[a.location] += balances.get(a.id);
   const snap = resolveSnapshot(state, month);
-  const val = (f) => snap[f].value ?? 0;
+  // Bank balances (OKO / ING / ŻR) = the last typed value + transfers / pool purchases entered after it was typed (see poolSync.js).
+  const val = (f) => (snap[f].value ?? 0) + (snap[f].value !== null ? poolAdjustment(state, f, snap[f].at, date) : 0);
 
   const rates = {};
   for (const cur of ['USD', 'EUR']) {

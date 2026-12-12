@@ -62,7 +62,7 @@ export function toast(message, kind = 'info', action = null) {
   el.replaceChildren(...[h('span', {}, message), action ? h('button', { type: 'button', class: 'toast__action', onclick: () => { el.classList.remove('is-visible'); action.onclick(); } }, action.label) : null].filter(Boolean));
   el.className = `toast toast--${kind} is-visible`;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('is-visible'), action ? 7000 : 4000);
+  toastTimer = setTimeout(() => el.classList.remove('is-visible'), action || message.length > 60 ? 7000 : 4000);
 }
 
 /**

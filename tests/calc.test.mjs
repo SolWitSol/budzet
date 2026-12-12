@@ -121,9 +121,9 @@ test('snapshot carry-forward per field', () => {
     { month: '2026-11', ing: null, oko: 438979, zr: null, usd: null, eur: null, usdRate: null, eurRate: null },
   ]);
   const r = resolveSnapshot(s, '2026-10');
-  assert.deepEqual(r.ing, { value: 200000, from: '2026-09' });
-  assert.deepEqual(r.oko, { value: 1261013, from: '2026-08' });
-  assert.deepEqual(r.eur, { value: 390000, from: '2026-09' });
+  assert.deepEqual(r.ing, { value: 200000, from: '2026-09', at: null });
+  assert.deepEqual(r.oko, { value: 1261013, from: '2026-08', at: null });
+  assert.deepEqual(r.eur, { value: 390000, from: '2026-09', at: null });
   assert.equal(resolveSnapshot(s, '2026-07').ing.value, null);
   assert.equal(resolveSnapshot(s, '2026-12').oko.value, 438979);
 });

@@ -84,7 +84,7 @@ test('transfers survive cleaning, saving and loading, and are not counted as inc
   s.transactions.push(t);
   const n = normalizeState(clone(s));
   assert.equal(n.transactions.length, 1);
-  assert.equal(n.version, 8);
+  assert.equal(n.version, 9);
   const m = monthStats(n, '2026-12');
   assert.deepEqual([m.income, m.deposits, m.spending, m.fixed, m.toDistribute], [0, 0, 0, 0, 0]);
 });

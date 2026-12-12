@@ -67,7 +67,7 @@ function toast(message, kind = 'info', action = null) {
   el.replaceChildren(...[h('span', {}, message), action ? h('button', { type: 'button', class: 'toast__action', onclick: () => { el.classList.remove('is-visible'); action.onclick(); } }, action.label) : null].filter(Boolean));
   el.className = `toast toast--${kind} is-visible`;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('is-visible'), action ? 7000 : 4000);
+  toastTimer = setTimeout(() => el.classList.remove('is-visible'), action || message.length > 60 ? 7000 : 4000);
 }
 
 /**
@@ -337,7 +337,7 @@ __modules['core/model.js'] = (() => {
 const { isValidDate, isValidMonth } = __modules['core/dates.js'];
 // 2 = sub-categories, 3 = (withdrawn) rotating accounts, 4 = `card` tag on spend entries (paid from a rotating card of Adam / Ada).
 // Older files still load; older app versions refuse newer data instead of stripping the new fields.
-const SCHEMA_VERSION = 8;
+const SCHEMA_VERSION = 9;
 const CARDS = ['Adam', 'Ada'];
 const CARD_NONE_LABEL = 'Poza budżetem'; // what the user sees for CARD_NONE
 const CARD_NONE = 'none'; // explicitly "not paid with a rotating card" (so the entry is not listed as unexplained)
@@ -556,7 +556,7 @@ function cleanTransaction(tx) {
  */
 function normalizeState(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) fail('Plik nie zawiera danych budżetu.');
-  if (![1, 2, 3, 4, 5, 6, 7, SCHEMA_VERSION].includes(input.version)) fail(`Nieobsługiwana wersja danych (${String(input.version)}).`);
+  if (![1, 2, 3, 4, 5, 6, 7, 8, SCHEMA_VERSION].includes(input.version)) fail(`Nieobsługiwana wersja danych (${String(input.version)}).`);
   const s = createDefaultState();
 
   if (!Array.isArray(input.accounts)) fail('Brak listy kont.');
@@ -625,6 +625,7 @@ function normalizeState(input) {
     return {
       month: sn.month, ing: sn.ing ?? null, oko: sn.oko ?? null, zr: sn.zr ?? null,
       usd: sn.usd ?? null, eur: sn.eur ?? null, usdRate: sn.usdRate ?? null, eurRate: sn.eurRate ?? null,
+      ...(Number.isSafeInteger(sn.at) && sn.at > 0 ? { at: sn.at } : {}), // when the balances were typed (ms): later transfers adjust OKO / ING / ŻR
     };
   }).sort((a, b) => a.month.localeCompare(b.month));
 
@@ -1626,6 +1627,53 @@ function virtualSpendReport(state, key) {
 return { REPORT_DAY, MAX_REPORT_DAY, reportDay, periodKey, periodRange, periodLabel, periodDays, periodKeys, canBeCardPayment, isUnexplained, periodReport, assignCard, virtualSpendReport };
 })();
 
+// ---- core/poolSync.js ----
+__modules['core/poolSync.js'] = (() => {
+const { SPECIAL_TARGETS, SNAPSHOT_FIELDS } = __modules['core/model.js'];
+// OKO / ING / ŻR are bank balances typed in "Salda i waluty" (each save is stamped with `at`). Entries that move real money
+// between those banks and other accounts and were added AFTER that save change the bank balance automatically:
+//   • a transfer between accounts kept in different banks / physical places,
+//   • a purchase paid straight from a savings pool (oszczędności, ING, ŻR).
+// Computed on the fly (not written anywhere), so deleting, undoing or editing such an entry stays consistent, and typing the real
+// balance again simply starts over. Snapshots saved before this feature have no stamp and are never adjusted.
+
+const POOL_LABEL = { oko: 'OKO', ing: 'ING', zr: 'Żelazna rezerwa' };
+const POOL_OF_TARGET = { '@savings': 'oko', '@ing': 'ing', '@zr': 'zr' };
+
+/** The bank balance an account/pool sits in: 'oko' | 'ing' | 'zr', or null (physical account, rotating account: their own balances). */
+function backingPool(state, id) {
+  if (Object.hasOwn(SPECIAL_TARGETS, id)) return POOL_OF_TARGET[id];
+  const acc = state.accounts.find((a) => a.id === id);
+  return acc && (acc.location === 'oko' || acc.location === 'ing') ? acc.location : null;
+}
+
+/** Change of each bank balance caused by one entry, only the non-zero ones, e.g. { oko: -100000 }. */
+function entryPoolDeltas(state, tx) {
+  const deltas = {};
+  const add = (pool, v) => { if (pool) deltas[pool] = (deltas[pool] || 0) + v; };
+  if (tx.type === 'transfer') {
+    add(backingPool(state, tx.accountId), -tx.amount);
+    add(backingPool(state, tx.toAccountId), tx.amount);
+  } else if (tx.type === 'spend' && Object.hasOwn(SPECIAL_TARGETS, tx.accountId)) {
+    add(POOL_OF_TARGET[tx.accountId], -tx.amount);
+  }
+  return Object.fromEntries(Object.entries(deltas).filter(([, v]) => v !== 0));
+}
+
+/** Total change of one bank balance from entries added after `since` (ms) and dated up to `upto`. 0 when the balance has no stamp. */
+function poolAdjustment(state, pool, since, upto) {
+  if (!SNAPSHOT_FIELDS.includes(pool) || !Number.isFinite(since)) return 0;
+  let sum = 0;
+  for (const t of state.transactions) {
+    if (!(t.at > since) || t.date > upto) continue;
+    sum += entryPoolDeltas(state, t)[pool] || 0;
+  }
+  return sum;
+}
+
+return { POOL_LABEL, backingPool, entryPoolDeltas, poolAdjustment };
+})();
+
 // ---- core/calc.js ----
 __modules['core/calc.js'] = (() => {
 const { convertCents } = __modules['core/money.js'];
@@ -1633,6 +1681,7 @@ const { lastDayOfMonth, monthKey, monthsOfYear, addDays } = __modules['core/date
 const { SNAPSHOT_FIELDS, SET_BALANCE, ROTATING_TARGETS } = __modules['core/model.js'];
 const { effectiveRate } = __modules['core/fx.js'];
 const { periodKey, reportDay } = __modules['core/report.js'];
+const { poolAdjustment } = __modules['core/poolSync.js'];
 /** Balance of every virtual account after all transactions dated on or before `uptoDate` (null = all). */
 function accountBalances(state, uptoDate = null) {
   const balances = new Map(state.accounts.map((a) => [a.id, a.opening]));
@@ -1734,11 +1783,11 @@ function inc(map, key, value) {
  */
 function resolveSnapshot(state, key) {
   const result = {};
-  for (const f of [...SNAPSHOT_FIELDS, 'usdRate', 'eurRate']) result[f] = { value: null, from: null };
+  for (const f of [...SNAPSHOT_FIELDS, 'usdRate', 'eurRate']) result[f] = { value: null, from: null, at: null };
   for (const sn of state.snapshots) {
     if (sn.month > key) break; // snapshots are kept sorted by month
     for (const f of Object.keys(result)) {
-      if (sn[f] !== null && sn[f] !== undefined) result[f] = { value: sn[f], from: sn.month };
+      if (sn[f] !== null && sn[f] !== undefined) result[f] = { value: sn[f], from: sn.month, at: sn.at ?? null };
     }
   }
   return result;
@@ -1783,7 +1832,8 @@ function position(state, { month, uptoDate = null, useSnapshotRates = false }) {
   // Removed accounts no longer count: a removed virtual account returns its money to the savings, a removed physical one drops out.
   for (const a of state.accounts) if (!a.deleted) sums[a.location] += balances.get(a.id);
   const snap = resolveSnapshot(state, month);
-  const val = (f) => snap[f].value ?? 0;
+  // Bank balances (OKO / ING / ŻR) = the last typed value + transfers / pool purchases entered after it was typed (see poolSync.js).
+  const val = (f) => (snap[f].value ?? 0) + (snap[f].value !== null ? poolAdjustment(state, f, snap[f].at, date) : 0);
 
   const rates = {};
   for (const cur of ['USD', 'EUR']) {
@@ -2032,89 +2082,6 @@ function chipGroup({ legend, id, name, options, value, onchange, error }) {
 return { STATUS_LABEL, STATUS_ICON, section, kpi, colorPicker, iconPicker, paidDot, miniBar, accountCard, hiddenOnHome, activeAccounts, virtualAccounts, physicalAccounts, activeCategories, emptyState, endpointGroups, endpointSelect, chipGroup };
 })();
 
-// ---- core/poolSync.js ----
-__modules['core/poolSync.js'] = (() => {
-const { SPECIAL_TARGETS, SNAPSHOT_FIELDS } = __modules['core/model.js'];
-const { monthKey } = __modules['core/dates.js'];
-const { resolveSnapshot } = __modules['core/calc.js'];
-// A transfer between accounts kept in different places moves real money between bank balances (OKO, ING, iron reserve).
-// Those balances are typed in "Salda i waluty", so after such a transfer the app offers to update them in one tap,
-// otherwise "Razem do dyspozycji" would count the moved money twice until the next manual update.
-
-const POOL_LABEL = { oko: 'OKO', ing: 'ING', zr: 'Żelazna rezerwa' };
-const POOL_OF_TARGET = { '@savings': 'oko', '@ing': 'ing', '@zr': 'zr' };
-
-/** The bank balance an account/pool sits in: 'oko' | 'ing' | 'zr', or null (physical account, rotating account: their own balances). */
-function backingPool(state, id) {
-  if (Object.hasOwn(SPECIAL_TARGETS, id)) return POOL_OF_TARGET[id];
-  const acc = state.accounts.find((a) => a.id === id);
-  return acc && (acc.location === 'oko' || acc.location === 'ing') ? acc.location : null;
-}
-
-/** Change of each bank balance caused by a transfer, only the non-zero ones, e.g. { oko: -100000 }. */
-function transferPoolDeltas(state, tx) {
-  if (tx.type !== 'transfer') return {};
-  const deltas = {};
-  const from = backingPool(state, tx.accountId);
-  const to = backingPool(state, tx.toAccountId);
-  if (from) deltas[from] = (deltas[from] || 0) - tx.amount;
-  if (to) deltas[to] = (deltas[to] || 0) + tx.amount;
-  return Object.fromEntries(Object.entries(deltas).filter(([, v]) => v !== 0));
-}
-
-/** The month whose balances are updated: the transfer's month, or the latest month with typed balances when that is later. */
-function syncMonth(state, tx) {
-  const last = state.snapshots.at(-1)?.month || '';
-  return last > monthKey(tx.date) ? last : monthKey(tx.date);
-}
-
-/** What the update would do: [{ pool, label, from, to }]; empty when nothing to do or a balance was never entered. */
-function planPoolSync(state, tx) {
-  const month = syncMonth(state, tx);
-  const snap = resolveSnapshot(state, month);
-  return Object.entries(transferPoolDeltas(state, tx))
-    .filter(([pool]) => SNAPSHOT_FIELDS.includes(pool) && snap[pool].value !== null)
-    .map(([pool, delta]) => ({ pool, label: POOL_LABEL[pool], delta, from: snap[pool].value, to: snap[pool].value + delta }))
-    .filter((p) => !(p.pool === 'zr' && p.to < 0)); // the iron reserve cannot be negative
-}
-
-/** Applies the plan: writes the new balances into the snapshot of the month (creating it when needed). Returns the number of balances changed. */
-function applyPoolSync(state, tx) {
-  const plan = planPoolSync(state, tx);
-  if (!plan.length) return 0;
-  const month = syncMonth(state, tx);
-  let snap = state.snapshots.find((s) => s.month === month);
-  if (!snap) {
-    snap = { month, ing: null, oko: null, zr: null, usd: null, eur: null, usdRate: null, eurRate: null };
-    state.snapshots = [...state.snapshots, snap].sort((a, b) => a.month.localeCompare(b.month));
-  }
-  for (const p of plan) snap[p.pool] = p.to;
-  return plan.length;
-}
-
-return { POOL_LABEL, backingPool, transferPoolDeltas, syncMonth, planPoolSync, applyPoolSync };
-})();
-
-// ---- views/poolSyncDialog.js ----
-__modules['views/poolSyncDialog.js'] = (() => {
-const { toast, confirmDialog } = __modules['ui/dom.js'];
-const { formatMoney } = __modules['core/money.js'];
-const { update, getState } = __modules['store.js'];
-const { planPoolSync, applyPoolSync } = __modules['core/poolSync.js'];
-/** After a new transfer that moves money between bank balances: offers to update them (OKO / ING / ŻR) so "Razem" stays right. */
-async function offerPoolSync(tx) {
-  const plan = planPoolSync(getState(), tx);
-  if (!plan.length) return;
-  const lines = plan.map((p) => `${p.label}: ${formatMoney(p.from)} → ${formatMoney(p.to)}`).join('; ');
-  const ok = await confirmDialog(`Ten przelew przenosi pieniądze między saldami banków. Zaktualizować w „Salda i waluty” – ${lines}? „Razem do dyspozycji” zostanie wtedy bez zmian.`, 'Zaktualizuj salda', 'primary');
-  if (!ok) return;
-  update((s) => { applyPoolSync(s, tx); });
-  toast('Zaktualizowano salda banków.', 'success');
-}
-
-return { offerPoolSync };
-})();
-
 // ---- core/accounts.js ----
 __modules['core/accounts.js'] = (() => {
 const { accountBalances } = __modules['core/calc.js'];
@@ -2175,6 +2142,39 @@ function restoreAccount(state, accountId) {
 return { deletionPlan, deleteAccount, restoreAccount };
 })();
 
+// ---- core/afterBalances.js ----
+__modules['core/afterBalances.js'] = (() => {
+const { targetInfo, isRotatingTarget, isSpecialTarget, ROTATING_TARGETS } = __modules['core/model.js'];
+const { accountBalances, rotatingBalance, position } = __modules['core/calc.js'];
+const { entryPoolDeltas, POOL_LABEL } = __modules['core/poolSync.js'];
+const { monthKey } = __modules['core/dates.js'];
+const POOL_ID = { '@savings': 'oko', '@ing': 'ing', '@zr': 'zr' };
+
+/**
+ * Balances of every account touched by an entry, as they are once it is saved (state must already contain it):
+ * [{ name, balance }]. Includes the bank balance (OKO / ING / ŻR) when the entry moves real money in or out of it.
+ * Only entries that involve accounts (deposit, spend, transfer, balance setting) have a result.
+ */
+function balancesAfter(state, tx, today) {
+  if (!['deposit', 'spend', 'transfer', 'setbalance'].includes(tx.type)) return [];
+  const asOf = tx.date > today ? tx.date : today;
+  const bal = accountBalances(state, asOf);
+  const pos = position(state, { month: monthKey(asOf), uptoDate: asOf });
+  const out = [];
+  const seenPools = new Set();
+  for (const id of [...new Set([tx.accountId, tx.toAccountId].filter(Boolean))]) {
+    if (isRotatingTarget(id)) out.push({ name: targetInfo(state, id).name, balance: rotatingBalance(state, ROTATING_TARGETS[id].card, asOf) });
+    else if (isSpecialTarget(id)) { seenPools.add(POOL_ID[id]); out.push({ name: `${POOL_LABEL[POOL_ID[id]]} (bank)`, balance: pos[POOL_ID[id]] }); } else if (bal.has(id)) out.push({ name: targetInfo(state, id).name, balance: bal.get(id) });
+  }
+  for (const pool of Object.keys(entryPoolDeltas(state, tx))) {
+    if (!seenPools.has(pool)) out.push({ name: `${POOL_LABEL[pool]} (bank)`, balance: pos[pool] });
+  }
+  return out;
+}
+
+return { balancesAfter };
+})();
+
 // ---- views/entryForm.js ----
 __modules['views/entryForm.js'] = (() => {
 const { h, field, toast } = __modules['ui/dom.js'];
@@ -2184,8 +2184,8 @@ const { monthStats, accountBalances, rotatingBalance } = __modules['core/calc.js
 const { TX_TYPES, PEOPLE, entryProblem, cleanTransaction, newId, SPECIAL_TARGETS, ROTATING_TARGETS, targetInfo, CARDS, CARD_NONE, CARD_NONE_LABEL, SET_BALANCE } = __modules['core/model.js'];
 const { update, getState } = __modules['store.js'];
 const { getPref } = __modules['prefs.js'];
-const { offerPoolSync } = __modules['views/poolSyncDialog.js'];
-const { transferPoolDeltas } = __modules['core/poolSync.js'];
+const { entryPoolDeltas } = __modules['core/poolSync.js'];
+const { balancesAfter } = __modules['core/afterBalances.js'];
 const { activeAccounts, activeCategories, chipGroup, endpointGroups, endpointSelect } = __modules['views/common.js'];
 // Remember the last type/date so adding several entries in a row is quick.
 const lastAdd = { type: null, date: null };
@@ -2296,21 +2296,21 @@ function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultType = 'sp
   const isPool = (id) => Object.hasOwn(SPECIAL_TARGETS, id) || Object.hasOwn(ROTATING_TARGETS, id);
   const spendPoolHint = (id) => (Object.hasOwn(ROTATING_TARGETS, id)
     ? 'Obniża saldo konta rotacyjnego od razu. Opis jest obowiązkowy (to wydatek poza kategoriami).'
-    : 'Wydatek z oszczędności / ING / ŻR: liczy się w statystykach, a opis jest obowiązkowy. Saldo banku zaktualizuj w „Ustaw salda”.');
+    : 'Wydatek z oszczędności / ING / ŻR: liczy się w statystykach, a opis jest obowiązkowy. Saldo banku zmniejszy się automatycznie (liczone od ostatniego zapisu sald).');
 
   /** Plain-words effect of the chosen transfer (what it changes and what stays a memo). */
   function transferHint(v) {
     const base = transferHintBase(v);
-    const moves = v.accountId && v.toAccountId && Object.keys(transferPoolDeltas(getState(), { type: 'transfer', amount: 1, accountId: v.accountId, toAccountId: v.toAccountId })).length;
-    return moves ? `${base} Po zapisaniu zaproponuję aktualizację salda banku (OKO / ING / ŻR), żeby „Razem” się zgadzało.` : base;
+    const moves = v.accountId && v.toAccountId && Object.keys(entryPoolDeltas(getState(), { type: 'transfer', amount: 1, accountId: v.accountId, toAccountId: v.toAccountId })).length;
+    return moves ? `${base} Saldo banku (OKO / ING / ŻR) zmieni się przy tym automatycznie o tę kwotę (liczone od ostatniego zapisu sald).` : base;
   }
   function transferHintBase(v) {
     if (!v.accountId || !v.toAccountId) return 'Przeniesienie zmienia salda wybranych kont. Oszczędności, ING i ŻR to pule: ich saldo wpisujesz w „Ustaw salda”.';
     const rot = (id) => Object.hasOwn(ROTATING_TARGETS, id);
     const pool = (id) => Object.hasOwn(SPECIAL_TARGETS, id);
     if (pool(v.accountId) && pool(v.toAccountId)) return 'Między oszczędnościami, ING i ŻR nie ma czego zapisać: zmień ich salda w „Ustaw salda”.';
-    if (rot(v.accountId) || rot(v.toAccountId)) return 'Zmienia saldo konta rotacyjnego (i drugiego konta, jeśli ma saldo). Jeśli pieniądze naprawdę wyszły z banku, zaktualizuj jego saldo w „Ustaw salda”.';
-    if (pool(v.accountId) || pool(v.toAccountId)) return 'Zmienia saldo konta wirtualnego; pula (oszczędności / ING / ŻR) liczy się z salda banku w „Ustaw salda”.';
+    if (rot(v.accountId) || rot(v.toAccountId)) return 'Zmienia saldo konta rotacyjnego (i drugiego konta, jeśli ma saldo). Saldo banku (OKO / ING / ŻR) zmieni się automatycznie, jeśli pieniądze są w którymś z nich.';
+    if (pool(v.accountId) || pool(v.toAccountId)) return 'Zmienia saldo konta wirtualnego; saldo banku (OKO / ING / ŻR) zmieni się automatycznie.';
     return 'Zmienia salda obu kont.';
   }
 
@@ -2387,8 +2387,9 @@ function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultType = 'sp
       if (tx) s.transactions = s.transactions.map((t) => (t.id === tx.id ? candidate : t));
       else s.transactions.push(candidate);
     });
-    toast(tx ? 'Zapisano zmiany.' : 'Dodano wpis.', 'success');
-    if (!tx && candidate.type === 'transfer') offerPoolSync(candidate);
+    // Only in "Wpisy": a short note with the balance of every account this entry touched.
+    const after = tx ? [] : balancesAfter(getState(), candidate, todayISO());
+    toast(tx ? 'Zapisano zmiany.' : `Dodano wpis.${after.length ? ` Stan po: ${after.map((a) => `${a.name} ${formatMoney(a.balance)}`).join(' · ')}` : ''}`, 'success');
     if (onDone) onDone();
   });
 
@@ -2402,7 +2403,6 @@ return { entryForm };
 // ---- views/itemDialogs.js ----
 __modules['views/itemDialogs.js'] = (() => {
 const { h, openDialog, toast } = __modules['ui/dom.js'];
-const { offerPoolSync } = __modules['views/poolSyncDialog.js'];
 const { parseAmount } = __modules['core/money.js'];
 const { todayISO } = __modules['core/dates.js'];
 const { validateTransaction, cleanTransaction, newId } = __modules['core/model.js'];
@@ -2445,7 +2445,6 @@ function transferDialog() {
         const problem = validateTransaction(tx, getState());
         if (problem) { err.textContent = problem; return; }
         update((s) => { s.transactions.push(tx); });
-        offerPoolSync(tx);
         toast('Zapisano przelew.', 'success', { label: 'Cofnij', onclick: () => update((s) => { s.transactions = s.transactions.filter((t) => t.id !== tx.id); }) });
         close();
       });
@@ -4825,7 +4824,7 @@ return { renderAccounts };
 __modules['views/balances.js'] = (() => {
 const { h, select, toast } = __modules['ui/dom.js'];
 const { parseAmount, parseRate, centsToInput, formatMoney, formatRate } = __modules['core/money.js'];
-const { monthKey, monthLabel, monthsOfYear, formatDate, addMonths, MONTH_SHORT } = __modules['core/dates.js'];
+const { monthKey, monthLabel, monthsOfYear, formatDate, addMonths, todayISO, MONTH_SHORT } = __modules['core/dates.js'];
 const { CURRENCIES, SNAPSHOT_FIELDS } = __modules['core/model.js'];
 const { effectiveRate } = __modules['core/fx.js'];
 const { position, resolveSnapshot, availableYears } = __modules['core/calc.js'];
@@ -4876,6 +4875,7 @@ function snapshotForm(state, ui, rerender) {
   const month = ui.balances.month;
   const existing = state.snapshots.find((s) => s.month === month);
   const carried = resolveSnapshot(state, month);
+  const shown = position(state, month === monthKey(todayISO()) ? { month, uptoDate: todayISO() } : { month });
   const errEl = h('p', { class: 'form-error', role: 'alert' });
   const monthOpts = [];
   for (let i = 1; i >= -24; i--) monthOpts.push([addMonths(ui.balances.base, i), monthLabel(addMonths(ui.balances.base, i))]);
@@ -4886,9 +4886,10 @@ function snapshotForm(state, ui, rerender) {
       const own = existing ? existing[f] : null;
       const c = carried[f];
       const hint = own === null && c.value !== null ? `${FIELD_INFO[f].hint}. Puste = przeniesione z ${monthLabel(c.from)}: ${centsToInput(c.value)}` : FIELD_INFO[f].hint;
+      const live = ['ing', 'oko', 'zr'].includes(f) && c.value !== null && shown[f] !== c.value ? `Wg aplikacji z przelewami od ostatniego zapisu: ${centsToInput(shown[f])}. ` : '';
       return h('div', { class: 'field' }, h('label', { for: `snap-${f}` }, FIELD_INFO[f].label),
         h('input', { id: `snap-${f}`, name: f, type: 'text', inputmode: 'decimal', value: centsToInput(own), placeholder: c.value !== null ? centsToInput(c.value) : '' }),
-        h('p', { class: 'field__hint' }, hint));
+        h('p', { class: 'field__hint' }, `${live}${hint}`));
     })),
     errEl,
     h('div', { class: 'form-actions' },
@@ -4900,7 +4901,7 @@ function snapshotForm(state, ui, rerender) {
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     const data = new FormData(form);
-    const snap = { month };
+    const snap = { month, at: Date.now() };
     for (const f of SNAPSHOT_FIELDS) {
       const r = parseAmount(data.get(f), { allowNegative: FIELD_INFO[f].negative });
       if (!r.ok) { errEl.textContent = `${FIELD_INFO[f].label}: ${r.error}`; form.querySelector(`[name="${f}"]`).focus(); return; }

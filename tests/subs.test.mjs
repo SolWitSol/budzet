@@ -190,7 +190,7 @@ test('"Do zapłaty": only unpaid items that already have an amount, per month', 
 
 test('regression: sub-categories stripped by an older app version are put back once, version 1 files still load, new data is version 2', () => {
   const s = createDefaultState();
-  assert.equal(s.version, 8);
+  assert.equal(s.version, 9);
   // what an old client saves back: same categories and accounts, but no `subs`, no migration flags, no paid marks, no subId on entries
   const stripped = clone(s);
   for (const x of [...stripped.accounts, ...stripped.categories]) { delete x.subs; delete x.defaultSub; }
@@ -203,8 +203,8 @@ test('regression: sub-categories stripped by an older app version are put back o
   assert.deepEqual(fixed.accounts.find((a) => a.id === 'acc_car').subs.map((x) => x.name), ['Paliwo', 'Naprawy', 'Części', 'Ubezpieczenie']);
   assert.deepEqual(fixed.accounts.find((a) => a.id === 'acc_jdg').subs.map((x) => x.name), ['ZUS', 'Księgowość']);
   assert.equal(fixed.transactions.length, 1); // entries are kept
-  assert.equal(fixed.version, 8);
-  assert.throws(() => normalizeState({ ...clone(s), version: 9 }), /Nieobsługiwana wersja/);
+  assert.equal(fixed.version, 9);
+  assert.throws(() => normalizeState({ ...clone(s), version: 10 }), /Nieobsługiwana wersja/);
   // a user who removed all sub-categories AFTER the repair is not overruled again
   fixed.categories.find((c) => c.id === 'cat_media').subs = [];
   assert.deepEqual(normalizeState(clone(fixed)).categories.find((c) => c.id === 'cat_media').subs, []);

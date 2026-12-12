@@ -25,7 +25,9 @@ async function step(name, fn) {
 const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--allow-file-access-from-files'] });
 const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'pl-PL', acceptDownloads: true });
 const page = await context.newPage();
-await page.clock.setFixedTime(new Date('2026-12-08T12:00:00'));
+const CLOCK0 = new Date('2026-12-08T12:00:00').getTime();
+let clockTick = 0; // every new entry is a little later than the previous one (balances typed earlier must not include it)
+await page.clock.setFixedTime(new Date(CLOCK0));
 const consoleErrors = [];
 page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()); });
 page.on('pageerror', (e) => consoleErrors.push(e.message));
@@ -49,7 +51,9 @@ const kpiByLabel = (label) => page.locator('.kpi', { has: page.locator('.kpi__la
 const kpiCents = async (label) => Number(await kpiByLabel(label).first().getAttribute('data-cents'));
 const accBalance = async (id) => Number(await page.locator(`.acc-card[data-account="${id}"] .acc-card__balance`).getAttribute('data-cents'));
 
-async function addEntry({ type, amount, date = '2026-12-05', account, to, category, sub, person, note, sync = 'skip' }) {
+async function addEntry({ type, amount, date = '2026-12-05', account, to, category, sub, person, note }) {
+  clockTick += 1000;
+  await page.clock.setFixedTime(new Date(CLOCK0 + clockTick));
   await tab('Wpisy');
   const form = page.locator('form[aria-label="Nowy wpis"]').first();
   const typeLabel = { income: 'Przychód', deposit: 'Wpłata na konto', spend: 'Wydatek z konta', expense: 'Wydatek stały', transfer: 'Przeniesienie' }[type];
@@ -66,13 +70,6 @@ async function addEntry({ type, amount, date = '2026-12-05', account, to, catego
   if (sub) await chip('#add-sub', sub);
   if (note) await form.locator('#add-note').fill(note);
   await form.getByRole('button', { name: 'Dodaj wpis' }).click();
-  if (type === 'transfer') {
-    // a transfer between different banks offers to update the bank balances (OKO / ING / ŻR)
-    const offer = page.locator('dialog', { hasText: 'Salda i waluty' });
-    const shown = await offer.waitFor({ state: 'visible', timeout: 700 }).then(() => true, () => false);
-    if (shown) await offer.getByRole('button', { name: sync === 'update' ? 'Zaktualizuj salda' : 'Anuluj' }).click();
-    else assert.notEqual(sync, 'update', 'oczekiwano propozycji aktualizacji sald');
-  }
 }
 
 await page.goto(`${FILE}#accounts`);
@@ -190,9 +187,9 @@ await step('Przeniesienie między kontami OKO → osobne zmienia oszczędności 
   await tab('Pulpit');
   assert.equal(await accBalance('acc_car'), 110000);
   assert.equal(await accBalance('acc_free_adam'), 10000);
-  assert.equal(await kpiCents('Oszczędności'), 1000000 - 110000);
-  // Note: a real transfer would also change OKO; total rises by 100 zł until OKO saldo is updated
-  assert.equal(await totalNow(), 100000 + 1000000 + 30000 + 50000 + 40000 + 21250);
+  // The transfer takes real money out of OKO: the typed OKO balance follows (entry is newer than the typed balances), so savings and Razem stay
+  assert.equal(await kpiCents('Oszczędności'), 1000000 - 120000);
+  assert.equal(await totalNow(), 100000 + 1000000 + 20000 + 50000 + 40000 + 21250);
   assert.equal(await cents('#kpi-month-outflow .kpi__value'), 245010); // transfer is not spending
 });
 
@@ -598,19 +595,24 @@ await step('Podsumowanie roku: wnioski regułowe', async () => {
   assert.doesNotMatch(t, /NaN|undefined|Infinity/);
 });
 
-await step('Przelew z konta na OKO na konto osobne: po zaakceptowaniu aktualizacji saldo OKO spada, a „Razem” i oszczędności się nie zmieniają', async () => {
+await step('Wpisy: krótka informacja „Stan po” i saldo OKO podążające za przelewem (tylko w zakładce Wpisy)', async () => {
+  await tab('Salda i waluty');
+  await page.fill('#snap-oko', '10 000');
+  await page.getByRole('button', { name: 'Zapisz salda' }).click();
   await tab('Pulpit');
   const total0 = await totalNow();
-  const savings0 = await kpiCents('Oszczędności');
-  await addEntry({ type: 'transfer', amount: '20', account: 'Auto', to: 'Wolne środki Adam', sync: 'update' });
+  await addEntry({ type: 'transfer', amount: '20', account: 'Auto', to: 'Wolne środki Adam' });
+  const note = await page.locator('#toast').textContent();
+  assert.match(note, /Dodano wpis\. Stan po: Auto .* · Wolne środki Adam .* · OKO \(bank\) 9[  ]980,00/);
   await tab('Pulpit');
-  assert.equal(await totalNow(), total0, 'Razem bez zmian');
-  assert.equal(await kpiCents('Oszczędności'), savings0, 'wolne oszczędności bez zmian');
-  // przywróć stan: odwrotny przelew też proponuje aktualizację
-  await addEntry({ type: 'transfer', amount: '20', account: 'Wolne środki Adam', to: 'Auto', sync: 'update' });
+  assert.equal(await totalNow(), total0, 'Razem bez zmian po przelewie z OKO na konto osobne');
+  // delete the transfer: the typed OKO balance is back (nothing was stored)
+  await tab('Wpisy');
+  await page.locator('#entries-table tbody tr', { hasText: 'Wolne środki Adam' }).first().getByRole('button', { name: /Usuń/ }).click();
+  await page.locator('dialog').getByRole('button', { name: 'Usuń' }).click();
   await tab('Pulpit');
   assert.equal(await totalNow(), total0);
-  assert.equal(await kpiCents('Oszczędności'), savings0);
+  assert.equal(await kpiCents('Oszczędności'), 1000000 - (await (async () => { const b = await Promise.all(['acc_health', 'acc_dates', 'acc_car', 'acc_jdg'].map((id) => accBalance(id).catch(() => 0))); return b.reduce((x, y) => x + y, 0); })()));
 });
 
 await step('Eksport i import kopii JSON', async () => {
@@ -619,7 +621,7 @@ await step('Eksport i import kopii JSON', async () => {
   const path = resolve(SHOTS, 'kopia.json');
   await download.saveAs(path);
   const data = JSON.parse(readFileSync(path, 'utf8'));
-  assert.equal(data.version, 8);
+  assert.equal(data.version, 9);
   const count = data.transactions.length;
   await page.getByRole('button', { name: 'Wyczyść wszystkie dane' }).click();
   await page.locator('dialog').getByRole('button', { name: 'Usuń wszystko' }).click();
@@ -726,7 +728,7 @@ await step('Wpisy: przeniesienia z i do oszczędności, ŻR i kont rotacyjnych (
   await addEntry({ type: 'transfer', amount: '50', account: 'Auto', to: 'Rotacyjne Adam' });
   await tab('Pulpit');
   assert.equal(await cents('#kpi-rotating .kpi__value'), rot0 + 5000);
-  assert.equal(await cents('#total-now'), tot0 + 5000); // same rule as OKO → own account: update the bank balance when the money really left it
+  assert.equal(await cents('#total-now'), tot0 + 5000); // no bank balance is typed at this point, so there is nothing to follow
   await addEntry({ type: 'transfer', amount: '50', account: 'Rotacyjne Adam', to: 'Auto' });
   await tab('Pulpit');
   assert.equal(await cents('#kpi-rotating .kpi__value'), rot0);

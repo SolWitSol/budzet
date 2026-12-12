@@ -5,8 +5,8 @@ import { monthStats, accountBalances, rotatingBalance } from '../core/calc.js';
 import { TX_TYPES, PEOPLE, entryProblem, cleanTransaction, newId, SPECIAL_TARGETS, ROTATING_TARGETS, targetInfo, CARDS, CARD_NONE, CARD_NONE_LABEL, SET_BALANCE } from '../core/model.js';
 import { update, getState } from '../store.js';
 import { getPref } from '../prefs.js';
-import { offerPoolSync } from './poolSyncDialog.js';
-import { transferPoolDeltas } from '../core/poolSync.js';
+import { entryPoolDeltas } from '../core/poolSync.js';
+import { balancesAfter } from '../core/afterBalances.js';
 import { activeAccounts, activeCategories, chipGroup, endpointGroups, endpointSelect } from './common.js';
 
 // Remember the last type/date so adding several entries in a row is quick.
@@ -118,21 +118,21 @@ export function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultTyp
   const isPool = (id) => Object.hasOwn(SPECIAL_TARGETS, id) || Object.hasOwn(ROTATING_TARGETS, id);
   const spendPoolHint = (id) => (Object.hasOwn(ROTATING_TARGETS, id)
     ? 'Obniża saldo konta rotacyjnego od razu. Opis jest obowiązkowy (to wydatek poza kategoriami).'
-    : 'Wydatek z oszczędności / ING / ŻR: liczy się w statystykach, a opis jest obowiązkowy. Saldo banku zaktualizuj w „Ustaw salda”.');
+    : 'Wydatek z oszczędności / ING / ŻR: liczy się w statystykach, a opis jest obowiązkowy. Saldo banku zmniejszy się automatycznie (liczone od ostatniego zapisu sald).');
 
   /** Plain-words effect of the chosen transfer (what it changes and what stays a memo). */
   function transferHint(v) {
     const base = transferHintBase(v);
-    const moves = v.accountId && v.toAccountId && Object.keys(transferPoolDeltas(getState(), { type: 'transfer', amount: 1, accountId: v.accountId, toAccountId: v.toAccountId })).length;
-    return moves ? `${base} Po zapisaniu zaproponuję aktualizację salda banku (OKO / ING / ŻR), żeby „Razem” się zgadzało.` : base;
+    const moves = v.accountId && v.toAccountId && Object.keys(entryPoolDeltas(getState(), { type: 'transfer', amount: 1, accountId: v.accountId, toAccountId: v.toAccountId })).length;
+    return moves ? `${base} Saldo banku (OKO / ING / ŻR) zmieni się przy tym automatycznie o tę kwotę (liczone od ostatniego zapisu sald).` : base;
   }
   function transferHintBase(v) {
     if (!v.accountId || !v.toAccountId) return 'Przeniesienie zmienia salda wybranych kont. Oszczędności, ING i ŻR to pule: ich saldo wpisujesz w „Ustaw salda”.';
     const rot = (id) => Object.hasOwn(ROTATING_TARGETS, id);
     const pool = (id) => Object.hasOwn(SPECIAL_TARGETS, id);
     if (pool(v.accountId) && pool(v.toAccountId)) return 'Między oszczędnościami, ING i ŻR nie ma czego zapisać: zmień ich salda w „Ustaw salda”.';
-    if (rot(v.accountId) || rot(v.toAccountId)) return 'Zmienia saldo konta rotacyjnego (i drugiego konta, jeśli ma saldo). Jeśli pieniądze naprawdę wyszły z banku, zaktualizuj jego saldo w „Ustaw salda”.';
-    if (pool(v.accountId) || pool(v.toAccountId)) return 'Zmienia saldo konta wirtualnego; pula (oszczędności / ING / ŻR) liczy się z salda banku w „Ustaw salda”.';
+    if (rot(v.accountId) || rot(v.toAccountId)) return 'Zmienia saldo konta rotacyjnego (i drugiego konta, jeśli ma saldo). Saldo banku (OKO / ING / ŻR) zmieni się automatycznie, jeśli pieniądze są w którymś z nich.';
+    if (pool(v.accountId) || pool(v.toAccountId)) return 'Zmienia saldo konta wirtualnego; saldo banku (OKO / ING / ŻR) zmieni się automatycznie.';
     return 'Zmienia salda obu kont.';
   }
 
@@ -209,8 +209,9 @@ export function entryForm({ tx = null, idPrefix = 'f', onDone = null, defaultTyp
       if (tx) s.transactions = s.transactions.map((t) => (t.id === tx.id ? candidate : t));
       else s.transactions.push(candidate);
     });
-    toast(tx ? 'Zapisano zmiany.' : 'Dodano wpis.', 'success');
-    if (!tx && candidate.type === 'transfer') offerPoolSync(candidate);
+    // Only in "Wpisy": a short note with the balance of every account this entry touched.
+    const after = tx ? [] : balancesAfter(getState(), candidate, todayISO());
+    toast(tx ? 'Zapisano zmiany.' : `Dodano wpis.${after.length ? ` Stan po: ${after.map((a) => `${a.name} ${formatMoney(a.balance)}`).join(' · ')}` : ''}`, 'success');
     if (onDone) onDone();
   });
 

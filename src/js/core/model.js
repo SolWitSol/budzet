@@ -2,7 +2,7 @@ import { isValidDate, isValidMonth } from './dates.js';
 
 // 2 = sub-categories, 3 = (withdrawn) rotating accounts, 4 = `card` tag on spend entries (paid from a rotating card of Adam / Ada).
 // Older files still load; older app versions refuse newer data instead of stripping the new fields.
-export const SCHEMA_VERSION = 8;
+export const SCHEMA_VERSION = 9;
 export const CARDS = ['Adam', 'Ada'];
 export const CARD_NONE_LABEL = 'Poza budżetem'; // what the user sees for CARD_NONE
 export const CARD_NONE = 'none'; // explicitly "not paid with a rotating card" (so the entry is not listed as unexplained)
@@ -221,7 +221,7 @@ export function cleanTransaction(tx) {
  */
 export function normalizeState(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) fail('Plik nie zawiera danych budżetu.');
-  if (![1, 2, 3, 4, 5, 6, 7, SCHEMA_VERSION].includes(input.version)) fail(`Nieobsługiwana wersja danych (${String(input.version)}).`);
+  if (![1, 2, 3, 4, 5, 6, 7, 8, SCHEMA_VERSION].includes(input.version)) fail(`Nieobsługiwana wersja danych (${String(input.version)}).`);
   const s = createDefaultState();
 
   if (!Array.isArray(input.accounts)) fail('Brak listy kont.');
@@ -290,6 +290,7 @@ export function normalizeState(input) {
     return {
       month: sn.month, ing: sn.ing ?? null, oko: sn.oko ?? null, zr: sn.zr ?? null,
       usd: sn.usd ?? null, eur: sn.eur ?? null, usdRate: sn.usdRate ?? null, eurRate: sn.eurRate ?? null,
+      ...(Number.isSafeInteger(sn.at) && sn.at > 0 ? { at: sn.at } : {}), // when the balances were typed (ms): later transfers adjust OKO / ING / ŻR
     };
   }).sort((a, b) => a.month.localeCompare(b.month));
 

@@ -1,10 +1,11 @@
 import { SPECIAL_TARGETS, SNAPSHOT_FIELDS } from './model.js';
-import { monthKey } from './dates.js';
-import { resolveSnapshot } from './calc.js';
 
-// A transfer between accounts kept in different places moves real money between bank balances (OKO, ING, iron reserve).
-// Those balances are typed in "Salda i waluty", so after such a transfer the app offers to update them in one tap,
-// otherwise "Razem do dyspozycji" would count the moved money twice until the next manual update.
+// OKO / ING / ŻR are bank balances typed in "Salda i waluty" (each save is stamped with `at`). Entries that move real money
+// between those banks and other accounts and were added AFTER that save change the bank balance automatically:
+//   • a transfer between accounts kept in different banks / physical places,
+//   • a purchase paid straight from a savings pool (oszczędności, ING, ŻR).
+// Computed on the fly (not written anywhere), so deleting, undoing or editing such an entry stays consistent, and typing the real
+// balance again simply starts over. Snapshots saved before this feature have no stamp and are never adjusted.
 
 export const POOL_LABEL = { oko: 'OKO', ing: 'ING', zr: 'Żelazna rezerwa' };
 const POOL_OF_TARGET = { '@savings': 'oko', '@ing': 'ing', '@zr': 'zr' };
@@ -16,43 +17,26 @@ export function backingPool(state, id) {
   return acc && (acc.location === 'oko' || acc.location === 'ing') ? acc.location : null;
 }
 
-/** Change of each bank balance caused by a transfer, only the non-zero ones, e.g. { oko: -100000 }. */
-export function transferPoolDeltas(state, tx) {
-  if (tx.type !== 'transfer') return {};
+/** Change of each bank balance caused by one entry, only the non-zero ones, e.g. { oko: -100000 }. */
+export function entryPoolDeltas(state, tx) {
   const deltas = {};
-  const from = backingPool(state, tx.accountId);
-  const to = backingPool(state, tx.toAccountId);
-  if (from) deltas[from] = (deltas[from] || 0) - tx.amount;
-  if (to) deltas[to] = (deltas[to] || 0) + tx.amount;
+  const add = (pool, v) => { if (pool) deltas[pool] = (deltas[pool] || 0) + v; };
+  if (tx.type === 'transfer') {
+    add(backingPool(state, tx.accountId), -tx.amount);
+    add(backingPool(state, tx.toAccountId), tx.amount);
+  } else if (tx.type === 'spend' && Object.hasOwn(SPECIAL_TARGETS, tx.accountId)) {
+    add(POOL_OF_TARGET[tx.accountId], -tx.amount);
+  }
   return Object.fromEntries(Object.entries(deltas).filter(([, v]) => v !== 0));
 }
 
-/** The month whose balances are updated: the transfer's month, or the latest month with typed balances when that is later. */
-export function syncMonth(state, tx) {
-  const last = state.snapshots.at(-1)?.month || '';
-  return last > monthKey(tx.date) ? last : monthKey(tx.date);
-}
-
-/** What the update would do: [{ pool, label, from, to }]; empty when nothing to do or a balance was never entered. */
-export function planPoolSync(state, tx) {
-  const month = syncMonth(state, tx);
-  const snap = resolveSnapshot(state, month);
-  return Object.entries(transferPoolDeltas(state, tx))
-    .filter(([pool]) => SNAPSHOT_FIELDS.includes(pool) && snap[pool].value !== null)
-    .map(([pool, delta]) => ({ pool, label: POOL_LABEL[pool], delta, from: snap[pool].value, to: snap[pool].value + delta }))
-    .filter((p) => !(p.pool === 'zr' && p.to < 0)); // the iron reserve cannot be negative
-}
-
-/** Applies the plan: writes the new balances into the snapshot of the month (creating it when needed). Returns the number of balances changed. */
-export function applyPoolSync(state, tx) {
-  const plan = planPoolSync(state, tx);
-  if (!plan.length) return 0;
-  const month = syncMonth(state, tx);
-  let snap = state.snapshots.find((s) => s.month === month);
-  if (!snap) {
-    snap = { month, ing: null, oko: null, zr: null, usd: null, eur: null, usdRate: null, eurRate: null };
-    state.snapshots = [...state.snapshots, snap].sort((a, b) => a.month.localeCompare(b.month));
+/** Total change of one bank balance from entries added after `since` (ms) and dated up to `upto`. 0 when the balance has no stamp. */
+export function poolAdjustment(state, pool, since, upto) {
+  if (!SNAPSHOT_FIELDS.includes(pool) || !Number.isFinite(since)) return 0;
+  let sum = 0;
+  for (const t of state.transactions) {
+    if (!(t.at > since) || t.date > upto) continue;
+    sum += entryPoolDeltas(state, t)[pool] || 0;
   }
-  for (const p of plan) snap[p.pool] = p.to;
-  return plan.length;
+  return sum;
 }
